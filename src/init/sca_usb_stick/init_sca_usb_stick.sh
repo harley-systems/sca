@@ -307,14 +307,20 @@ get_sca_usb_stick_boards() {
 # prints a field of an arm board's row in the board table. adding a board means
 # adding its row here and its name to get_sca_usb_stick_boards.
 #
-#   image_url      - the latest armbian image of the board for an ubuntu
-#                    release (a .img.xz). armbian publishes <image_url>.sha,
-#                    its sha256, and <image_url>.asc, a detached signature over
-#                    the .img.xz (not over the .sha) by the armbian image
-#                    signing key, see get_armbian_image_signing_key_fingerprint
+#   image_release  - the armbian release (a github release tag) the pinned
+#                    image of the board for an ubuntu release comes from
+#   image_file     - the pinned armbian image (a .img.xz), the only one used
+#   image_size     - its size in bytes
+#   image_sha256   - its sha256
+#   image_url      - where it is downloaded from: the github release asset,
+#                    never a "latest" or _current_ redirector
 #   arch           - the debian architecture of the packages the board needs
 #   root_partition - the number of the partition holding the root file system
 #   boot_medium    - the medium the board boots the image from as written
+#
+# the image fields exist only for the ubuntu releases with a pinned image.
+# moving to another image is a reviewed change of the pin, of
+# src/appliance/platforms/rock64.conf and of docs/usb-boot-on-arm.md.
 #
 # parameters
 #   board               - the board, for example rock64
@@ -325,13 +331,22 @@ get_sca_usb_stick_board_field() {
   local field=$2
   local ubuntu_version_name=$3
 
-  case "${board}:${field}" in
-    # armbian community builds, signed like armbian's stable ones (#108)
-    rock64:image_url ) echo "https://dl.armbian.com/rock64/${ubuntu_version_name^}_current_minimal" ;;
-    rock64:arch ) echo "arm64" ;;
-    rock64:root_partition ) echo "1" ;;
+  case "${board}:${field}:${ubuntu_version_name}" in
+    # the armbian community nightly, fetched and checked by the owner on
+    # 2026-12-02 (sha256, xz -t), equal to the sha256 digest the github
+    # releases api records for the asset (#227). armbian publishes no checksum
+    # or signature for it and no longer mirrors the board on dl.armbian.com
+    # (#143, #227), so it is trusted on first use, with github as the trust
+    # anchor. see make check-armbian-image
+    rock64:image_release:resolute ) echo "26.11.0-trunk.137" ;;
+    rock64:image_file:resolute ) echo "Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz" ;;
+    rock64:image_size:resolute ) echo "378962644" ;;
+    rock64:image_sha256:resolute ) echo "2f9a5005e1b14eb9e4877a2d135263f896d134d8cb89158b6fde220e2cc33091" ;;
+    rock64:image_url:resolute ) echo "https://github.com/armbian/community/releases/download/$(get_sca_usb_stick_board_field ${board} image_release ${ubuntu_version_name})/$(get_sca_usb_stick_board_field ${board} image_file ${ubuntu_version_name})" ;;
+    rock64:arch:* ) echo "arm64" ;;
+    rock64:root_partition:* ) echo "1" ;;
     # the rk3328 boot rom reads spi, emmc and microsd, never usb (docs/usb-boot-on-arm.md)
-    rock64:boot_medium ) echo "microSD card" ;;
+    rock64:boot_medium:* ) echo "microSD card" ;;
   esac
 }
 ################################################################################
@@ -623,90 +638,54 @@ download_ubuntu_image() {
   log_detailed "download_ubuntu_image: finish (version=${version}, downloads_folder=${downloads_folder})"
 }
 ################################################################################
-# the fingerprint of the armbian image signing key, "Igor Pecovnik
-# <igor@armbian.com>", which signs the armbian images. an armbian image is
-# trusted only when signed by this key.
-get_armbian_image_signing_key_fingerprint() {
-  echo "DF00FAF1C577104B50BF1D0093D6889F9F0E78D5"
-}
-################################################################################
-# prints the bundled, ascii armored, public key of the armbian image signing
-# key. the build embeds src/init/sca_usb_stick/armbian-keyring.asc here, so the
-# key is never fetched from a keyserver.
-get_armbian_image_keyring() {
-  cat <<'ARMBIAN_IMAGE_KEYRING'
-@@@ARMBIAN IMAGE KEYRING@@@
-ARMBIAN_IMAGE_KEYRING
-}
-################################################################################
-# checks with gpgv that an armbian image carries a good signature of the armbian
-# image signing key, pinned by its fingerprint. the signature is over the
-# .img.xz itself. otherwise removes the signature, and the image if asked to,
-# and stops with an error telling why.
+# checks that an armbian image is the pinned image of the board for the ubuntu
+# release: its size, then its sha256. otherwise stops with an error naming the
+# expected value and the actual one, after removing the image if asked to.
 #
 # parameters
-#     image_file      - the .img.xz image
-#     signature_file  - its detached signature, <image>.asc
-#     remove_image    - true to remove the image as well when the check fails
-check_armbian_image_signature() {
+#     image_file          - the .img.xz image
+#     board               - the board, for example rock64
+#     ubuntu_version_name - the ubuntu release name, for example resolute
+#     remove_image        - true to remove the image when the check fails
+check_armbian_image() {
   local image_file=$1
-  local signature_file=$2
-  local remove_image=$3
+  local board=$2
+  local ubuntu_version_name=$3
+  local remove_image=$4
 
-  log_detailed "check_armbian_image_signature: start (image_file=${image_file}, signature_file=${signature_file})"
-  local fingerprint=$(get_armbian_image_signing_key_fingerprint)
-  local status
-  status=$(get_gpgv_status get_armbian_image_keyring "${signature_file}" "${image_file}") || exit 1
-  log_detailed "check_armbian_image_signature: gpgv status: ${status}"
-  # VALIDSIG <key fingerprint> ... <primary key fingerprint>
-  local signers=$(echo "${status}" | awk '$2 == "VALIDSIG" { print $NF }')
-  if echo "${signers}" | grep -qx "${fingerprint}" && \
-      ! echo "${status}" | grep -q '^\[GNUPG:\] BADSIG '; then
-    log_detailed "check_armbian_image_signature: finish (signed by ${fingerprint})"
-    return
+  log_detailed "check_armbian_image: start (image_file=${image_file}, board=${board}, ubuntu_version_name=${ubuntu_version_name})"
+  local expected_size=$(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name})
+  local expected_sum=$(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})
+  local what actual expected
+  actual=$(stat -c %s "${image_file}")
+  if [ "${actual}" != "${expected_size}" ]; then
+    what="size"
+    expected=${expected_size}
+  else
+    actual=$(sha256sum "${image_file}" | cut -d ' ' -f 1)
+    if [ "${actual}" = "${expected_sum}" ]; then
+      log_detailed "check_armbian_image: finish (size ${expected_size}, sha256 ${expected_sum})"
+      return
+    fi
+    what="sha256"
+    expected=${expected_sum}
   fi
-  local removed="its signature was removed"
-  rm -f "${signature_file}"
   if [ "${remove_image}" = true ]; then
     rm -f "${image_file}"
-    removed="it was removed with its signature"
+    error "the downloaded ${image_file%.part} is not the pinned ${board} image: its ${what} is ${actual}, not ${expected}. it was removed." 1
   fi
-  if echo "${status}" | grep -q '^\[GNUPG:\] BADSIG '; then
-    error "${image_file} does not match its signature ${signature_file}: it was modified. ${removed}." 1
-  elif [ -n "${signers}" ]; then
-    error "${image_file} is signed by ${signers//$'\n'/ }, not by the armbian image signing key ${fingerprint}. ${removed}." 1
-  fi
-  error "the signature ${signature_file} could not be checked with the armbian image signing key ${fingerprint}. ${removed}." 1
+  error "the local image ${image_file} is not the pinned ${board} image: its ${what} is ${actual}, not ${expected}. it is not used. remove it to download it again: rm -f ${image_file}" 1
 }
 ################################################################################
-# succeeds when a .sha file published by armbian is one line of the form
-# "<sha256> <image file name>", naming an armbian .img.xz image of the ubuntu
-# release. the file name comes from the network, so it may hold no path.
+# downloads the pinned armbian image of a board, checks its size and sha256
+# against the pin in the board table and echoes the image file name, for example
+# ~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz
 #
-# parameters
-#     sha_file            - the .sha file
-#     ubuntu_version_name - the ubuntu release name, for example resolute
-is_armbian_image_sha_file() {
-  local sha_file=$1
-  local ubuntu_version_name=$2
-
-  [ "$(grep -c '' "${sha_file}")" = 1 ] && \
-    grep -qE "^[0-9a-f]{64} \*?Armbian[A-Za-z0-9._-]*_${ubuntu_version_name}_[A-Za-z0-9._-]*\.img\.xz$" "${sha_file}"
-}
-################################################################################
-# downloads the latest armbian image of a board, checks it against both its
-# published sha256 (.sha) and its detached signature (.asc) and echoes the
-# downloaded image file name, for example
-# ~/.sca/downloads/Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz
-#
-# the .sha names the image, so it is kept as
-# armbian-<board>-<ubuntu release>.sha. if it cannot be downloaded, the one
-# kept by an earlier run is used, with the image and signature it names.
-#
-# a missing or bad signature, or a sha256 that does not match, always stops
-# the build. a downloaded image that fails a check is removed. an image already
-# in the downloads folder that fails one is left for the user to remove, as
-# download_ubuntu_image does.
+# an image already in the downloads folder under the pinned name, downloaded
+# by an earlier run or put there by hand, is checked again and used without
+# any network access. a downloaded image that fails the check is removed. an
+# image already in the downloads folder that fails it is left for the user to
+# remove, as download_ubuntu_image does.
 #
 # parameters
 #     board               - the board, for example rock64
@@ -721,58 +700,26 @@ download_armbian_image() {
   local downloads_folder=$3
 
   log_detailed "download_armbian_image: start (board=${board}, ubuntu_version_name=${ubuntu_version_name}, downloads_folder=${downloads_folder})"
+  local file=$(get_sca_usb_stick_board_field ${board} image_file ${ubuntu_version_name})
+  if [ -z "${file}" ]; then
+    error "no pinned armbian image of the ${board} for ${ubuntu_version_name}." 1
+  fi
   local image_url=$(get_sca_usb_stick_board_field ${board} image_url ${ubuntu_version_name})
-  local sha_file=${downloads_folder}armbian-${board}-${ubuntu_version_name}.sha
-  mkdir -p ${downloads_folder}
-  if wget --quiet -O "${sha_file}.new" "${image_url}.sha" && \
-      is_armbian_image_sha_file "${sha_file}.new" ${ubuntu_version_name}; then
-    mv "${sha_file}.new" "${sha_file}"
-  else
-    rm -f "${sha_file}.new"
-    if ! [ -f "${sha_file}" ]; then
-      error "could not download ${image_url}.sha, the sha256 of the latest ${board} image, or it does not name an armbian ${ubuntu_version_name} image." 1
-    fi
-    >&2 echo "could not download ${image_url}.sha. using the previously downloaded ${sha_file}."
-    if ! is_armbian_image_sha_file "${sha_file}" ${ubuntu_version_name}; then
-      rm -f "${sha_file}"
-      error "the previously downloaded ${sha_file} does not name an armbian ${ubuntu_version_name} image. it was removed." 1
-    fi
-  fi
-  local expected_sum file
-  read -r expected_sum file < "${sha_file}"
-  file=${file#\*}
-  log_detailed "download_armbian_image: latest image ${file}"
   local downloaded_file=${downloads_folder}${file}
-  local signature_file=${downloaded_file}.asc
-  if ! [ -f "${signature_file}" ]; then
-    if ! wget --quiet -O "${signature_file}.new" "${image_url}.asc"; then
-      rm -f "${signature_file}.new"
-      error "could not download ${image_url}.asc, the signature of ${file}. an unsigned image is never used." 1
-    fi
-    mv "${signature_file}.new" "${signature_file}"
-  fi
+  mkdir -p ${downloads_folder}
   if [ -f "${downloaded_file}" ]; then
     log_detailed "download_armbian_image: local image found. checking it."
-    if [ "$(sha256sum "${downloaded_file}" | cut -d ' ' -f 1)" != "$expected_sum" ]; then
-      error "the local image ${downloaded_file} does not match the sha256 in ${sha_file}. it is not used. remove it to download it again: rm -f ${downloaded_file}" 1
-    fi
-    check_armbian_image_signature "${downloaded_file}" "${signature_file}" false || exit 1
+    check_armbian_image "${downloaded_file}" ${board} ${ubuntu_version_name} false || exit 1
     echo "${downloaded_file}"
     log_detailed "download_armbian_image: finish (board=${board}, ubuntu_version_name=${ubuntu_version_name}, downloads_folder=${downloads_folder})"
     return
   fi
-  >&2 echo "downloading ${image_url} (${file}). this may take a while..."
+  >&2 echo "downloading ${image_url}. this may take a while..."
   if ! wget --append-output ${log_file} -O "${downloaded_file}.part" "${image_url}"; then
     rm -f "${downloaded_file}.part"
-    error "failed downloading ${image_url}." 1
+    error "could not download ${image_url}. armbian publishes no signed image of the ${board} and no longer mirrors it, so sca uses only the pinned ${file} (size $(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name}), sha256 $(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})). to build offline, put that file into ${downloads_folder} by hand." 1
   fi
-  # a mismatch here is also what a newer image published between the
-  # downloads of the .sha and of the image looks like: running again helps then
-  if [ "$(sha256sum "${downloaded_file}.part" | cut -d ' ' -f 1)" != "$expected_sum" ]; then
-    rm -f "${downloaded_file}.part" "${signature_file}"
-    error "the downloaded ${image_url} does not match the sha256 of ${file} in ${image_url}.sha. it was removed with its signature." 1
-  fi
-  check_armbian_image_signature "${downloaded_file}.part" "${signature_file}" true || exit 1
+  check_armbian_image "${downloaded_file}.part" ${board} ${ubuntu_version_name} true || exit 1
   mv "${downloaded_file}.part" "${downloaded_file}"
   echo "${downloaded_file}"
   log_detailed "download_armbian_image: finish (board=${board}, ubuntu_version_name=${ubuntu_version_name}, downloads_folder=${downloads_folder})"
