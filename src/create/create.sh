@@ -32,20 +32,23 @@ create() {
 
   local document_type=$1
   log_detailed "create: start (document_type=${document_type})"
+  local rc=0
   case "$document_type" in
     key|csr|crt|crl|pub|pub_ssh|crt_pub_ssh)
       shift
-      eval create_$document_type "$@"
+      create_"$document_type" "$@"
+      rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
-        invalid value '$document_type' for document_type (first) argument.
-        supported values are 'key' 'csr' 'crt' 'crl' 'pub' 'pub_ssh' 'crt_pub_ssh'.
+invalid value '$document_type' for document_type (first) argument.
+supported values are 'key' 'csr' 'crt' 'crl' 'pub' 'pub_ssh' 'crt_pub_ssh'.
 ____EOM
       error "$message" 1
       ;;
   esac
-  log_detailed "create: finish (document_type=${document_type})"
+  log_detailed "create: finish (document_type=${document_type}, rc=${rc})"
+  return $rc
 }
 create_help() {
   cat <<'SCA_HELP'
