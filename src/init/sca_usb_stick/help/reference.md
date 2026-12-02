@@ -49,7 +49,7 @@ settings of [the air-gapped appliance](../air-gapped-appliance.md):
 sca init sca_usb_stick --yubikey-support --board rock64
 
 # Write it to a microSD card (replace sdX with your card's device)
-sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.sca.img of=/dev/sdX conv=fdatasync
+sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
 ```
 
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.

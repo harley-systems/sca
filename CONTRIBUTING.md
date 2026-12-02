@@ -266,6 +266,36 @@ test_done
 A failed assertion is reported and the file keeps going, so one run shows every
 failure. Test files should pass `shellcheck`.
 
+### Live checks
+
+`tests/integration/` holds checks that need the network and are not part of
+`make check`:
+
+- `make check-armbian-image` reads the GitHub releases API record of the
+  pinned ROCK64 image and fails if the asset is gone or its size or sha256
+  digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
+  no image.
+
+## Moving the pinned ROCK64 image
+
+`sca init sca_usb_stick --board rock64` uses only the Armbian image pinned in
+`get_sca_usb_stick_board_field` (`src/init/sca_usb_stick/init_sca_usb_stick.sh`),
+never a "latest" one. Armbian signs none of these images, so moving the pin is
+a reviewed change that records how the new image was checked:
+
+1. Pick the release tag and the `.img.xz` file on
+   `https://github.com/armbian/community/releases`, download it, and run
+   `sha256sum`, `stat -c %s` and `xz -t` on it.
+2. Compare the size and sha256 with the asset's record:
+   `gh api repos/armbian/community/releases/tags/<tag> -q '.assets[] | select(.name=="<file>") | {size, digest}'`.
+3. Update `image_release`, `image_file`, `image_size` and `image_sha256`, and
+   the comment above them: who checked it, when, and the ticket.
+4. Update `base_image` and `base_image_check` in
+   `src/appliance/platforms/rock64.conf`, the section "The microSD image and its
+   integrity" in `docs/usb-boot-on-arm.md`, the image names in
+   `src/init/sca_usb_stick/help/`, then `make docs`.
+5. Run `make check` and `make check-armbian-image`.
+
 ## Code Style
 
 - Shell scripts should pass `shellcheck`

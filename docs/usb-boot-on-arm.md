@@ -327,57 +327,66 @@ You boot the board normally from microSD, then write SPI from Linux.
 
 ### The microSD image and its integrity
 
-The image used for this guide
-([#108](https://github.com/harley-systems/sca/issues/108),
-[#136](https://github.com/harley-systems/sca/issues/136)) is
-`Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz`
-from the Armbian **community** nightly channel. Its GitHub release
-(`https://github.com/armbian/community/releases`) carries no checksum and no
-signature ([#143](https://github.com/harley-systems/sca/issues/143)), but
-`dl.armbian.com` publishes both next to the image it points to:
+`sca init sca_usb_stick --board rock64` uses one Armbian image, pinned in sca
+([#227](https://github.com/harley-systems/sca/issues/227)):
 
 ```
-https://dl.armbian.com/rock64/Resolute_current_minimal       the latest .img.xz
-https://dl.armbian.com/rock64/Resolute_current_minimal.sha   its sha256
-https://dl.armbian.com/rock64/Resolute_current_minimal.asc   its signature
+release  26.11.0-trunk.137 (Armbian community nightly)
+file     Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz
+url      https://github.com/armbian/community/releases/download/26.11.0-trunk.137/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz
+size     378962644 bytes
+sha256   2f9a5005e1b14eb9e4877a2d135263f896d134d8cb89158b6fde220e2cc33091
 ```
 
-For the trunk.108 image above, the `.sha` lists
-`5dde6b5fb6c74de046c46c197707d4d37fbcd1fe02fe0f960f799e2f2d705ab1` and the
-`.asc` is a good signature by the Armbian image signing key (checked with
-`gpgv` on 2026-11-07). `sca init sca_usb_stick --board rock64` downloads these
-three and checks both, with the key bundled in sca, before it uses the image.
-To check an image by hand:
+**This image is unsigned upstream.** Armbian publishes no checksum and no
+signature for its community builds of the ROCK64
+([#143](https://github.com/harley-systems/sca/issues/143)), and the board is
+not in Armbian's `dl.armbian.com` mirror tree. The pin was made on 2026-12-02
+from one download, checked with `sha256sum` and `xz -t`, and its sha256 equals
+the digest the GitHub releases API records for the asset. So the image is
+**trust on first use**, with GitHub as the trust anchor. That is weaker than
+the Ubuntu ISO path, where `SHA256SUMS` is checked against a signature by a
+pinned key. What the pin does give is that every build uses exactly these
+bytes: sca checks the size and sha256 on every run, also of an image already
+in `~/.sca/downloads/`, and refuses anything else. `make check-armbian-image`
+fails if the asset on GitHub disappears or changes.
+
+To check the image by hand:
 
 ```bash
-gpg --recv-keys DF00FAF1C577104B50BF1D0093D6889F9F0E78D5
-gpg --fingerprint DF00FAF1C577104B50BF1D0093D6889F9F0E78D5
-# must print DF00 FAF1 C577 104B 50BF  1D00 93D6 889F 9F0E 78D5
-sha256sum Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz
-# must print the sha256 in the .sha
-gpg --verify Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz.asc \
-    Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz
+sha256sum Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz
+# must print 2f9a5005e1b14eb9e4877a2d135263f896d134d8cb89158b6fde220e2cc33091
+gh api repos/armbian/community/releases/tags/26.11.0-trunk.137 \
+    -q '.assets[] | select(.name=="Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz") | {size, digest}'
+# must print {"digest":"sha256:2f9a5005...","size":378962644}
 ```
 
-Armbian's **stable** images (the `archive` channel) are signed the same way.
+Without `gh`, `wget -qO- https://api.github.com/repos/armbian/community/releases/tags/26.11.0-trunk.137`
+returns the same record.
+
+Armbian prunes its nightlies within weeks. When this one goes, the build fails
+with a message naming the pinned file: put a copy of it into
+`~/.sca/downloads/` by hand to keep building offline, or move the pin (see
+CONTRIBUTING.md).
+
+The image used for this guide
+([#108](https://github.com/harley-systems/sca/issues/108),
+[#136](https://github.com/harley-systems/sca/issues/136)) was the earlier
+nightly `Armbian_community_26.11.0-trunk.108_Rock64_resolute_current_6.18.57_minimal.img.xz`
+(sha256 `5dde6b5fb6c74de046c46c197707d4d37fbcd1fe02fe0f960f799e2f2d705ab1`).
+On 2026-11-07 `dl.armbian.com` served a `.sha` and a detached `.asc` for it,
+and `gpgv` reported a good signature by the Armbian image signing key
+`DF00FAF1C577104B50BF1D0093D6889F9F0E78D5`. Upstream no longer serves that
+image or its signature, so it can't be the pin. trunk.137 has a newer kernel
+(6.18.64) and has not been booted on the board yet
+([#111](https://github.com/harley-systems/sca/issues/111)).
+
+Armbian's **stable** images (the `archive` channel) are signed by the same key.
 For the ROCK64 the latest is 25.5.1, for example
 `Armbian_25.5.1_Rock64_noble_current_6.12.28_minimal.img.xz` from
 `https://archive.armbian.com/rock64/archive/`, but it is **noble**, not
-resolute, and **(unverified)** on the board.
-
-The signature is by "Igor Pecovnik <igor@armbian.com>". Three things to watch:
-
-- The `.asc` is a detached signature over the **`.img.xz` itself**. The `.sha`
-  is not signed; checking the `.asc` against the `.sha` reports a BAD
-  signature.
-- The `dl.armbian.com/rock64/archive/...` URLs in Armbian's image index return
-  404 at the time of writing. `archive.armbian.com` works; it redirects to a
-  third-party mirror, which is fine because the signature is what you trust.
-- The apt repository key (`apt.armbian.com/armbian.key`) is a **different key**
-  and does not verify image signatures.
-
-Nobody has run the DS3231 overlay or Route A on the 25.5.1 image. The steps
-in this guide were done on the community nightly above.
+resolute, and **(unverified)** on the board. Nobody has run the DS3231 overlay
+or Route A on it.
 
 Armbian's own installer, `sudo armbian-install`, has an **"Install/Update the
 bootloader on SPI Flash"** entry on some boards. It installs from the same

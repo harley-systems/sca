@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check docs docs-check
+.PHONY: all clean deploy check check-armbian-image docs docs-check
 
 all: sca
 
@@ -122,17 +122,14 @@ $(foreach s,$(INIT_SUBCMDS),$(eval $(call build_help,init,$(s))))
 $(foreach s,$(filter-out sca_usb_stick,$(INIT_SUBCMDS)),$(eval $(call build_subcmd,init,$(s))))
 
 # Custom build rule for init_sca_usb_stick: substitutes @@@HELP@@@ plus the
-# bundled ubuntu cd image signing key and armbian image signing key, which
-# check the ubuntu iso SHA256SUMS signature and the armbian image signature at
-# runtime, so build/sca.sh stays a single file.
+# bundled ubuntu cd image signing key, which checks the ubuntu iso SHA256SUMS
+# signature at runtime, so build/sca.sh stays a single file.
 build/init/sca_usb_stick/init_sca_usb_stick.sh: src/init/sca_usb_stick/init_sca_usb_stick.sh \
 		build/init/sca_usb_stick/help/help.txt \
-		src/init/sca_usb_stick/ubuntu-cdimage-keyring.asc \
-		src/init/sca_usb_stick/armbian-keyring.asc
+		src/init/sca_usb_stick/ubuntu-cdimage-keyring.asc
 	@mkdir -p $(dir $@)
 	sed -e '/@@@HELP@@@/{r build/init/sca_usb_stick/help/help.txt' -e 'd}' $< | \
-		sed -e '/@@@UBUNTU CDIMAGE KEYRING@@@/{r src/init/sca_usb_stick/ubuntu-cdimage-keyring.asc' -e 'd}' | \
-		sed -e '/@@@ARMBIAN IMAGE KEYRING@@@/{r src/init/sca_usb_stick/armbian-keyring.asc' -e 'd}' \
+		sed -e '/@@@UBUNTU CDIMAGE KEYRING@@@/{r src/init/sca_usb_stick/ubuntu-cdimage-keyring.asc' -e 'd}' \
 		> $@
 
 build/init/init.sh: src/init/init.sh build/init/help/help.txt \
@@ -376,6 +373,12 @@ clean:
 # builds the 'sca test' subcommand.
 check: sca
 	./scripts/run-tests.sh
+
+# Live check, not part of 'check': fails when the pinned armbian image of the
+# rock64 is gone from its github release, or its size or sha256 digest there
+# no longer matches the pin. Needs network, wget and jq; no image download.
+check-armbian-image: sca
+	./tests/integration/armbian_rock64_image.sh
 
 # Generate the command reference (docs/commands.md, docs/commands/*.md) from
 # the help files. See scripts/build-docs.sh.
