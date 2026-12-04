@@ -9,7 +9,7 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
       fido2_init )
@@ -51,6 +51,9 @@ _sca_security_key_complete() {
       piv_ssh )
         _sca_security_key_piv_ssh_complete $subcommand_index
       ;;
+      reset )
+        _sca_security_key_reset_complete $subcommand_index
+      ;;
       unblock_pin )
         _sca_security_key_unblock_pin_complete $subcommand_index
       ;;
@@ -64,7 +67,7 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
@@ -456,6 +459,36 @@ _sca_security_key_piv_ssh_complete() {
     suggestions=($(compgen -W "$options" -- "$current_word"))
   else
     suggestions=($(compgen -W "$options ca subca user host service" -- "$current_word"))
+  fi
+}
+_sca_security_key_reset_complete() {
+  local reset_index=$1
+  local entity_index=$((reset_index+1))
+  while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
+    if [ $COMP_CWORD == $entity_index ]; then
+      suggestions=($(compgen -W "-h -y --help --yes --device" -- "$current_word"))
+      return
+    fi
+    if [ "${COMP_WORDS[$entity_index]}" == --device ]; then
+      if [ $((entity_index+1)) == $COMP_CWORD ]; then
+        _sca_security_key_device_complete
+        return
+      fi
+      entity_index=$((entity_index+1))
+    fi
+    entity_index=$((entity_index+1))
+  done
+  if [ -z "${COMP_WORDS[$entity_index]}" ]; then
+    suggestions=($(compgen -W "ca subca host service user" -- "$current_word"))
+  else
+    case  "${COMP_WORDS[$entity_index]}" in
+      ca|subca|host|service|user)
+        :
+        ;;
+      *)
+        suggestions=($(compgen -W "ca subca host service user" -- "$current_word"))
+        ;;
+    esac
   fi
 }
 _sca_security_key_unblock_pin_complete() {

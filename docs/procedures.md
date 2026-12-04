@@ -653,8 +653,8 @@ sca security_key id
 # List certificates on YubiKey
 pkcs11-tool --list-objects
 
-# Reset YubiKey PIV (WARNING: destroys all data)
-yubico-piv-tool -a reset
+# Reset YubiKey PIV and start over (WARNING: destroys every PIV key on it)
+sca security_key reset subca
 ```
 
 ### View Certificate Details

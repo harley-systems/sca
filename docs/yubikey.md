@@ -262,10 +262,46 @@ of the PIV application is left (below).
 
 ### Reset PIV (Emergency)
 
-**WARNING:** This destroys all keys and certificates!
+**WARNING:** This destroys every PIV key and certificate on the YubiKey,
+including other entities' keys on the same key!
 
 ```bash
-yubico-piv-tool -a reset
+sca security_key reset subca
+```
+
+It works whether or not the PIN and PUK are blocked, and when the management
+key is lost. (`yubico-piv-tool -a reset` only works once the PIN and the PUK
+are both blocked.) It shows the key's serial and its PIV contents, and asks you
+to type the serial; in a script, with no terminal, pass `--yes` instead. The
+OpenPGP, FIDO2 and OTP applications are not touched. See
+[Start over on a YubiKey](#start-over-on-a-yubikey) for what to do next.
+
+### Start over on a YubiKey
+
+When a PIV setup has gone wrong (PIN and PUK blocked, management key lost, or a
+key to be reused for another entity), reset it and set it up again:
+
+```bash
+sca security_key reset subca     # type the serial to confirm
+sca security_key init subca      # new random PIN, PUK and management key
+sca create key subca             # or: sca security_key upload subca key
+sca create csr subca             # and have the new CSR approved
+```
+
+`reset` renames the entity's old management key, PIN and PUK files to
+`<file>.reset-<timestamp>.bak` (mode 0600) rather than deleting them, so that
+`init` starts from the factory defaults. Other entities configured with the
+same key lose their PIV keys too; `reset` lists them, and leaves their files
+alone.
+
+The old certificate is for a key that no longer exists, so a new one needs a
+new CSR and approval. For a sub-CA, revoke the old certificate on the root CA
+**before** you approve the new CSR there: `sca revoke subca` revokes the
+certificate file the root CA holds, and approving the new CSR replaces it.
+
+```bash
+sca revoke subca                 # on the root CA: the old sub-CA certificate
+sca approve --force subca        # then the new CSR, in place of the old certificate
 ```
 
 ## Multiple YubiKeys

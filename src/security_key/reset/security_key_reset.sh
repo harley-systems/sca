@@ -1,0 +1,159 @@
+################################################################################
+# asks to reset the PIV application of the key with the given serial, and
+# exits unless it is confirmed. at a terminal the serial must be typed, with or
+# without --yes. without a terminal, --yes is the confirmation.
+#
+# parameters
+#   serial - the serial of the key to be reset
+#   yes    - true when --yes was given
+security_key_reset_confirm() {
+  local serial="$1"
+  local yes="$2"
+  if [ -t 0 ]; then
+    local answer=''
+    read -r -p "type the serial ($serial) to reset its PIV application: " answer
+    [ "$answer" = "$serial" ] || \
+      error "security_key_reset: the serial was not typed. nothing was changed." 1
+  elif [ "$yes" = true ]; then
+    log_detailed "security_key_reset: stdin is not a terminal and --yes was given"
+  else
+    error "security_key_reset: stdin is not a terminal to confirm the reset on. "\
+"nothing was changed; rerun with --yes to reset without a terminal." 1
+  fi
+}
+security_key_reset() {
+  local yes=false
+  local device=''
+  local OPTS
+  OPTS=$(getopt -o hy --long help,yes,device: -n "sca security_key reset" -- "$@") || error "failed parsing options. use sca security_key reset -h for help." 1
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_reset_help
+        return
+      ;;
+      -y | --yes )
+        yes=true
+        shift
+      ;;
+      --device )
+        device=$2
+        shift;shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  local entity="$1"
+  log_detailed "security_key_reset: started (yes=$yes, entity=$entity, device:'$device')"
+  local allowed_values=(ca subca user service host)
+  [[ ! " ${allowed_values[@]} " =~ " ${entity} " ]] && \
+    error "security_key_reset: invalid value supplied for entity. use sca "\
+"security_key reset -h for help. nothing was changed." 1
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  [ "$entity_security_key_type" != yubikey ] && \
+    error "security_key_reset: resetting the PIV application is supported for "\
+"security_key_type 'yubikey' only, '$entity' has '$entity_security_key_type'. "\
+"nothing was changed." 1
+  command -v ykman >/dev/null 2>&1 || \
+    error "security_key_reset: ykman not found. install it (e.g. sudo apt "\
+"install yubikey-manager). nothing was changed." 1
+  # the key is chosen as init chooses it, and then named by its hardware serial
+  # on every ykman call: a reset of whichever key ykman finds first could
+  # destroy another key's PIV keys.
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  local reader_slot_number
+  reader_slot_number=$(security_key_wait_for "${device_option[@]}" "$entity") || exit $?
+  local serial
+  serial=$(security_key_id --security-key-type yubikey | \
+    awk -v nr="$reader_slot_number" '$2 == nr { print $1; exit }')
+  [[ "$serial" =~ ^[0-9]+$ ]] || \
+    error "security_key_reset: the key in reader '$reader_slot_number' has no "\
+"YubiKey hardware serial ('$serial') to name it by. nothing was changed." 1
+  log_detailed "security_key_reset: reader '$reader_slot_number' holds the key '$serial'"
+  # what will be lost. piv info shows the slots, the certificates and the retry
+  # counters, never a pin, puk or management key.
+  local piv_info
+  piv_info=$(ykman --device "$serial" piv info 2>&1) || \
+    piv_info="could not read the PIV contents: $piv_info"
+  local entity_names=(ca subca user service host)
+  local other_entities=()
+  local other_entity
+  for other_entity in "${entity_names[@]}"; do
+    [ "$other_entity" = "$entity" ] && continue
+    [ "$(eval echo \$${other_entity}_use_security_key)" = true ] || continue
+    [ "$(eval echo \$${other_entity}_security_key_type)" = yubikey ] || continue
+    [ "$(eval echo \$${other_entity}_security_key_id)" = "$serial" ] || continue
+    other_entities+=("$other_entity")
+  done
+  {
+    echo "this resets the PIV application of the security key $serial, and"
+    echo "destroys every PIV key and certificate on it:"
+    printf '%s\n' "$piv_info" | sed 's/^/  /'
+    if [ ${#other_entities[@]} -ne 0 ]; then
+      echo "the key is configured for ${other_entities[*]} as well: their PIV keys"
+      echo "on it go too, and their pin, puk and management key files are left as"
+      echo "they are."
+    fi
+    echo "the OpenPGP, FIDO2 and OTP applications are not touched."
+  } >&2
+  security_key_reset_confirm "$serial" "$yes"
+  local reset_output
+  reset_output=$(ykman --device "$serial" piv reset --force 2>&1)
+  local reset_result=$?
+  log_detailed "security_key_reset: ykman piv reset exited $reset_result: $reset_output"
+  [ $reset_result != 0 ] && \
+    error "security_key_reset: ykman could not reset the PIV application of "\
+"the key $serial: $reset_output. the pin, puk and management key files were "\
+"left as they were." 1
+  # the files now hold values the key no longer has. they are moved aside, never
+  # deleted or overwritten, so that init can start from the factory defaults.
+  local timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+  local name file backup n
+  local moved=()
+  for name in key pin puk; do
+    file=$(eval echo \$${entity}_yubikey_${name}_file)
+    [ -n "$file" ] && [ -e "$file" ] || continue
+    backup="${file}.reset-${timestamp}.bak"
+    n=1
+    while [ -e "$backup" ]; do
+      backup="${file}.reset-${timestamp}.${n}.bak"
+      n=$((n + 1))
+    done
+    if ! mv "$file" "$backup" || ! chmod 600 "$backup"; then
+      error "security_key_reset: the PIV application of the key $serial WAS "\
+"reset, but '$file' could not be moved aside to '$backup'. move it aside by hand "\
+"before you run 'sca security_key init $entity'." 1
+    fi
+    moved+=("$backup")
+  done
+  echo "the PIV application of the security key $serial is reset to its factory pin, puk and management key."
+  if [ ${#moved[@]} -ne 0 ]; then
+    echo "the old pin, puk and management key files of '$entity' were kept as:"
+    printf '  %s\n' "${moved[@]}"
+  fi
+  echo "next:"
+  echo "  sca security_key init $entity"
+  echo "  sca create key $entity   (or sca security_key upload $entity key, for a key kept in a file)"
+  echo "  sca create csr $entity, and have it approved: the old certificate is for the old key"
+  if [ "$entity" = subca ]; then
+    # revoke acts on the certificate file the root CA holds, which approving
+    # the new csr replaces
+    echo "on the root CA, revoke the old sub-CA certificate with sca revoke subca before you approve the new csr (approve --force: the old certificate file is still there)."
+  fi
+  log_detailed "security_key_reset: finished (entity=$entity, serial=$serial)"
+}
+security_key_reset_help() {
+  cat <<'SCA_HELP'
+
+@@@HELP@@@
+
+SCA_HELP
+}
