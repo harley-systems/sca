@@ -133,10 +133,22 @@ sca security_key info
 
 ### Using SCA
 
+There is nothing to run by hand in the usual flow: `sca create key subca`
+uploads the new key to the sub-CA's slot, and `sca approve subca` uploads the
+certificate when the YubiKey with the sub-CA's `security_key_id` is attached.
+`create key` leaves a copy of the key in
+`~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem`: back it up
+offline first, then delete it.
+
+Run `sca security_key upload` yourself for a certificate signed on another
+machine (`approve` then prints the command to run), or with `--force` to
+replace what a slot holds:
+
 ```bash
-# After creating sub-CA certificate
+# A sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-sca security_key upload subca key
+# Replace the key in the sub-CA's slot
+sca security_key upload --force subca key
 ```
 
 ### Manual Upload

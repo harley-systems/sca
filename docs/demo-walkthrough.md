@@ -201,6 +201,9 @@ sca config set subca initials "A.U."
 sca create key subca
 ```
 
+`create key` also uploads the new key to the sub-CA's slot on the YubiKey, and
+prints a note naming the copy it leaves on disk (see [5.8](#58-back-up-then-delete-the-local-private-key)).
+
 ### 5.3 Create Sub-CA Certificate Signing Request
 
 ```bash
@@ -215,7 +218,7 @@ sca approve subca
 ```
 
 `approve` signs the CSR, writes the certificate, public key and SSH public key,
-and exports the bundle.
+uploads the certificate to the YubiKey, and exports the bundle.
 
 ### 5.5 Verify Sub-CA Certificate
 
@@ -229,14 +232,13 @@ You should see:
 - `CA:TRUE` in Basic Constraints
 - Key Usage: Certificate Sign, CRL Sign
 
-### 5.6 Upload Sub-CA to YubiKey
+### 5.6 Sub-CA on the YubiKey
 
-```bash
-sca security_key upload subca crt
-sca security_key upload subca key
-```
-
-Each call uploads one document: `crt` uploads the certificate and `key` uploads the private key. Both go to the sub-CA's slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`.
+There is nothing to run here: `create key subca` (5.2) uploaded the private key,
+and `approve subca` (5.4) uploaded the certificate. Both are in the sub-CA's
+slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`. If
+`approve` printed that it didn't upload the certificate, run the command it
+names.
 
 ### 5.7 Verify YubiKey Contents
 
@@ -248,13 +250,17 @@ sca security_key info
 sca security_key verify subca
 ```
 
-### 5.8 (Optional) Delete Local Private Key
+### 5.8 Back Up, Then Delete the Local Private Key
 
-Once uploaded to YubiKey, you can delete the local copy:
+`create key` left a copy of the sub-CA key on disk. Once 5.7 shows the YubiKey
+works, back it up to your offline storage (here a USB stick mounted at
+`/mnt/secret`) first, then delete it from this machine. A key that is only on
+one YubiKey can't be put on a replacement key.
 
 ```bash
-# Secure delete (optional - only after verifying YubiKey works)
-# shred -u ~/.sca/keys/mycompany/admin/admin-subca-key.pem
+cp -r ~/.sca/keys /mnt/secret/
+# rm on macOS, which has no shred
+shred -u ~/.sca/keys/mycompany/admin/private/mycompany-admin-subca-key.pem
 ```
 
 ---
@@ -372,7 +378,7 @@ You've successfully:
 |------|----------|
 | Root CA key | `~/.sca/keys/mycompany/mycompany-ca-key.pem` |
 | Root CA cert | `~/.sca/keys/mycompany/mycompany-ca-crt.pem` |
-| Sub-CA key | **YubiKey slot 9c** (not on disk after upload) |
+| Sub-CA key | **YubiKey slot 9c** (not on disk after 5.8) |
 | Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/admin-subca-crt.pem` |
 | User key | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-key.pem` |
 | User cert | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-crt.pem` |
@@ -451,8 +457,7 @@ sca approve <entity>    # also writes the certificate
 # YubiKey operations
 sca security_key info
 sca security_key verify <entity>
-sca security_key upload <entity> crt
-sca security_key upload <entity> key
+sca security_key upload <entity> crt    # a certificate signed on another machine
 
 # Display and export
 sca display crt <entity>

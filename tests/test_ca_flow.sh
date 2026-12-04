@@ -102,7 +102,11 @@ for crt in "${ca_crt}" "${subca_crt}"; do
 done
 grep -q "NIST CURVE: P-256" <<< "$(openssl x509 -in "${service_crt}" -noout -text)" \
   || fail "service certificate is not on P-256"
-step create key host
+# a key not on a security key: create key prints no note about the key file
+# (#308)
+host_err="$(run_sca create key host 2>&1 >/dev/null)" || fail "sca create key host"
+[[ "${host_err}" == *"note: the private key"* ]] && \
+  fail "create key host printed the key-file note: ${host_err}"
 step create key user
 for key in "${keys}"/ops/hosts/*/private/*-key.pem "${keys}"/ops/users/*/private/*-key.pem; do
   grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${key}" -noout -text)" \

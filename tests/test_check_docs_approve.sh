@@ -2,7 +2,8 @@
 # scripts/check-docs-approve.sh must pass on the repository, and on a fixture
 # tree must name each 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) that
 # follows 'sca approve X' in a shell fence of the same '#'/'##' section, unless
-# it has -f/--force.
+# it has -f/--force, and each 'sca security_key upload X key' that follows
+# 'sca create key X', unless it has -f/--force or --device.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -185,5 +186,83 @@ sca create crt ca
 ```
 EOF
 expect_pass "self-signed root"
+
+# --- 'sca security_key upload X key' after 'sca create key X' (#308)
+
+# expect_upload_finding NAME LOCATION - the check failed naming LOCATION
+expect_upload_finding() {
+  assert_eq 1 "${rc}" "$1: exit status"
+  grep -q "^$2: 'sca security_key upload " <<<"${output}" \
+    || fail "$1: no finding at $2: ${output}"
+}
+
+run_check README.md <<'EOF'
+### 2. Setup Sub-CA on YubiKey
+
+```bash
+sca create key subca
+sca create csr subca
+sca approve subca
+
+# Upload to YubiKey
+sca security_key upload subca crt
+sca security_key upload subca key
+```
+EOF
+expect_upload_finding "upload key after create key" README.md:10
+grep -qx "README.md:10: 'sca security_key upload subca key' after 'sca create key subca' (line 4): create key already uploads the key" <<<"${output}" \
+  || fail "upload key after create key: message: ${output}"
+assert_eq 1 "$(wc -l <<<"${output}")" "upload key after create key: only the key upload is named"
+
+run_check docs/walk.md <<'EOF'
+## Part 5
+
+### 5.2 Create
+
+```console
+$ sca -v create key --format pkcs8 --device 123 subca
+```
+
+### 5.6 Upload
+
+```bash
+sca -c x.config security_key upload subca key
+```
+EOF
+expect_upload_finding "options, two blocks under one ##" docs/walk.md:12
+
+run_check docs/a.md <<'EOF'
+```bash
+sca create key subca
+sca security_key upload -f subca key
+sca security_key upload --force subca key
+sca security_key upload --device 12345678 subca key
+sca security_key upload subca crt
+sca security_key upload user key
+```
+EOF
+expect_pass "upload with --force or --device, a crt, or another entity"
+
+run_check docs/a.md <<'EOF'
+## Create
+
+```bash
+sca create key subca
+```
+
+## Replace the key
+
+```bash
+sca security_key upload subca key
+```
+EOF
+expect_pass "upload in a different ## section"
+
+run_check docs/a.md <<'EOF'
+```bash
+sca security_key upload subca key
+```
+EOF
+expect_pass "upload without create key"
 
 test_done

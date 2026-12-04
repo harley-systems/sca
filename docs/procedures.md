@@ -61,23 +61,26 @@ cp -r ~/.sca/keys /mnt/secret/
 
 ```bash
 # Configure sub-CA (before init: init writes this sub-CA's credential files)
-sca config set subca admin1
+sca config set subca admin
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
 # ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
 # this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA key and certificate
+# Create the sub-CA key. create key also puts it on the YubiKey, and leaves a
+# copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem: back it
+# up to your offline storage (here a USB stick mounted at /mnt/secret) first,
+# then delete it (rm on macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+
+# Create the request and sign it with the root CA (requires root CA access).
+# approve also puts the certificate on the YubiKey; if it prints that it
+# didn't, run the command it names
 sca create csr subca
-
-# Sign with root CA (requires root CA access)
 sca approve subca
-
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
 ```
 
 ---
@@ -553,8 +556,13 @@ sca config set subca newadmin
 # this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA request
+# Create sub-CA request. create key also puts the key on the YubiKey, and
+# leaves a copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem:
+# back it up to the new admin's offline storage first, then delete it (rm on
+# macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 sca create csr subca
 
 # Export CSR for signing
@@ -573,10 +581,10 @@ sca export crt_pub_ssh subca
 ### Complete Setup
 
 ```bash
-# On new admin's machine
+# On new admin's machine: approve ran where the new admin's YubiKey isn't
+# attached, so the certificate goes onto it here
 sca import crt subca signed-subca.tar.gz
 sca security_key upload subca crt
-sca security_key upload subca key
 ```
 
 ---
