@@ -323,7 +323,7 @@ assert_eq "passphrase:$passphrase pin:$admin_pin pin:$admin_pin passphrase:$pass
   "$(paste -sd' ' "$HOME/hidden")" "the secret answers"
 assert_file_exists "$HOME/device/saved" "to_card does not save"
 [[ "$output" == *"ssb>"* ]] || fail "to_card does not show the moved keys: $output"
-[[ "$output" == *"set-touch"* ]] || fail "to_card does not point to the touch policy: $output"
+[[ "$output" == *"sca security_key openpgp_key touch all on"* ]] || fail "to_card does not point to openpgp_key touch: $output"
 grep -q -- "--pinentry-mode loopback --edit-key $master" "$HOME/calls" || fail "to_card does not use loopback mode: $(cat "$HOME/calls")"
 grep -q -- "--passphrase" "$HOME/calls" && fail "to_card passes --passphrase to gpg"
 grep -q "ykman --device 12345678 info" "$HOME/calls" || fail "to_card does not check the firmware"

@@ -1,12 +1,13 @@
 ################################################################################
 # create an OpenPGP identity (an offline certify-only master key with sign,
 # encrypt and authenticate subkeys) and back it up, then move the subkeys to
-# the OpenPGP applet of a yubikey
+# the OpenPGP applet of a yubikey, and set the touch policies of its keys
 #
-# neither mode reads the sca configuration. without --passphrase-file and
-# --admin-pin-file sca handles no secret: gpg's pinentry asks for them. with
-# them, the secrets go to gpg through a file it reads (create) or the
-# --command-fd pipe (to_card), never through argv, the environment or the log.
+# no mode reads the sca configuration. without --passphrase-file and
+# --admin-pin-file, create and to_card handle no secret: gpg's pinentry asks
+# for them. with them, the secrets go to gpg through a file it reads (create)
+# or the --command-fd pipe (to_card), never through argv, the environment or
+# the log. touch sends the admin PIN to ykman on its stdin.
 security_key_openpgp_key() {
   local mode="$1"
   case "$mode" in
@@ -14,14 +15,14 @@ security_key_openpgp_key() {
       security_key_openpgp_key_help
       return
       ;;
-    create|to_card )
+    create|to_card|touch )
       shift
       log_detailed "security_key_openpgp_key: start (mode=${mode})"
       security_key_openpgp_key_$mode "$@"
       ;;
     * )
       error "security_key_openpgp_key: invalid value '$mode' for the mode. supported "\
-"values are 'create' and 'to_card'. use sca security_key openpgp_key -h for help." 1
+"values are 'create', 'to_card' and 'touch'. use sca security_key openpgp_key -h for help." 1
       ;;
   esac
 }
@@ -573,11 +574,214 @@ security_key_openpgp_key_to_card() {
   echo "the subkeys of $fingerprint are on the card $card_serial (ssb> below):"
   gpg --batch --list-secret-keys "$fingerprint"
   cat <<'TO_CARD_DONE'
-the touch policy was not changed: to require a touch for each use, see
-'ykman openpgp keys set-touch' (docs/gpg-yubikey.md section 4). then set up
-SSH or Git with 'sca security_key openpgp_ssh' and 'sca security_key openpgp_git'.
+the touch policy was not changed: to require a touch for each use, run
+'sca security_key openpgp_key touch all on' (docs/gpg-yubikey.md section 4).
+then set up SSH or Git with 'sca security_key openpgp_ssh' and
+'sca security_key openpgp_git'.
 TO_CARD_DONE
   log_detailed "security_key_openpgp_key_to_card: finished (fingerprint=$fingerprint)"
+}
+################################################################################
+# sca security_key openpgp_key touch
+#
+# sets the touch policy of one key of the OpenPGP applet, or of all of them,
+# with ykman openpgp keys set-touch, or shows them (--show). the admin PIN is
+# read once, from --admin-pin-file or the terminal, and written to each
+# ykman's stdin by the printf builtin: never on a command line or in the log.
+# fixed and cached-fixed are not offered, as only an OpenPGP reset undoes them.
+security_key_openpgp_key_touch() {
+  local command='security_key_openpgp_key touch'
+  local device='' admin_pin_file='' show=false
+  local OPTS
+  OPTS=`getopt -o h --long help,device:,admin-pin-file:,show -n "sca security_key openpgp_key touch" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --device )
+        device=$2
+        shift;shift
+      ;;
+      --admin-pin-file )
+        admin_pin_file=$2
+        shift;shift
+      ;;
+      --show )
+        show=true
+        shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  local key='' policy=''
+  if [ $show = true ]; then
+    [ $# -gt 0 ] && error "$command: --show takes no key or policy, but "\
+"'$1' was given. use sca security_key openpgp_key -h for help." 1
+    [ -n "$admin_pin_file" ] && error "$command: --show needs no admin PIN: "\
+"leave out --admin-pin-file. use sca security_key openpgp_key -h for help." 1
+  else
+    [ $# -lt 2 ] && error "$command: give the key (sig, dec, aut, att or all) "\
+"and the policy (on, off or cached), or --show. use sca security_key "\
+"openpgp_key -h for help." 1
+    [ $# -gt 2 ] && error "$command: unexpected argument '$3'. use sca "\
+"security_key openpgp_key -h for help." 1
+    key=$1
+    policy=$2
+    case "$key" in
+      sig|dec|aut|att|all ) ;;
+      * )
+        error "$command: invalid key '$key'. use sig, dec, aut, att or all." 1
+        ;;
+    esac
+    case "$policy" in
+      on|off|cached ) ;;
+      fixed|cached-fixed )
+        error "$command: sca does not set the policy '$policy': only an "\
+"OpenPGP reset, which deletes the keys on the card, undoes it. if you want it, "\
+"run 'ykman openpgp keys set-touch $key $policy' (docs/gpg-yubikey.md section 4)." 1
+        ;;
+      * )
+        error "$command: invalid policy '$policy'. use on, off or cached." 1
+        ;;
+    esac
+  fi
+  security_key_openpgp_need_tools security_key_openpgp_key ykman
+  local admin_pin=''
+  if [ $show = false ]; then
+    if [ -n "$admin_pin_file" ]; then
+      security_key_openpgp_key_read_secret admin_pin "$admin_pin_file" --admin-pin-file
+    elif [ ! -t 0 ]; then
+      error "$command: the admin PIN is needed, but --admin-pin-file was not "\
+"given and stdin is not a terminal to ask for it. nothing was changed." 1
+    fi
+  fi
+  log_detailed "security_key_openpgp_key_touch: started (device='$device', "\
+"show=$show, key='$key', policy='$policy', admin_pin_file='$admin_pin_file')"
+  local serial
+  serial=$(security_key_openpgp_select_device "$command" "$device") || exit $?
+  log_detailed "security_key_openpgp_key_touch: acting on the yubikey with serial '$serial'"
+  # ykman can't reach the card while scdaemon holds it. gpg is not needed here
+  command -v gpgconf >/dev/null 2>&1 && gpgconf --kill scdaemon >/dev/null 2>&1
+
+  local policies
+  policies=$(security_key_openpgp_key_touch_policies "$serial") || exit $?
+  if [ $show = true ]; then
+    printf '%s\n' "$policies"
+    log_detailed "security_key_openpgp_key_touch: finished (show, serial=$serial)"
+    return 0
+  fi
+
+  # the keys to set, each checked against its current policy before any PIN
+  # is sent: a fixed policy can't be changed, and would cost an admin PIN try
+  local targets=() k current
+  if [ "$key" = all ]; then
+    while read -r k current; do
+      targets+=("$k")
+    done <<< "$policies"
+  else
+    printf '%s\n' "$policies" | awk -v k="$key" '$1 == k { found = 1 } END { exit !found }' || \
+      error "$command: the YubiKey $serial has no '$key' key touch policy "\
+"(ykman openpgp info). the attestation key (att) needs firmware 5.2 or later. "\
+"nothing was changed." 1
+    targets=("$key")
+  fi
+  for k in "${targets[@]}"; do
+    current=$(printf '%s\n' "$policies" | awk -v k="$k" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }')
+    case "$current" in
+      fixed|cached-fixed )
+        error "$command: the touch policy of the $k key is '$current', and only "\
+"an OpenPGP reset, which deletes the keys on the card, changes it. nothing was "\
+"changed." 1
+        ;;
+    esac
+  done
+
+  if [ -z "$admin_pin_file" ]; then
+    IFS= read -r -s -p "Enter the admin PIN: " admin_pin
+    echo >&2
+    [ -n "$admin_pin" ] || error "$command: no admin PIN was given. nothing "\
+"was changed." 1
+  fi
+
+  # the first failure stops the run, so a wrong admin PIN costs one try
+  local changed=() output
+  for k in "${targets[@]}"; do
+    log_detailed "security_key_openpgp_key_touch: ykman --device $serial openpgp "\
+"keys set-touch -f $k $policy, admin PIN (not logged) on stdin"
+    if ! output=$(printf '%s\n' "$admin_pin" | \
+        ykman --device "$serial" openpgp keys set-touch -f "$k" "$policy" 2>&1); then
+      log_detailed "security_key_openpgp_key_touch: set-touch $k failed: '$output'"
+      error "$command: ykman could not set the touch policy of the $k key: "\
+"${output:-no output}. keys already changed: ${changed[*]:-none}." 1
+    fi
+    changed+=("$k")
+  done
+
+  # the new policies, as the card reports them
+  if policies=$(security_key_openpgp_key_touch_policies "$serial" 2>/dev/null); then
+    echo "touch policies of the YubiKey $serial:"
+    for k in "${changed[@]}"; do
+      printf '%s\n' "$policies" | awk -v k="$k" '$1 == k { print; exit }'
+    done
+  else
+    echo "the touch policies were set, but could not be read back: check them"\
+" with 'sca security_key openpgp_key touch --device $serial --show'."
+  fi
+  log_detailed "security_key_openpgp_key_touch: finished (serial=$serial, "\
+"changed=${changed[*]}, policy=$policy)"
+}
+################################################################################
+# prints the touch policies of the OpenPGP applet of a yubikey, one "<key>
+# <policy>" line per key (sig, dec, aut, att), with the policy as ykman
+# openpgp keys set-touch names it (off, on, fixed, cached, cached-fixed), or
+# lower-cased as ykman prints it if unknown. exits if there are none.
+#
+# ykman 5 prints an indented block after "Touch policies:", with a colon after
+# each key ("  Signature key:      On (fixed)"); ykman 4 the same lines without
+# indent or colons. the block ends at the first other line.
+#
+# parameters
+#   serial - the yubikey serial
+security_key_openpgp_key_touch_policies() {
+  local info
+  info=$(ykman --device "$1" openpgp info 2>&1) || \
+    error "security_key_openpgp_key touch: 'ykman --device $1 openpgp info' "\
+"failed: ${info:-no output}. check that the OpenPGP application is enabled "\
+"(ykman --device $1 info)." 1
+  local policies
+  policies=$(printf '%s\n' "$info" | awk '
+    BEGIN { name["Signature"] = "sig"; name["Encryption"] = "dec"
+            name["Authentication"] = "aut"; name["Attestation"] = "att" }
+    /^[ \t]*Touch policies:?[ \t]*$/ { block = 1; next }
+    block {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      if (match(line, /^(Signature|Encryption|Authentication|Attestation) key:?[ \t]+/)) {
+        label = substr(line, 1, index(line, " ") - 1)
+        value = tolower(substr(line, RLENGTH + 1))
+        sub(/[ \t\r]+$/, "", value)
+        if (value == "on (fixed)") value = "fixed"
+        else if (value == "cached (fixed)") value = "cached-fixed"
+        print name[label], value
+        next
+      }
+      block = 0
+    }')
+  log_detailed "security_key_openpgp_key_touch_policies: ${policies//$'\n'/; }"
+  [ -n "$policies" ] || error "security_key_openpgp_key touch: 'ykman --device "\
+"$1 openpgp info' lists no touch policies. YubiKeys have them from firmware "\
+"4.2.6; check the ykman version (sca install --openpgp)." 1
+  printf '%s\n' "$policies"
 }
 ################################################################################
 # finds the key to move and one movable subkey per card slot, or exits with

@@ -27,3 +27,11 @@ to_card_options:
   --no-backup-check       - move the subkeys without a backup file
   --passphrase-file FILE  - read the key's passphrase from FILE (one line)
   --admin-pin-file FILE   - read the card's admin PIN from FILE (one line)
+
+touch_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey to act on, if more than one is attached
+  --admin-pin-file FILE   - read the card's admin PIN from FILE (one line),
+                            rather than asking for it
+  --show                  - print each key's touch policy, and change nothing

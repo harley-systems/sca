@@ -1,6 +1,7 @@
 The security key openpgp_key command creates an OpenPGP key with an offline
 master key, backs it up, and moves its subkeys to the YubiKey's OpenPGP applet,
-as in docs/gpg-yubikey.md section 3 option B. It needs no sca configuration.
+as in docs/gpg-yubikey.md section 3 option B, and sets the touch policies of
+the card's keys (section 4). It needs no sca configuration.
 
 create makes a certify-only master key that never expires, and a signing,
 an encryption and an authentication subkey, in the GnuPG home (GNUPGHOME). It
@@ -16,9 +17,18 @@ from the disk. It refuses when more than one YubiKey is attached (unless
 (unless --force), when there is no backup of the key (unless
 --no-backup-check), and when ed25519 keys meet firmware before 5.2.3. If any
 step fails it quits without saving, so the subkeys stay on the disk. It does
-not change the touch policy: see ykman openpgp keys set-touch.
+not change the touch policy: use touch for that.
+
+touch sets whether the signature (sig), encryption (dec), authentication (aut)
+or attestation (att) key, or all of them, needs a touch on the YubiKey for
+each use: on, off, or cached (a touch is good for 15 seconds). It needs the
+admin PIN and ykman, and refuses a key whose policy is fixed. --show prints
+each key's policy. sca does not set fixed or cached-fixed, which only an
+OpenPGP reset undoes: use ykman openpgp keys set-touch for them.
 
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
-them to gpg through a pipe, never on a command line or to the log. If gpg is
-missing, install the OpenPGP packages with sca install --openpgp.
+them to gpg through a pipe, never on a command line or to the log. touch asks
+for the admin PIN once, or reads it from --admin-pin-file, and sends it to
+ykman on its stdin. If gpg or ykman is missing, install the OpenPGP packages
+with sca install --openpgp.
