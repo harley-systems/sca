@@ -79,6 +79,10 @@ create_crt() {
   local entity_extensions="${entity}_with_san_ext"
   local openssl_command=""
   local entity_pin=""
+  # openssl writes the new certificate here; it replaces entity_crt_file only
+  # once signing has succeeded, so a failed signing leaves the old one alone
+  local new_crt_file="${entity_crt_file}.new"
+  local backup_old=false
 
   # check if the certificate file already exists in the file system
   if [ -f $entity_crt_file ]; then
@@ -87,7 +91,8 @@ create_crt() {
 "'$entity' already exists in the file-system. use --force if you want to "\
 "generate a new certificate" 1
     else
-      mv $entity_crt_file $entity_crt_file.$RANDOM.bak
+      # backed up after signing, not now
+      backup_old=true
     fi
   fi
   # a configured security key wins over a key file. the file used to win
@@ -107,7 +112,7 @@ create_crt() {
       -batch \
       -create_serial \
       -in $entity_csr_file \
-      -out $entity_crt_file \
+      -out $new_crt_file \
       -extensions $entity_extensions \
       -keyfile $sign_by_entity_key_file \
       -preserveDN \
@@ -137,7 +142,7 @@ create_crt() {
         -batch \
         -create_serial \
         -in ${entity_csr_file} \
-        -out ${entity_crt_file} \
+        -out ${new_crt_file} \
         -extensions $entity_extensions \
         -engine pkcs11 \
         -keyform engine \
@@ -189,9 +194,20 @@ create_crt() {
   #     ${ca_crt_file} \
   #   > ${service_key_file_prefix}bundle-crt.pem
 
+  # clears a leftover of a killed run. not created before this point, so the
+  # errors above need no cleanup
+  rm -f "$new_crt_file"
   log_verbose "$openssl_command"
-  run_openssl_command "$openssl_command" "$entity_pin" || \
+  # openssl can exit 0 without writing a certificate: never swap in an empty one
+  if ! run_openssl_command "$openssl_command" "$entity_pin" || [ ! -s "$new_crt_file" ]; then
+    rm -f "$new_crt_file"
     openssl_command_error "create_crt: error while running the openssl command."
+  fi
+  if { [ $backup_old = true ] && ! mv "$entity_crt_file" "$entity_crt_file.$RANDOM.bak"; } || \
+      ! mv -f "$new_crt_file" "$entity_crt_file"; then
+    rm -f "$new_crt_file"
+    error "create_crt: could not replace $entity_crt_file with the new certificate" 1
+  fi
 
   # if [ $should_upload_to_security_key = true ]; then
   #   local use_force=''

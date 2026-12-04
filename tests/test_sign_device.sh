@@ -152,6 +152,23 @@ for line in "${commands[@]}"; do
   clear_subca_id
 done
 
+# --- create crt --force and approve -f keep the old certificate when the
+# signing fails (#298): an unknown --device, and an engine call that exits 0
+# but writes no certificate (the stub writes no -out)
+printf -- '-----BEGIN CERTIFICATE-----\nold\n-----END CERTIFICATE-----\n' > "${user_crt}"
+old_sha=$(sha256sum "${user_crt}" | cut -d' ' -f1)
+for line in "create crt --force|1|" "approve -f|1|" "create crt --force|${serial_b}|1" \
+  "approve -f|${serial_b}|1"; do
+  IFS='|' read -r verb serial engine_ok <<<"${line}"
+  read -ra verb <<<"${verb}"
+  name="${verb[*]} --device ${serial}${engine_ok:+, engine writes nothing}"
+  STUB_ENGINE_OK="${engine_ok}" run_sca "${verb[@]}" --device "${serial}" user
+  assert_eq 1 "${status}" "${name}: exit status"
+  assert_eq "${old_sha}" "$(sha256sum "${user_crt}" | cut -d' ' -f1)" "${name}: certificate sha256"
+  compgen -G "${user_crt}.*.bak" >/dev/null && fail "${name}: a .bak was made: $(ls "${user_crt}".*.bak)"
+  [ -e "${user_crt}.new" ] && fail "${name}: ${user_crt}.new left behind"
+done
+
 # --- revoke --device B: the regenerated crl is signed on B too
 : > "${user_crt}"
 STUB_ENGINE_OK=1 run_sca revoke --device "${serial_b}" user
