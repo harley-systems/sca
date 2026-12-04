@@ -41,6 +41,10 @@ pin_tries() {
   yk piv info | sed -n 's/^PIN tries remaining: *\([0-9]*\).*/\1/Ip'
 }
 
+# PIV's factory management key, which 'ykman piv reset' puts back. Published by
+# Yubico, not a secret: it is what every un-initialised key ships with.
+PIV_DEFAULT_MANAGEMENT_KEY=010203040506070801020304050607080102030405060708
+
 device=(--device "${YUBIKEY_FIXTURE_SERIAL}")
 keys="${HOME}/.sca/keys/test"
 ca_crt="${keys}/test-ca-crt.pem"
@@ -72,7 +76,15 @@ step "root CA" create csr ca
 step "root CA" create crt ca
 
 echo "== sub-CA on the test key"
-step "security_key init" security_key init "${device[@]}" subca
+# 'piv reset' above left the applet on the factory management key, and
+# security_key init reads the current one from stdin before it sets the new
+# randomly generated pin, puk and management key. the sca() wrapper closes
+# stdin on purpose, so this one call gets its own invocation that feeds it.
+init_output="$(printf '%s\n' "${PIV_DEFAULT_MANAGEMENT_KEY}" \
+  | timeout -k 5 60 bash "${build}/build/sca.sh" security_key init "${device[@]}" subca 2>&1)" || {
+  printf '%s\n' "${init_output}" >&2
+  fail "security_key init: sca security_key init ${device[*]} subca exited non-zero"
+}
 # create key uploads the key to 9c, approve uploads the certificate
 step "sub-CA key" create key subca
 step "sub-CA csr" create csr subca
