@@ -54,6 +54,41 @@ _sca_security_key_complete() {
     esac
   fi
 }
+_sca_security_key_fido2_ssh_complete() {
+  local fido2_ssh_index=$1
+  local mode_index=$((fido2_ssh_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help create restore" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$mode" in
+    create )
+      case "$previous_word" in
+        --output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        --application|--comment )
+          :
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --non-resident --no-verify --application --comment --output" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    restore )
+      case "$previous_word" in
+        --output-dir )
+          suggestions=($(compgen -d -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --output-dir" -- "$current_word"))
+        ;;
+      esac
+    ;;
+  esac
+}
 _sca_security_key_get_crt_complete() {
   local get_crt_index=$1
   local entity_index=$((get_crt_index+1))
