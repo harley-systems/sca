@@ -19,6 +19,17 @@ from the disk. It refuses when more than one YubiKey is attached (unless
 step fails it quits without saving, so the subkeys stay on the disk. It does
 not change the touch policy: use touch for that.
 
+to_card --from-backup loads the same subkeys onto another card, such as a
+backup YubiKey, from subkeys.asc (or master-and-subkeys.asc) in the backup
+folder. It imports them into a temporary GNUPGHOME, moves them from there
+with the same checks, and deletes it, so your keyring and the backup files
+stay as they are. Run it on the offline machine.
+
+use_card points gpg at the card that is plugged in now, after swapping
+YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
+"learn --force"), and says which card and key gpg now uses. It needs no PIN
+and does not change the card.
+
 touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for
 each use: on, off, or cached (a touch is good for 15 seconds). It needs the
