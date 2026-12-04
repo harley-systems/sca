@@ -313,7 +313,9 @@ sca security_key unblock_pin subca
 through the ykcs11 module (`ykcs11_module`), the same one `security_key verify`
 uses: it shows a key before its slot holds a certificate, which a CSR never has.
 Other PKCS#11 tokens (`security_key_type pkcs11`) go through the OpenSC module
-(`opensc_pkcs11_module`). Find the correct path and set it in
+(`opensc_pkcs11_module`). If the configured file is missing, this host's
+library folders are searched first (see [Library Paths](configuration.md#library-paths)).
+If the module is in none of them, find the correct path and set it in
 `~/.sca/config/sca.config`:
 
 ```bash

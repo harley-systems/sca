@@ -72,7 +72,7 @@ create_crl() {
       log_detailed "create_crl: signing with the security key configured for '$entity'"
       local pkcs11_module_setting
       pkcs11_module_setting=$(signing_pkcs11_module_setting "$entity")
-      require_pkcs11_library "${pkcs11_module_setting}"
+      resolve_pkcs11_library "${pkcs11_module_setting}"
       local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
       local entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
       # local on its own line: on the same line it would mask wait_for's exit

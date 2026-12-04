@@ -98,3 +98,30 @@ signing_pkcs11_module_setting() {
     * ) echo opensc_pkcs11_module ;;
   esac
 }
+################################################################################
+# makes sure the library named by the given setting exists: keeps the
+# configured path when it does, else searches this host's library folders and,
+# when the library is found there, sets the setting to the path found. fails
+# with require_pkcs11_library's message, naming the configured path, when the
+# search finds nothing either.
+#
+# parameters
+#   setting - the name of the config setting holding the library path, such
+#             as ykcs11_module
+resolve_pkcs11_library() {
+  local setting=$1
+  local relative_path library
+  case "${setting}" in
+    opensc_pkcs11_module ) relative_path=opensc-pkcs11.so ;;
+    ykcs11_module ) relative_path=libykcs11.so ;;
+    pkcs11_engine ) relative_path=engines-3/pkcs11.so ;;
+  esac
+  if [ ! -f "${!setting}" ] && [ -n "${relative_path}" ]; then
+    log_detailed "resolve_pkcs11_library: ${setting} not found at '${!setting}', searching this host's library folders"
+    if library="$(find_pkcs11_library "${relative_path}")"; then
+      printf -v "${setting}" '%s' "${library}"
+    fi
+  fi
+  require_pkcs11_library "${setting}"
+  log_detailed "resolve_pkcs11_library: using ${setting} '${!setting}'"
+}

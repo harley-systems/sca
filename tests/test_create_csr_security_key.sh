@@ -3,13 +3,16 @@
 # command line (-key, not -keyfile, which only 'openssl ca' has), must load the
 # configured ykcs11 module for a yubikey (opensc hides a piv key until its slot
 # holds a certificate, which a csr never has) and the opensc module for any
-# other token, and when openssl fails sca must report
+# other token, and search this host's library folders when the configured
+# module is missing. when openssl fails sca must report
 # openssl's own stderr, redacted, rather than only "error while running the
 # openssl command". the key file path must report it too.
 #
 # no security key is used: the reader tools are stubbed as exported shell
 # functions, and openssl is stubbed to record and fail any call that uses the
-# pkcs11 engine. every other openssl call goes to the real openssl.
+# pkcs11 engine. every other openssl call goes to the real openssl. the
+# library search folders are a single fake folder, so the result doesn't depend
+# on what this host has installed.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -49,10 +52,18 @@ fake_opensc_module="${HOME}/opensc-pkcs11.so"
 : > "${fake_module}"
 : > "${fake_opensc_module}"
 
-# run_sca ARGS... - the built sca with stdin closed and a timeout; sets status,
-# out and err
+lib_dir="${HOME}/libs"
+mkdir -p "${lib_dir}"
+export lib_dir
+
+# run_sca ARGS... - the built sca with stdin closed, a timeout and lib_dir as
+# its only library search folder; sets status, out and err
 run_sca() {
-  out=$(TMPDIR="${HOME}/tmp" timeout -k 5 60 bash "${SCA}" "$@" </dev/null 2>"${HOME}/err")
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  out=$(SCA="${SCA}" TMPDIR="${HOME}/tmp" timeout -k 5 60 bash -c '
+    . "${SCA}"
+    pkcs11_library_search_dirs() { echo "${lib_dir}"; }
+    sca "$@"' run_sca "$@" </dev/null 2>"${HOME}/err")
   status=$?
   err=$(cat "${HOME}/err")
 }
@@ -115,8 +126,16 @@ assert_eq "PKCS11_MODULE_PATH=${fake_opensc_module}" "$(head -n 1 "${openssl_log
 sca config set ca security_key_type yubikey >/dev/null 2>&1 || fail "config set ca security_key_type yubikey"
 sca config set ca security_key_id 5414483 >/dev/null 2>&1 || fail "config set ca security_key_id 5414483"
 
-# --- a missing ykcs11 module is named before anything else is tried
+# --- a missing configured ykcs11 module: the one found in the library folders
 rm -f "${openssl_log}" "${fake_module}"
+: > "${lib_dir}/libykcs11.so.2"
+run_sca create csr ca
+assert_eq 1 "${status}" "exit status of create csr ca with a ykcs11 module found by search"
+assert_eq "PKCS11_MODULE_PATH=${lib_dir}/libykcs11.so.2" "$(head -n 1 "${openssl_log}" 2>/dev/null)" \
+  "the pkcs#11 module openssl was given when the configured one is missing"
+
+# --- a ykcs11 module missing everywhere is named before anything else is tried
+rm -f "${openssl_log}" "${lib_dir}/libykcs11.so.2"
 run_sca create csr ca
 assert_eq 1 "${status}" "exit status with a missing ykcs11 module"
 assert_contains "${err}" "ykcs11 PKCS#11 module not found at '${fake_module}'" "missing module message"

@@ -98,7 +98,7 @@ create_crt() {
       log_detailed "create_crt: signing with the security key configured for '$sign_by_entity'"
       local pkcs11_module_setting
       pkcs11_module_setting=$(signing_pkcs11_module_setting "$sign_by_entity")
-      require_pkcs11_library "${pkcs11_module_setting}"
+      resolve_pkcs11_library "${pkcs11_module_setting}"
       local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
       local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
       # local on its own line: on the same line it would mask wait_for's exit

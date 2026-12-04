@@ -70,7 +70,9 @@ yubico-piv-tool -a reset
 
 SCA signs with a YubiKey's key through ykcs11 (`ykcs11_module`, from
 yubico-piv-tool) and with other PKCS#11 tokens through OpenSC
-(`opensc_pkcs11_module`).
+(`opensc_pkcs11_module`). If the configured file is missing, SCA searches this
+host's library folders (see [Library Paths](configuration.md#library-paths))
+and fails only when the module is in none of them.
 
 **Solution:** Find the library and set the setting the error names to its full
 path in `~/.sca/config/sca.config`:

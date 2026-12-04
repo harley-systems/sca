@@ -78,7 +78,7 @@ create_csr() {
       log_detailed "create_csr: entity key file is stored in a security key."
       local pkcs11_module_setting
       pkcs11_module_setting=$(signing_pkcs11_module_setting "$entity")
-      require_pkcs11_library "${pkcs11_module_setting}"
+      resolve_pkcs11_library "${pkcs11_module_setting}"
       # if not already connected, prompt and wait for the relevant security key
       # to be inserted
       # local on its own line: on the same line it would mask wait_for's exit
