@@ -61,4 +61,12 @@ step config load "${other}"
 step -d config get ca
 assert_file_exists "${HOME}/.sca/log" "log written under the spaced HOME"
 
+# (e) with the log on, the stderr redirect prepended to eval'd openssl
+# commands must keep the spaced log path whole: the key is written and no
+# stray file appears at the path cut at the space
+key="${HOME}/.sca/keys/test/private/test-ca-key.pem"
+step -d create key ca --force
+assert_file_exists "${key}" "ca key written with the log on under the spaced HOME"
+[ -e "${test_home}/home" ] && fail "stray file at the log path cut at the space"
+
 test_done

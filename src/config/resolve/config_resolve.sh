@@ -31,8 +31,8 @@ config_resolve() {
   get_relative_subfolder host_files_folder_suffix "${key_folder}" "${host_crt_file}"
   get_relative_subfolder user_files_folder_suffix "${key_folder}" "${user_crt_file}"
 
-  if [[ $verbosity == vv* ]]; then redirect_err="2>>${log_file}"; else redirect_err='2> /dev/null'; fi
-  if [[ $verbosity == vv* ]]; then redirect_err_out="2>&1 1>>${log_file}"; else redirect_err_out='2>&1 1> /dev/null'; fi
+  if [[ $verbosity == vv* ]]; then redirect_err="2>>$(printf '%q' "${log_file}")"; else redirect_err='2> /dev/null'; fi
+  if [[ $verbosity == vv* ]]; then redirect_err_out="2>&1 1>>$(printf '%q' "${log_file}")"; else redirect_err_out='2>&1 1> /dev/null'; fi
 
 }
 config_resolve_help() {
