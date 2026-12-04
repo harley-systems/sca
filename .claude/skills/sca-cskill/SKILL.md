@@ -247,7 +247,7 @@ sca config set ca mycompany "My Company Inc"
 sca config set subca admin "Admin" "Smith" "John" "J.S."
 
 # Set specific settings (key-value mode)
-sca config set ca domain .mycompany.com
+sca config set ca domain .com
 sca config set ca pkcs11_id 05
 sca config set subca pkcs11_id 02
 sca config set service use_security_key false

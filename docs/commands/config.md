@@ -49,7 +49,7 @@ config_command.
 | `service` | Current service name | `gitlab` |
 | `host` | Current host name | `server1` |
 | `user` | Current user name | `john` |
-| `domain` | Domain suffix | `.mycompany.com` |
+| `domain` | Domain suffix (CA domain is name + suffix) | `.com` |
 
 **Additional keys:**
 
@@ -391,11 +391,11 @@ ec-p256 or ec-p384, because a YubiKey (PIV) holds no other key type.
 **Examples:**
 
 ```bash
-# Set CA name
-sca config set ca mycompany
+# Set CA name, and the name shown in certificates
+sca config set ca mycompany "My Company"
 
-# Set domain
-sca config set domain .mycompany.com
+# Set the domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
 # Set current service
 sca config set service webapp

@@ -1,11 +1,11 @@
 **Examples:**
 
 ```bash
-# Set CA name
-sca config set ca mycompany
+# Set CA name, and the name shown in certificates
+sca config set ca mycompany "My Company"
 
-# Set domain
-sca config set domain .mycompany.com
+# Set the domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
 # Set current service
 sca config set service webapp

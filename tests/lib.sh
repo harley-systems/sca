@@ -80,6 +80,18 @@ assert_fails() {
   "$@" >/dev/null 2>&1 && fail "expected failure: $*"
 }
 
+# fence_commands FILE HEADING - the command lines (no comments or blank lines)
+# of the first shell fence after the line HEADING in FILE, for tests that run
+# a doc's steps as written
+fence_commands() {
+  awk -v heading="$2" '
+    $0 == heading { found = 1; next }
+    found && !in_fence && /^```(bash|sh)$/ { in_fence = 1; next }
+    in_fence && /^```/ { exit }
+    in_fence && !/^[ \t]*(#|$)/ { print }
+  ' "$1"
+}
+
 # test_done - report the result of this test file and exit with it
 test_done() {
   test_done_called=true

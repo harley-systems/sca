@@ -81,11 +81,11 @@ sca config create all
 ### 2.2 Configure Your Organization
 
 ```bash
-# Set your CA/organization name
-sca config set ca mycompany
+# Set your CA/organization: a short name, and the name shown in certificates
+sca config set ca mycompany "My Company"
 
-# Set domain suffix (used in certificate subjects)
-sca config set domain .mycompany.com
+# Set the domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 ```
 
 ### 2.3 Verify Configuration
@@ -99,20 +99,25 @@ sca config get
 
 ## Part 3: Create Root CA
 
-> **Security Note:** In production, create the root CA on an air-gapped system.
-> For this demo, we'll create it on the local machine.
+> **Security Note:** In production, create the root CA on an air-gapped system,
+> with its key on its own YubiKey (see [README.md › Quick Start](../README.md#1-initialize-your-ca)).
+> For this demo, we'll create it on the local machine with the key in a file:
+> the demo's one YubiKey is for the sub-CA in Part 4.
 
 ### 3.1 Create Root CA Private Key
 
 ```bash
+# Keep the root CA key in a file, not on a YubiKey
+sca config set ca use_security_key false
 sca create key ca
 ```
 
-This creates: `~/.sca/keys/mycompany/mycompany-ca-key.pem`
+This creates: `~/.sca/keys/mycompany/private/mycompany-ca-key.pem`
 
 ### 3.2 Create Root CA Certificate
 
 ```bash
+sca create csr ca
 sca create crt ca
 ```
 
@@ -386,7 +391,7 @@ You've successfully:
 
 | Item | Location |
 |------|----------|
-| Root CA key | `~/.sca/keys/mycompany/mycompany-ca-key.pem` |
+| Root CA key | `~/.sca/keys/mycompany/private/mycompany-ca-key.pem` |
 | Root CA cert | `~/.sca/keys/mycompany/mycompany-ca-crt.pem` |
 | Sub-CA key | **YubiKey slot 9c** (not on disk after 5.8) |
 | Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/admin-subca-crt.pem` |
