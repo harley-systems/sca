@@ -133,7 +133,8 @@ sca create crt ca
 sca config set subca admin
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
-# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
+# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
+# this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
 # Create sub-CA

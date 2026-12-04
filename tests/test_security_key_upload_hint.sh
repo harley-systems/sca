@@ -83,12 +83,13 @@ assert_hint() {
 }
 
 # a software CA and sub-CA; the user's CSR from a key file, then the user is
-# moved onto the (stubbed) yubikey, slot 9a
+# moved onto the (stubbed) yubikey, slot 9a, named by its serial
 config="${HOME}/.sca/config/sca.config"
 for args in "config create all" "config set ca test Test" "config set ca use_security_key false" \
   "config set subca use_security_key false" "create key ca" "create csr ca" \
   "create crt ca" "create key subca" "create csr subca" "approve subca" \
-  "create key user" "create csr user" "config set user use_security_key true"; do
+  "create key user" "create csr user" "config set user use_security_key true" \
+  "config set user security_key_id 5414483"; do
   # shellcheck disable=SC2086 # split on purpose
   sca ${args} >/dev/null 2>&1 || fail "setup: sca ${args}"
 done

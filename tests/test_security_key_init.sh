@@ -8,14 +8,14 @@
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-# one yubikey in reader 0, with the serial the default config expects for subca
+# one yubikey in reader 0, serial 12345678
 opensc-tool() {
   [ "$1" = "--list-readers" ] || return 1
   printf 'Nr.  Card  Features  Name\n'
   printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
 }
 ykman() {
-  echo "Serial number: 5414483"
+  echo "Serial number: ${STUB_SERIAL-12345678}"
 }
 # a minimal PIV device kept in $HOME/device. an action fails if it is named in
 # PIV_FAIL, or if the management key, pin or puk given does not match. like
@@ -88,7 +88,13 @@ reset_state() {
   printf '%s' 123456 > "$HOME/device/pin"
   printf '%s' 12345678 > "$HOME/device/puk"
   sca config create all >/dev/null 2>&1 || fail "config create all"
-  unset PIV_FAIL
+  unset PIV_FAIL STUB_SERIAL
+}
+
+# the subca security key id saved in sca.config, as the next sca run reads it
+saved_subca_id() {
+  # shellcheck disable=SC1091,SC2154 # set by the config just written
+  (. "$HOME/.sca/config/sca.config" && printf '%s' "$subca_security_key_id_default")
 }
 
 credential_files() {
@@ -278,6 +284,66 @@ for type in '' bogus; do
     fail "type '$type': stderr names the type and entity: '$stderr'"
   assert_eq "" "$(credential_files)" "no files after init with type '$type'"
 done
+
+# --- the default config names no key, and init records the one it initialised
+reset_state
+assert_eq "" "$(saved_subca_id)" "fresh config: no subca security_key_id"
+grep -q '^export [a-z]*_security_key_id_default=""$' "$HOME/.sca/config/sca.config" || \
+  fail "fresh config: security_key_id defaults are empty"
+grep '^export [a-z]*_security_key_id_default=' "$HOME/.sca/config/sca.config" | \
+  grep -v '=""$' && fail "fresh config: a security_key_id default is not empty"
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+assert_eq 0 "$?" "init on a fresh config: exit code"
+assert_eq 12345678 "$(saved_subca_id)" "init records the key's serial"
+[[ "$stderr" == *"subca_security_key_id=12345678"* ]] || \
+  fail "init says it recorded the serial: '$stderr'"
+assert_eq 12345678 "$(sca config set subca algo ec-p256 >/dev/null 2>&1; saved_subca_id)" \
+  "the recorded serial survives the next config set"
+
+# --- a configured id is never changed, by init or by --roll-keys
+reset_state
+sca config set subca security_key_id 12345678 >/dev/null 2>&1 || fail "set id"
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+assert_eq 0 "$?" "init with an id set: exit code"
+assert_eq 12345678 "$(saved_subca_id)" "init with an id set: unchanged"
+[[ "$stderr" == *"recorded"* ]] && fail "init with an id set: says it recorded: '$stderr'"
+assert_succeeds sca security_key init --roll-keys subca
+assert_eq 12345678 "$(saved_subca_id)" "roll with an id set: unchanged"
+
+# --- --device does not replace a configured id
+reset_state
+sca config set subca security_key_id 87654321 >/dev/null 2>&1 || fail "set id"
+assert_succeeds sca security_key init --device 12345678 subca
+assert_eq 87654321 "$(saved_subca_id)" "--device with an id set: unchanged"
+
+# --- with no id configured, --device names the serial that is recorded
+reset_state
+assert_succeeds sca security_key init --device 12345678 subca
+assert_eq 12345678 "$(saved_subca_id)" "--device: its serial is recorded"
+
+# --- a failed init records nothing
+for step in set-mgm-key change-pin change-puk; do
+  reset_state
+  export PIV_FAIL=$step
+  assert_fails sca security_key init subca
+  assert_eq "" "$(saved_subca_id)" "no id recorded after $step failed"
+done
+reset_state
+sca config set subca security_key_type pkcs11 >/dev/null 2>&1 || fail "set type pkcs11"
+assert_fails sca security_key init subca
+assert_eq "" "$(saved_subca_id)" "no id recorded after pkcs11 was refused"
+
+# --- a serial that is not a yubikey serial (without ykman, security_key_id
+# gives opensc's hex serial instead) is not recorded, and init says how to set
+# one
+reset_state
+export STUB_SERIAL=4C-35-1D-D2-5B-DE
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+status=$?
+assert_eq 0 "$status" "init without ykman: exit code"
+assert_eq "" "$(saved_subca_id)" "init without ykman: nothing recorded"
+[[ "$stderr" == *"sca config set subca security_key_id SERIAL"* ]] || \
+  fail "init without ykman: says how to set the id: '$stderr'"
 
 [ -f "$HOME/hexdump-called" ] && fail "init called hexdump"
 

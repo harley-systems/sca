@@ -307,6 +307,9 @@ with:
 With more than one attached and neither set, the command lists the attached
 serials and stops before any PIN is sent, so the other key's PIN retries are
 never spent. A `--device` that isn't attached is refused the same way.
+`sca security_key init <entity>` records the serial of the key it initialised
+as the entity's `security_key_id` when none is set, so the sub-CA's key is
+usually named already.
 
 ```bash
 # set it once for the sub-CA ...
