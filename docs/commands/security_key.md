@@ -1060,7 +1060,7 @@ wait_for_options:
                       script, ci, a pipe).
 ```
 
-The key is identified by the serial configured in `<entity>_security_key_id`, or the one given with `--device`. Useful in scripts.
+The key is identified by the serial configured in `<entity>_security_key_id`, or the one given with `--device`. The serial must be given in full: it is matched exactly, never as a prefix, so `1234567` does not pick a key with serial `12345678`. A configured id that is not a serial (digits only for a YubiKey, as `ykman info` shows it) is refused at once. Useful in scripts.
 
 **Example:**
 ```bash
