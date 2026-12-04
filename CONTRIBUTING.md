@@ -295,7 +295,6 @@ yubikey-fixture run tests/hw/steps_before.sh "$(git rev-parse HEAD)" 4 tests/hw/
 broker refused the request (the message says why). The tests may reset the
 key or change its PIN: it is a test key. Nothing can touch the key, so use
 touch policy `never` (the touch fixture, which could, is out of service).
-`make check` does not run `tests/hw/`.
 
 In the test's container `/src` is read-only and `/tmp` is mounted noexec,
 so a test that needs sca calls `build_sca` from `tests/hw/lib.sh` and runs
@@ -305,7 +304,38 @@ script, goes in a folder from `dir="$(exec_dir NAME)" || exit 1`, under
 `/state`, which the broker deletes after the run.
 
 A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
-(`skip` in `tests/hw/lib.sh`), with the reason. The test image is built by
+(`skip` in `tests/hw/lib.sh`), with the reason.
+
+`make check` does not run `tests/hw/`; `make check-hw` runs all of it, in the
+order listed in `tests/hw/suite`, through the broker, from the pushed `HEAD`.
+Run it before asking for review of any change under `src/security_key/`, the
+signing paths (`create crt`, `approve`, `create csr` with a security key) or
+`tests/hw/`:
+
+```bash
+git push
+make check-hw                           # HW_SLOT=N for another slot (default 4)
+```
+
+It prints one line per run, then a summary:
+
+- `PASS  <test>`: the test exited 0.
+- `SKIP  <test>: <reason>`: the test exited 77 and says why (often a stale
+  test image, see below).
+- `FAIL  <test> (exit N)`: the test failed; its output follows, indented.
+- `FAIL  <test>: refused by the broker: <why>`: the broker refused the run
+  (exit 125), for example because the slot is busy.
+
+`make check-hw` exits 1 if any run failed and 0 otherwise. When the broker
+can't be reached or the slot's test key isn't present, it prints `SKIP: no
+fixture broker (or test key) available` and exits 0. When `HEAD` is on no
+remote branch, it says to push first and exits 2, without running anything.
+
+Add every new hardware test to `tests/hw/suite`, one broker run per line (a
+two-step test is one line, `steps_before.sh steps_after.sh`), after any test
+whose state it needs. `make check` fails when a test in `tests/hw/` is missing
+from the suite. Anything that needs a touch stays untested: touch policy
+`always` or `cached`, FIDO2 user presence, and creating a FIDO2 credential. The test image is built by
 `tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the
 pushed commit: after `broker/Dockerfile` changes, the owner reruns `install.sh`.
 `yubikey-fixture status` shows the commit the image was built from
