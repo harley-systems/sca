@@ -170,6 +170,8 @@ That's it! The macros will automatically generate the help and build rules for y
 - For a new top-level command, add a row to the Commands table in `README.md`
   and a line to `src/help/syntax.txt`. `make docs-check` fails, naming the
   command, while either is missing a command or lists one that doesn't exist
+- Don't follow `sca approve X` with `sca create crt X` in an example: approve
+  already writes the certificate. `make docs-check` fails, naming the line
 - Update the Claude Code skill at `.claude/skills/sca-cskill/SKILL.md` and its quick reference at `.claude/skills/sca-cskill/references/commands-quick-ref.md`
 - No separate step is needed to publish the skill: the
   [claude-skills](https://github.com/harley-systems/claude-skills) marketplace

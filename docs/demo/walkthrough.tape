@@ -109,13 +109,6 @@ Type "sca approve user"
 Enter
 Sleep 5s
 
-# Create certificate
-Type "# Create the certificate"
-Enter
-Type "sca create crt user"
-Enter
-Sleep 2s
-
 # Part 5: Verify and Display
 Type "# Part 5: Verify the certificate"
 Enter

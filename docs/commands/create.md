@@ -157,7 +157,7 @@ default value for sign_by_entity is subca
 **Example:**
 
 ```bash
-# Create certificate (after CSR is approved)
+# Sign the service CSR directly (sca approve service already does this, with the export)
 sca create crt service
 ```
 

@@ -145,9 +145,8 @@ openssl x509 -in cert.pem -noout -dates
 **Solution:** Renew the certificate:
 
 ```bash
-sca create csr service
-sca approve service
-sca create crt service
+sca create csr --force service
+sca approve --force service
 ```
 
 ### Wrong Subject/SAN in Certificate

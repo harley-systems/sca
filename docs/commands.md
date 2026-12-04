@@ -96,13 +96,10 @@ sca create key service
 # 3. Create CSR
 sca create csr service
 
-# 4. Approve CSR (requires YubiKey PIN)
+# 4. Approve CSR (requires YubiKey PIN); writes the certificate
 sca approve service
 
-# 5. Create certificate
-sca create crt service
-
-# 6. Export bundle for deployment
+# 5. Export bundle for deployment
 sca export crt_pub_ssh service
 ```
 
@@ -122,10 +119,7 @@ sca create csr subca
 # 4. Sign with root CA (offline)
 sca approve subca
 
-# 5. Create certificate
-sca create crt subca
-
-# 6. Upload to YubiKey
+# 5. Upload to YubiKey
 sca security_key upload subca crt
 sca security_key upload subca key
 ```

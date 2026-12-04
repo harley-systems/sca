@@ -73,7 +73,6 @@ sca create csr subca
 
 # Sign with root CA (requires root CA access)
 sca approve subca
-sca create crt subca
 
 # Upload to YubiKey
 sca security_key upload subca crt
@@ -106,8 +105,10 @@ Insert YubiKey and approve:
 
 ```bash
 sca approve service
-sca create crt service
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ### 4. Export for Deployment
 
@@ -138,7 +139,6 @@ sca config set user mobile1
 sca create key user
 sca create csr user
 sca approve user
-sca create crt user
 
 # Export for client device
 sca export crt_pub_ssh user
@@ -153,7 +153,6 @@ sca config set host router
 sca create key host
 sca create csr host
 sca approve host
-sca create crt host
 ```
 
 ### Deploy to Router
@@ -183,7 +182,6 @@ sca config set user newuser
 sca create key user
 sca create csr user
 sca approve user
-sca create crt user
 
 # Create SSH public key
 sca create pub_ssh user
@@ -494,12 +492,11 @@ Before a certificate expires:
 # Check expiry
 sca display crt service | grep -A2 "Validity"
 
-# Create new CSR with existing key
-sca create csr service
+# Create new CSR with existing key (the old CSR is backed up)
+sca create csr --force service
 
-# Sign new certificate
-sca approve service
-sca create crt service
+# Sign new certificate (the old certificate is backed up)
+sca approve --force service
 
 # Deploy updated certificate
 sca export crt_pub_ssh service
@@ -560,7 +557,6 @@ sca export csr subca
 # On machine with root CA access
 sca import csr subca newadmin-csr.tar.gz
 sca approve subca
-sca create crt subca
 sca export crt_pub_ssh subca
 ```
 

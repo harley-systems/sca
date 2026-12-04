@@ -1,0 +1,83 @@
+#!/bin/bash
+# Check that no doc runs 'sca create crt X' after 'sca approve X'
+#
+# Usage: check-docs-approve.sh [REPO_ROOT]
+#
+# 'sca approve X' already signs the CSR and writes X's certificate, public key
+# and SSH public key, so a following 'sca create crt X' (or crt_pub_ssh) stops
+# with "already exists ... use --force". Fails, naming file and line, for each
+# such 'create' without -f/--force in:
+#   README.md
+#   docs/**/*.md     - except the generated docs/commands.md and docs/commands/
+#   src/**/help/reference.md - the sources of the generated pages
+# Only lines in ```bash, sh, shell or console fences are read, and the
+# approved entities are forgotten at every '#' or '##' heading. Entities are
+# compared literally, so '<entity>' matches '<entity>'. Run by
+# 'make docs-check'.
+#
+# REPO_ROOT defaults to the repository this script is in.
+
+set -e
+
+cd "${1:-$(dirname "$0")/..}"
+export LC_ALL=C
+
+files=()
+[ -f README.md ] && files+=(README.md)
+while IFS= read -r file; do
+    files+=("${file}")
+done < <(
+    { [ -d docs ] && find docs -name '*.md' \
+        ! -path docs/commands.md ! -path 'docs/commands/*'
+      [ -d src ] && find src -path '*/help/reference.md'
+    } | sort
+)
+[ "${#files[@]}" -gt 0 ] || exit 0
+
+awk '
+    FNR == 1 { in_fence = 0; delete approved }
+    # a fence opens with ``` and an info string, and closes with a bare ```
+    /^[ \t]*```/ {
+        if (in_fence) { in_fence = 0; next }
+        info = $0
+        sub(/^[ \t]*```[ \t]*/, "", info)
+        sub(/[ \t].*/, "", info)
+        in_fence = 1
+        shell = (info == "bash" || info == "sh" || info == "shell" \
+            || info == "console")
+        next
+    }
+    !in_fence && /^##?[ \t]/ { delete approved; next }
+    !in_fence || !shell { next }
+    {
+        line = $0
+        sub(/^[ \t]*\$[ \t]+/, "", line)
+        sub(/[ \t]+#.*/, "", line)
+        n = split(line, w, /[ \t]+/)
+        i = 1
+        if (w[i] == "") i++
+        if (w[i] != "sca") next
+        # skip sca global options; -c/--config-file takes a value
+        for (i++; i <= n && w[i] ~ /^-/; i++)
+            if (w[i] == "-c" || w[i] == "--config-file") i++
+        if (w[i] == "approve") {
+            for (i++; i <= n && w[i] ~ /^-/; i++)
+                if (w[i] == "-s" || w[i] == "--sign-by") i++
+            if (i <= n) approved[w[i]] = FNR
+            next
+        }
+        if (w[i] != "create") next
+        force = 0
+        for (i++; i <= n && w[i] ~ /^-/; i++)
+            if (w[i] == "-f" || w[i] == "--force") force = 1
+        if (w[i] != "crt" && w[i] != "crt_pub_ssh") next
+        document = w[i]
+        for (i++; i <= n && w[i] ~ /^-/; i++)
+            if (w[i] == "-f" || w[i] == "--force") force = 1
+        if (force || i > n || !(w[i] in approved)) next
+        printf "%s:%d: '\''sca create %s %s'\'' after '\''sca approve %s'\'' (line %d): approve already writes the certificate\n", \
+            FILENAME, FNR, document, w[i], w[i], approved[w[i]] > "/dev/stderr"
+        found = 1
+    }
+    END { exit found }
+' "${files[@]}"
