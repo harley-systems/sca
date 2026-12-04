@@ -151,6 +151,17 @@ if output=$(bash "$sca_sh" security_key openpgp_init --device "$serial" --roll \
 else
   fail "openpgp_init --roll: $output"
 fi
+echo "$output"
+# --roll sets the user PIN with the admin PIN (unblock), which may lower the
+# user PIN counter: that is allowed only if the command says so
+c=$(counters)
+if [ "$c" = "5 5 5" ]; then
+  pass "retry counters after --roll 5 5 5"
+elif [ "${c#* }" = "5 5" ] && [[ "$output" == *"note: the user PIN retry counter is ${c%% *}, not 5"* ]]; then
+  pass "retry counters after --roll '$c', and the command notes the user PIN counter"
+else
+  fail "retry counters after --roll: '$c'"
+fi
 user_ok hw-user-111 && fail "the old user PIN works after --roll" || pass "old user PIN rejected after --roll"
 user_ok hw-user-444 && pass "user PIN from --roll works" || fail "user PIN from --roll rejected"
 admin_ok hw-admin-5555 && pass "admin PIN from --roll works" || fail "admin PIN from --roll rejected"

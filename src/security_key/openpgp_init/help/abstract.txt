@@ -8,7 +8,9 @@ code and admin PIN retry counters (5 unless --retries says otherwise), then a
 new user PIN, the reset code if asked for, and last a new admin PIN. Each new
 PIN is typed twice. If the card's admin PIN is no longer the default, it stops
 and changes nothing, unless --roll is given: then it asks for the current admin
-PIN and changes the PINs with it. --roll leaves the retry counters alone.
+PIN and changes the PINs with it. --roll doesn't set the retry counters. It
+sets the user PIN with the admin PIN, which can put the YubiKey's user PIN
+retry counter back to 3; the command says so when it does.
 
 Telling whether the admin PIN is still the default costs one admin PIN try when
 it isn't; the right admin PIN resets the counter. With one try or none left,

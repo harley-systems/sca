@@ -133,9 +133,10 @@ security_key_openpgp_init() {
   # the steps that succeeded, for the error messages
   security_key_openpgp_init_done=()
   security_key_openpgp_init_card "$serial"
-  local counters admin_tries
+  local counters admin_tries user_tries_before
   counters=$(security_key_openpgp_init_counters)
   admin_tries=${counters##* }
+  user_tries_before=${counters%% *}
   log_detailed "$command: PIN retry counters before (user, reset code, admin): '$counters'"
   [[ "$admin_tries" =~ ^[0-9]+$ ]] || \
     error "$command: could not read the PIN retry counters of the card "\
@@ -179,9 +180,21 @@ security_key_openpgp_init() {
     security_key_openpgp_init_done+=("PIN retry counters set to $count")
   fi
 
-  # 2. the user PIN, set with the admin PIN (passwd menu 2, unblock PIN), so
-  # --roll needs no current user PIN
-  security_key_openpgp_init_change "$serial" 2 "$current_admin_pin" "$user_pin"
+  # 2. the user PIN. without --roll it is changed from the factory default
+  # 123456 (passwd menu 1): set with the admin PIN (menu 2, unblock PIN), the
+  # YubiKey puts its retry counter back to 3, whatever set-retries set. --roll,
+  # and a rerun after a run cut short past this step, set it with the admin PIN,
+  # as the current user PIN is not known; a wrong 123456 costs a user PIN try,
+  # which the unblock gives back.
+  local user_rc=1
+  if [ $roll = false ]; then
+    security_key_openpgp_init_change "$serial" 1 "$default_user_pin" "$user_pin"
+    user_rc=$?
+    [ $user_rc = 0 ] || log_detailed "$command: the user PIN could not be changed "\
+"from the factory default (${security_key_openpgp_init_gpg_message:-rc $user_rc}); "\
+"setting it with the admin PIN"
+  fi
+  [ $user_rc = 0 ] || security_key_openpgp_init_change "$serial" 2 "$current_admin_pin" "$user_pin"
   case $? in
     0 ) ;;
     2 )
@@ -227,6 +240,17 @@ security_key_openpgp_init() {
   echo "the OpenPGP PINs of the YubiKey $serial are changed."
   if [ -n "$counters" ]; then
     echo "PIN retry counters (user PIN, reset code, admin PIN): $counters"
+    # the user PIN counter after an unblock (menu 2) is the YubiKey's, not the
+    # one set-retries set: say so rather than leave it unnoticed
+    local user_tries=${counters%% *} user_tries_wanted=$user_tries_before
+    [ $roll = false ] && user_tries_wanted=${retries:-5}
+    if [[ "$user_tries" =~ ^[0-9]+$ ]] && [[ "$user_tries_wanted" =~ ^[0-9]+$ ]] && \
+        [ "$user_tries" -lt "$user_tries_wanted" ]; then
+      echo "note: the user PIN retry counter is $user_tries, not $user_tries_wanted: the"\
+" YubiKey lowered it when the user PIN was set with the admin PIN. set the"\
+" counters again with 'ykman openpgp access set-retries', which asks for the"\
+" admin PIN (docs/gpg-yubikey.md, Retries)." >&2
+    fi
   else
     echo "check the PIN retry counters with 'gpg --card-status'."
   fi
@@ -384,22 +408,24 @@ security_key_openpgp_init_counters() {
 }
 ################################################################################
 # runs one step of the gpg passwd menu on the card with the given serial.
-# returns 0 when gpg reports success, 2 when the card rejected the admin PIN,
+# returns 0 when gpg reports success, 2 when the card rejected the current PIN,
 # and 1 otherwise, with gpg's messages in security_key_openpgp_init_gpg_message.
 #
 # the PINs reach gpg on its stdin, which the printf builtin writes, so they are
 # on no command line. under --pinentry-mode loopback every PIN prompt reads a
-# line from --command-fd: the admin PIN first, then the new value and its
-# repetition. should a gpg version ask for the new value only once, the
-# repetition is read at the menu, which ignores any answer longer than one
-# character, and q still ends it. success is judged from the status lines, as
-# gpg --change-pin exits 0 whatever the outcome.
+# line from --command-fd: the current PIN first (the user PIN for menu 1, else
+# the admin PIN), then the new value and its repetition. should a gpg version
+# ask for the new value only once, the repetition is read at the menu, which
+# ignores any answer longer than one character, and q still ends it. success is
+# judged from the status lines, as gpg --change-pin exits 0 whatever the
+# outcome.
 #
 # parameters
-#   serial    - the yubikey serial
-#   menu      - 2 (user PIN, with the admin PIN), 3 (admin PIN), 4 (reset code)
-#   admin_pin - the current admin PIN
-#   new_pin   - the new value
+#   serial      - the yubikey serial
+#   menu        - 1 (user PIN, with the user PIN), 2 (user PIN, with the admin
+#                 PIN), 3 (admin PIN), 4 (reset code)
+#   current_pin - the current user PIN for menu 1, else the current admin PIN
+#   new_pin     - the new value
 security_key_openpgp_init_change() {
   local serial="$1" menu="$2"
   security_key_openpgp_init_gpg_message=''

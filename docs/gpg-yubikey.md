@@ -91,9 +91,11 @@ still has the default admin PIN it sets the retry counters (5, or
 `--reset-code`) and admin PIN, each typed twice, and changes the admin PIN
 last. A card whose admin PIN is no longer the default is refused, and nothing
 is changed; finding that out costs one admin PIN try. To change the PINs again
-later, add `--roll`: it asks for the current admin PIN and leaves the retry
-counters alone. With more than one YubiKey attached, pick one with
-`--device SERIAL`.
+later, add `--roll`: it asks for the current admin PIN and doesn't set the
+retry counters. It sets the user PIN with the admin PIN, which can put the
+user PIN counter back to 3; the command says so when it does, and
+[Retries](#retries) sets it again. With more than one YubiKey attached, pick
+one with `--device SERIAL`.
 
 The PINs never go on a command line or into `~/.sca/log`, and `sca` does not
 store them: write the admin PIN and reset code down and keep them with your

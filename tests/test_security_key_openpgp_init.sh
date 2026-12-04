@@ -23,7 +23,7 @@ cat > "${shim_dir}/gpg" <<'EOF'
 #!/bin/bash
 # --card-status prints gpg's current card. --change-pin runs the passwd menu
 # as gpg does under --pinentry-mode loopback --command-fd 0: a menu choice, then
-# the admin PIN, the new value and its repetition (only once with
+# the current PIN (the user PIN for menu 1, else the admin PIN), the new value and its repetition (only once with
 # SHIM_ASK_ONCE), until q. any other input is recorded in
 # $HOME/device/unexpected.
 D="$HOME/device"
@@ -59,6 +59,22 @@ case " $* " in
       next
       case "$line" in
         q ) exit 0 ;;
+        1 )
+          next; old=$line
+          next; new1=$line
+          if [ -n "${SHIM_ASK_ONCE:-}" ]; then new2=$new1; else next; new2=$line; fi
+          read -r u r a < "$C/retries"
+          if [ "$old" != "$(cat "$C/user_pin")" ]; then
+            echo "$((u - 1)) $r $a" > "$C/retries"
+            echo "gpg: error changing the PIN: Bad PIN" >&2
+            say SC_OP_FAILURE 2
+            continue
+          fi
+          echo "$(cat "$C/max_user") $r $a" > "$C/retries"
+          if [ "$new1" != "$new2" ]; then say SC_OP_FAILURE; continue; fi
+          printf '%s' "$new1" > "$C/user_pin"; echo "$cur user" >> "$D/order"
+          say SC_OP_SUCCESS
+          ;;
         2 | 3 | 4 )
           menu=$line
           next; admin=$line
@@ -74,7 +90,10 @@ case " $* " in
           echo "$u $r $(cat "$C/max")" > "$C/retries"
           if [ "$new1" != "$new2" ]; then say SC_OP_FAILURE; continue; fi
           case $menu in
-            2 ) printf '%s' "$new1" > "$C/user_pin"; echo "$cur user" >> "$D/order" ;;
+            # as the YubiKey does: an unblock puts the user PIN counter back to
+            # 3, not to the value set-retries set
+            2 ) printf '%s' "$new1" > "$C/user_pin"; echo "3 $r $(cat "$C/max")" > "$C/retries"
+                echo "$cur user unblock" >> "$D/order" ;;
             3 ) printf '%s' "$new1" > "$C/admin_pin"; echo "$cur admin" >> "$D/order" ;;
             4 ) printf '%s' "$new1" > "$C/reset_code"; echo "$cur reset" >> "$D/order" ;;
           esac
@@ -114,6 +133,7 @@ if [ "$1" = --device ] && [ "$3 $4 $5" = "openpgp access set-retries" ] && \
     exit 1
   fi
   echo "$6 $7 $8" > "$C/retries"
+  echo "$6" > "$C/max_user"
   echo "$8" > "$C/max"
   echo "$2 retries $6 $7 $8" >> "$D/order"
   exit 0
@@ -169,6 +189,7 @@ new_card() {
   printf '%s' 12345678 > "$D/$1/admin_pin"
   : > "$D/$1/reset_code"
   echo "3 0 3" > "$D/$1/retries"
+  echo 3 > "$D/$1/max_user"
   echo 3 > "$D/$1/max"
 }
 
@@ -229,6 +250,11 @@ assert_eq "$admin_pin" "$(card admin_pin)" "new admin PIN"
 assert_eq "$reset_code" "$(card reset_code)" "new reset code"
 [[ "$output" == *"PIN retry counters (user PIN, reset code, admin PIN): 5 5 5"* ]] || \
   fail "the counters are not printed: $output"
+# the user PIN is changed from 123456 (menu 1), not unblocked with the admin
+# PIN, which would put its counter back to 3
+assert_eq "1
+123456" "$(head -n 2 "$D/stdin.log")" "the user PIN is changed from the factory default"
+[[ "$output" == *"note: the user PIN retry counter"* ]] && fail "a counter note on the default path: $output"
 [[ "$output" == *"write the admin PIN and the reset code down"* ]] || \
   fail "no reminder to write the PINs down: $output"
 assert_no_unexpected "default card"
@@ -266,8 +292,11 @@ printf '%s\n' "rolled-admin-1" > "$HOME/pins/admin2"
 output="$(sca security_key openpgp_init --roll --current-admin-pin-file "$HOME/pins/current" \
   --user-pin-file "$HOME/pins/user2" --admin-pin-file "$HOME/pins/admin2" 2>&1)"
 assert_eq 0 "$?" "--roll exit code: $output"
-assert_eq "$serial user
+assert_eq "$serial user unblock
 $serial admin" "$(cat "$D/order")" "--roll changes"
+# the unblock put the user PIN counter back to 3, and the user is told
+[[ "$output" == *"counters (user PIN, reset code, admin PIN): 3 5 5"*"note: the user PIN retry counter is 3, not 5"*"set-retries"* ]] || \
+  fail "--roll does not note the lowered user PIN counter: $output"
 assert_eq rolled-user-1 "$(card user_pin)" "user PIN after --roll"
 assert_eq rolled-admin-1 "$(card admin_pin)" "admin PIN after --roll"
 
@@ -460,9 +489,18 @@ output="$(sca security_key openpgp_init "${pin_args[@]}" --reset-code-file "$HOM
   fail "failing step does not say what was done: $output"
 assert_eq 12345678 "$(card admin_pin)" "admin PIN after a failing reset code"
 mv "${shim_dir}/gpg.real" "${shim_dir}/gpg"
-# the rerun finishes the job
-sca security_key openpgp_init "${pin_args[@]}" --reset-code-file "$HOME/pins/reset" >/dev/null 2>&1 || \
-  fail "rerun after a failing step"
+# the rerun finishes the job: the user PIN is no longer 123456, so it is set
+# with the admin PIN, and the lowered counter is noted
+: > "$D/order"
+output="$(sca security_key openpgp_init "${pin_args[@]}" --reset-code-file "$HOME/pins/reset" 2>&1)" || \
+  fail "rerun after a failing step: $output"
+assert_eq "$serial retries 5 5 5
+$serial user unblock
+$serial reset
+$serial admin" "$(cat "$D/order")" "rerun after a failing step: changes"
+[[ "$output" == *"note: the user PIN retry counter is 3, not 5"* ]] || \
+  fail "rerun after a failing step does not note the user PIN counter: $output"
+assert_eq "$user_pin" "$(card user_pin)" "user PIN after the rerun"
 assert_eq "$admin_pin" "$(card admin_pin)" "admin PIN after the rerun"
 assert_eq "$reset_code" "$(card reset_code)" "reset code after the rerun"
 
