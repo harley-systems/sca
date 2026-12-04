@@ -1,18 +1,22 @@
 #!/bin/bash
-# Check that no doc re-creates, after 'sca approve X', what approve wrote
+# Check that no doc re-creates, after 'sca approve X', what approve wrote, or
+# re-uploads, after 'sca create key X', the key create key uploaded
 #
 # Usage: check-docs-approve.sh [REPO_ROOT]
 #
 # 'sca approve X' already signs the CSR and writes X's certificate, public key
 # and SSH public key, so a following 'sca create crt X' (or crt_pub_ssh, pub,
-# pub_ssh) stops with "already exists ... use --force". Fails, naming file and line, for each
-# such 'create' without -f/--force in:
+# pub_ssh) stops with "already exists ... use --force". And 'sca create key X'
+# already uploads the key when X is on a security key, so a following
+# 'sca security_key upload X key' imports it a second time. Fails, naming file
+# and line, for each such 'create' without -f/--force, and each such 'upload'
+# without -f/--force or --device (replacing a slot, or a second key), in:
 #   README.md
 #   docs/**/*.md     - except the generated docs/commands.md and docs/commands/
 #   src/**/help/reference.md - the sources of the generated pages
 # Only lines in ```bash, sh, shell or console fences are read, and the
-# approved entities are forgotten at every '#' or '##' heading. Entities are
-# compared literally, so '<entity>' matches '<entity>'. Run by
+# approved and created entities are forgotten at every '#' or '##' heading.
+# Entities are compared literally, so '<entity>' matches '<entity>'. Run by
 # 'make docs-check'.
 #
 # REPO_ROOT defaults to the repository this script is in.
@@ -35,7 +39,7 @@ done < <(
 [ "${#files[@]}" -gt 0 ] || exit 0
 
 awk '
-    FNR == 1 { in_fence = 0; delete approved }
+    FNR == 1 { in_fence = 0; delete approved; delete created }
     # a fence opens with ``` and an info string, and closes with a bare ```
     /^[ \t]*```/ {
         if (in_fence) { in_fence = 0; next }
@@ -47,7 +51,7 @@ awk '
             || info == "console")
         next
     }
-    !in_fence && /^##?[ \t]/ { delete approved; next }
+    !in_fence && /^##?[ \t]/ { delete approved; delete created; next }
     !in_fence || !shell { next }
     {
         line = $0
@@ -66,10 +70,29 @@ awk '
             if (i <= n) approved[w[i]] = FNR
             next
         }
+        if (w[i] == "security_key" && w[i + 1] == "upload") {
+            force = 0
+            for (i += 2; i <= n && w[i] ~ /^-/; i++) {
+                if (w[i] == "-f" || w[i] == "--force") force = 1
+                if (w[i] == "--device") { force = 1; i++ }
+            }
+            if (force || w[i + 1] != "key" || !(w[i] in created)) next
+            printf "%s:%d: '\''sca security_key upload %s key'\'' after '\''sca create key %s'\'' (line %d): create key already uploads the key\n", \
+                FILENAME, FNR, w[i], w[i], created[w[i]] > "/dev/stderr"
+            found = 1
+            next
+        }
         if (w[i] != "create") next
         force = 0
         for (i++; i <= n && w[i] ~ /^-/; i++)
             if (w[i] == "-f" || w[i] == "--force") force = 1
+        if (w[i] == "key") {
+            # --format and --device take a value
+            for (i++; i <= n && w[i] ~ /^-/; i++)
+                if (w[i] == "--format" || w[i] == "--device") i++
+            if (i <= n) created[w[i]] = FNR
+            next
+        }
         if (w[i] != "crt" && w[i] != "crt_pub_ssh" && w[i] != "pub" \
             && w[i] != "pub_ssh") next
         document = w[i]

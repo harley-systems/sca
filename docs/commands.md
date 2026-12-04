@@ -112,16 +112,15 @@ sca security_key init
 # 2. Configure sub-CA name
 sca config set subca newadmin
 
-# 3. Create sub-CA key and CSR
+# 3. Create sub-CA key and CSR. create key also puts the key on the YubiKey;
+#    back up the key file it leaves in ~/.sca/keys/<ca>/<subca>/private/
+#    offline, then delete it
 sca create key subca
 sca create csr subca
 
-# 4. Sign with root CA (offline)
+# 4. Sign with root CA (offline). approve also puts the certificate on the
+#    YubiKey when it is attached
 sca approve subca
-
-# 5. Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
 ```
 
 ### SSH Key on a YubiKey (FIDO2)

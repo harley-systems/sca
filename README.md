@@ -137,8 +137,17 @@ sca config set subca admin
 # this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA
+# Create the sub-CA key. create key also puts it on the YubiKey, and leaves a
+# copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem: back it
+# up to your offline storage (here a USB stick mounted at /mnt/secret) first,
+# then delete it (rm on macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+
+# Create the request and sign it with the root CA. approve also puts the
+# certificate on the YubiKey; if it prints that it didn't, run the command it
+# names
 sca create csr subca
 sca approve subca
 

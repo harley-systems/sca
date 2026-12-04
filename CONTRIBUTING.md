@@ -172,7 +172,9 @@ That's it! The macros will automatically generate the help and build rules for y
   command, while either is missing a command or lists one that doesn't exist
 - Don't follow `sca approve X` with `sca create crt X` (or `crt_pub_ssh`, `pub`,
   `pub_ssh`) in an example: approve already writes the certificate, public key
-  and SSH public key. `make docs-check` fails, naming the line
+  and SSH public key. Nor follow `sca create key X` with
+  `sca security_key upload X key`: create key already uploads the key. `make
+  docs-check` fails, naming the line
 - Update the Claude Code skill at `.claude/skills/sca-cskill/SKILL.md` and its quick reference at `.claude/skills/sca-cskill/references/commands-quick-ref.md`
 - No separate step is needed to publish the skill: the
   [claude-skills](https://github.com/harley-systems/claude-skills) marketplace

@@ -172,6 +172,11 @@ create_key() {
     local device_option=()
     [ -n "$device" ] && device_option=(--device "$device")
     security_key_upload $use_force "${device_option[@]}" $entity key
+    # the pkcs11 type's upload is a no-op, so only a yubikey has the key now
+    if [ "${entity_security_key_type}" == "yubikey" ]; then
+      (>&2 echo "note: the private key is also in ${entity_key_file}. back it up "\
+"offline, then delete it: sca uses the copy on the security key.")
+    fi
 
   fi
   # datefudge is available for install in universe (not in main restricted),
