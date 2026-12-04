@@ -9,6 +9,7 @@ sca_piv_signing.sh          # leaves PIV set up: piv_sign.sh resets it
 piv_sign.sh
 piv_ssh.sh                  # resets PIV when it ends
 piv_client_auth.sh          # resets PIV when it ends
+piv_reset.sh                # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
 sign_device.sh

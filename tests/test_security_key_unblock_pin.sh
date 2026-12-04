@@ -167,7 +167,7 @@ assert_eq "$old_pin" "$(cat "$pin_file")" "pin file unchanged after a wrong puk"
 assert_eq 1 "$(grep -c unblock-pin "$HOME/device/calls")" "the puk is tried once only"
 assert_eq "" "$(leftover_files)" "no temporary files left after a wrong puk"
 [[ "$stderr" == *"2 puk retries remain"* ]] || fail "stderr gives the puk retries: '$stderr'"
-[[ "$stderr" == *"docs/yubikey.md"* ]] || fail "stderr points to docs/yubikey.md: '$stderr'"
+[[ "$stderr" == *"sca security_key reset subca"* ]] || fail "stderr names sca security_key reset: '$stderr'"
 
 # --- a blocked puk says so
 reset_state
