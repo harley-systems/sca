@@ -12,6 +12,9 @@
 - `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
 - `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
 - `touch --show` prints one `<key> <policy>` line per key, e.g. `sig on`
+- `extend` picks the key (`--fingerprint`, or the only one in `gpg --list-secret-keys` whose master key secret is on disk, `+` in field 15) and refuses one whose master key is only a stub or on a card, or that this GNUPGHOME holds only the public key of. It refuses an existing `public-<time>.asc` before changing anything
+- `extend` then runs `gpg --quick-set-expire <FPR> <expire> <SUBFPR>...` (with `--pinentry-mode loopback --passphrase-file` when `--passphrase-file` is given) with the fingerprint of every subkey that isn't revoked. It names them rather than using `'*'`, which gpg applies only to subkeys that haven't expired yet. It reads the new expiry back from gpg, checks it, and writes `gpg --armor --export <FPR>` to `public-<YYYYMMDDTHHMMSSZ>.asc` (mode 600, never overwritten) in `~/.sca/keys/openpgp/<FPR>/` or `--backup-dir`. `public.asc` and the other backup files are not changed
+- `extend --show` reads `gpg --list-keys --with-colons` and prints one line per subkey, e.g. `[S] <FPR> expires 2028-12-04 (730 days left)`, `expired ... (N days ago)`, `never expires` or `revoked`. It asks for no passphrase and writes nothing
 - No mode needs `sca config`
 
 **Example:**
@@ -32,6 +35,9 @@ sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \
 sca security_key openpgp_key to_card --from-backup --device 87654321
 # after swapping YubiKeys, on any machine
 sca security_key openpgp_key use_card --device 87654321
+# before the subkeys expire: check them anywhere, extend them offline
+sca security_key openpgp_key extend --show
+sca security_key openpgp_key extend --expire 2y   # then gpg --import public-<time>.asc on each machine
 ```
 
-See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies) and [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey).
+See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies), [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey) and [rotate or extend subkeys](../gpg-yubikey.md#rotate-or-extend-subkeys).

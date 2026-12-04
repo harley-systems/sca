@@ -1,7 +1,8 @@
 #!/bin/bash
 # OpenPGP on the test key, following docs/gpg-yubikey.md: set up the card
 # (section 2), make a key and move its subkeys to the card with sca (3, option
-# B), set the touch policies to off (4), then sign, encrypt, sign git commits
+# B), extend the expiry of the subkeys on the card with sca (7, "Rotate or
+# extend subkeys"), set the touch policies to off (4), then sign, encrypt, sign git commits
 # and tags (5.2 to 5.4) and use the [A] key for SSH through gpg-agent (5.5).
 # then load a backup card from the backup files with to_card --from-backup and
 # switch gpg to it with use_card (6). there is one test key, so an OpenPGP
@@ -166,6 +167,17 @@ done
 [ "${card_fpr}" = "${fpr_s}:${fpr_e}:${fpr_a}" ] \
   || fail "check: the card holds ${card_fpr}, not the subkeys ${fpr_s}:${fpr_e}:${fpr_a}"
 [ "$(gpg --batch -K "${fpr}" | grep -c '^ssb>')" = 3 ] || fail "check: gpg -K does not show three ssb>"
+
+echo "== 3b. extend the subkeys on the card (Rotate or extend subkeys)"
+# the master key is still on disk, the subkeys are card stubs: extend needs
+# only the master key, and the card is not used
+run "extend" sca security_key openpgp_key extend --expire 3y --passphrase-file "${HOME}/passphrase"
+want=$(( $(date -u +%s) + 3 * 365 * 86400 ))
+gpg --batch --with-colons -k "${fpr}" | awk -F: -v want="${want}" '
+  $1 == "sub" { n++; d = $7 - want; if ($7 == "" || d > 172800 || d < -172800) bad++ }
+  END { exit (n != 3 || bad) }' || fail "extend: the subkeys do not expire in 3 years"
+[ "$(gpg --batch -K "${fpr}" | grep -c '^ssb>')" = 3 ] || fail "extend: the subkeys are no longer card stubs"
+ls "${HOME}/.sca/keys/openpgp/${fpr}"/public-*.asc >/dev/null 2>&1 || fail "extend: no public-*.asc in the backup"
 
 echo "== 4. touch policies, off only (section 4)"
 for key in sig dec aut; do
