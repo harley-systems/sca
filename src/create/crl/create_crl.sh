@@ -70,7 +70,9 @@ create_crl() {
     # check if the entity is configured to use a hardware security key
     if [ $entity_use_security_key = true ]; then
       log_detailed "create_crl: signing with the security key configured for '$entity'"
-      require_pkcs11_library opensc_pkcs11_module
+      local pkcs11_module_setting
+      pkcs11_module_setting=$(signing_pkcs11_module_setting "$entity")
+      require_pkcs11_library "${pkcs11_module_setting}"
       local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
       local entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
       # local on its own line: on the same line it would mask wait_for's exit
@@ -88,7 +90,7 @@ create_crl() {
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
       local pkcs11_keyfile="pkcs11:id=%${entity_pkcs11_id};type=private${pin_uri_fragment}"
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      export PKCS11_MODULE_PATH="${!pkcs11_module_setting}"
       warn_yubikey_touch_expected $entity
       openssl_command="openssl ca \
         -name $entity \

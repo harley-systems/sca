@@ -65,11 +65,18 @@ yubico-piv-tool -a reset
 
 ### PKCS#11 Module Not Found
 
-**Symptom:** Error about missing `opensc-pkcs11.so`.
+**Symptom:** Error such as `ykcs11 PKCS#11 module not found at ...` or
+`opensc PKCS#11 module not found at ...`.
 
-**Solution:** Find and use correct path:
+SCA signs with a YubiKey's key through ykcs11 (`ykcs11_module`, from
+yubico-piv-tool) and with other PKCS#11 tokens through OpenSC
+(`opensc_pkcs11_module`).
+
+**Solution:** Find the library and set the setting the error names to its full
+path in `~/.sca/config/sca.config`:
 
 ```bash
+find /usr -name "libykcs11.so*" 2>/dev/null
 find /usr -name "opensc-pkcs11.so" 2>/dev/null
 ```
 

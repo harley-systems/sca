@@ -309,9 +309,15 @@ sca security_key unblock_pin subca
 
 ### PKCS#11 Module Not Found
 
-Find the correct path:
+`create csr`, `create crt`, `create crl` and `revoke` sign with a YubiKey's key
+through the ykcs11 module (`ykcs11_module`), the same one `security_key verify`
+uses: it shows a key before its slot holds a certificate, which a CSR never has.
+Other PKCS#11 tokens (`security_key_type pkcs11`) go through the OpenSC module
+(`opensc_pkcs11_module`). Find the correct path and set it in
+`~/.sca/config/sca.config`:
 
 ```bash
+find /usr -name "libykcs11.so*" 2>/dev/null
 find /usr -name "opensc-pkcs11.so" 2>/dev/null
 ```
 

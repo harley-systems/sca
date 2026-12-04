@@ -80,3 +80,21 @@ require_pkcs11_library() {
     error "${description} not found at '${library}'. install ${package} and set ${setting} in ${config_file:-~/.sca/config/sca.config} to its full path." 1
   fi
 }
+################################################################################
+# echoes the name of the setting holding the pkcs#11 module the pkcs11 engine
+# signs with for the given entity: ykcs11_module for a yubikey, else
+# opensc_pkcs11_module. the *_pkcs11_id values are ykcs11 ids, and opensc only
+# shows a piv key whose slot holds a certificate, so with opensc a key can't
+# sign its own csr or self-signed certificate.
+#
+# parameters
+#   entity - the entity whose security key signs, such as ca or subca
+signing_pkcs11_module_setting() {
+  local entity=$1
+  local security_key_type
+  security_key_type=$(eval echo "\$${entity}_security_key_type")
+  case "${security_key_type}" in
+    yubikey ) echo ykcs11_module ;;
+    * ) echo opensc_pkcs11_module ;;
+  esac
+}
