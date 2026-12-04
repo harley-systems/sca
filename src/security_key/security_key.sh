@@ -14,7 +14,7 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_ssh|unblock_pin|upload|verify|wait_for )
+    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_key|openpgp_ssh|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
@@ -22,7 +22,7 @@ security_key() {
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
 supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
-'openpgp_ssh', 'unblock_pin', 'upload', 'verify', and 'wait_for'.
+'openpgp_key', 'openpgp_ssh', 'unblock_pin', 'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -274,6 +274,24 @@ get_yubikey_pin_file_parameter() {
     [ -s "$entity_pin_file" ] && pin_file="$entity_pin_file"
   fi
   echo "$pin_file"
+}
+################################################################################
+# prints the path of the ykcs11 PKCS#11 module, the one that exposes every PIV
+# slot of a yubikey. the configured ykcs11_module wins; if that file is
+# missing, this host's library folders are searched before giving up.
+security_key_ykcs11_module() {
+  local configured_ykcs11_module="${ykcs11_module:-$ykcs11_module_default}"
+  if [ -f "$configured_ykcs11_module" ]; then
+    echo "$configured_ykcs11_module"
+    return 0
+  fi
+  log_detailed "security_key_ykcs11_module: ykcs11 module not found at configured path '$configured_ykcs11_module', searching common locations"
+  local found
+  if found="$(find_pkcs11_library libykcs11.so)"; then
+    echo "$found"
+    return 0
+  fi
+  error "ykcs11 module not found at '$configured_ykcs11_module' or in common locations. Install the YubiKey PKCS#11 module (ykcs11, part of yubico-piv-tool) and set ykcs11_module in ${config_file:-~/.sca/config/sca.config} to its full path." 1
 }
 warn_yubikey_touch_expected() {
   local entity=$1
