@@ -20,11 +20,11 @@ entity_info depends on entity provided
 
   for entity subca entity info is as follows:
 
-    <subca> <subca_name> <subca first name> <subca last name> <subca given name> <subca initials>
+    <subca> <name> <surname> <given_name> <initials>
 
   for entity user entity info is as follows:
 
-    <user> <user_name> <user first name> <user last name> <user given name> <user initials>
+    <user> <name> <surname> <given_name> <initials>
 
   for entity host entity info is as follows:
 
@@ -33,3 +33,9 @@ entity_info depends on entity provided
   for entity service entity info is as follows:
 
     <service name>
+
+for a ca, subca or user other than the current one, name fields left out are
+read from that id's own certificate, or its csr. when it has neither, request
+stops, names the missing fields and creates nothing. for example
+'sca request user bob "Bob Smith" Smith Bob B.S.' requests a certificate for a
+new user bob. with the current id, fields left out keep their values.

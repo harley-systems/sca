@@ -391,7 +391,7 @@ sca approve service              # Uses SubCA on YubiKey, prompts for PIN
 
 ```bash
 # 1. Configure the SubCA (before init: init writes this SubCA's credential files)
-sca config set subca newadmin
+sca config set subca newadmin "New Admin" Admin New N.A.
 
 # 2. Initialize YubiKey PIV: random PIN/PUK/management key, saved to
 #    ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
@@ -423,7 +423,7 @@ sca init demo
 ### Workflow 4: Create User Certificate for SSH
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 sca create key user
 sca create csr user
 sca approve user             # Signs CSR, creates crt + pub + pub_ssh, exports bundle

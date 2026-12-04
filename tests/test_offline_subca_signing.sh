@@ -145,7 +145,7 @@ sed -i "s|^export ykcs11_module_default=.*|export ykcs11_module_default=${fake_y
 grep -qx "export ykcs11_module_default=${fake_ykcs11}" "${subca_config}" || fail "setting ykcs11_module_default"
 
 # Prepare New YubiKey, on the sub-CA host
-on subca config set subca newadmin
+on subca config set subca newadmin "New Admin" Admin New N.A.
 on subca security_key init subca
 on subca create key subca
 mkdir -p "${subca_home}/secret"

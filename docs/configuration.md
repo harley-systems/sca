@@ -106,7 +106,7 @@ Use `sca config set` to modify values:
 ```bash
 sca config set ca mycompany "My Company"
 sca config set ca domain .com
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 ```
 
 Or edit the file directly:

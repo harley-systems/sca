@@ -155,7 +155,7 @@ must be at hand then.
 
 ```bash
 # Select the sub-CA first: init writes its credentials to this sub-CA's files
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
 # ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
@@ -304,7 +304,7 @@ sca create crt_pub_ssh service
 # Make a resident FIDO2 key on the YubiKey (~/.ssh/id_ed25519_sk_rk_sca)
 sca security_key fido2_ssh create
 # Sign it with your CA as an OpenSSH certificate for the user
-sca config set user developer
+sca config set user developer "Dana Developer" Developer Dana D.D.
 sca create ssh_crt --pub ~/.ssh/id_ed25519_sk_rk_sca.pub user
 ```
 

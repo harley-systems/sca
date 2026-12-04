@@ -83,7 +83,7 @@ key file) must be at hand then.
 
 ```bash
 # Configure sub-CA (before init: init writes this sub-CA's credential files)
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
 # ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
@@ -165,7 +165,7 @@ For StrongSwan IPSec authentication.
 ```bash
 # Configure for VPN client
 sca config set service vpn-client
-sca config set user mobile1
+sca config set user mobile1 "Mobile One" One Mobile M.O.
 
 # Create client certificate
 sca create key user
@@ -209,7 +209,7 @@ ansible-playbook -i development.yml configure-router.yml --tags install_ipsec
 For SSH access, email signing, or client authentication.
 
 ```bash
-sca config set user newuser
+sca config set user newuser "New User" User New N.U.
 
 sca create key user
 sca create csr user
@@ -239,7 +239,7 @@ name and `<user>` the user name, as set with `sca config set`.
 the normal user flow is enough:
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 
 sca create key user
 sca create csr user
@@ -387,7 +387,7 @@ The same slot and key also work for SSH: see
 On the user's machine, with their YubiKey attached:
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 sca config set user use_security_key true
 sca config set user security_key_id 12345678   # the serial from 'sca security_key id'
 # pkcs11_id 01 (slot 9a) and security_key_type yubikey are the user defaults
@@ -584,7 +584,7 @@ side is the same as in [Sign Sub-CA Certificate](air-gapped-operations.md#sign-s
 
 ```bash
 # On new admin's machine
-sca config set subca <subca>
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
 # ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records

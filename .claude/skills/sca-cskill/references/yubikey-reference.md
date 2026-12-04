@@ -91,7 +91,7 @@ sca security_key id
 
 # Initialize YubiKey PIV applet (random PIN, PUK, management key saved to files)
 # Run after `sca config set subca <name>` and before `sca create key subca`.
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 sca security_key init subca
 
 # Upload a private key, then its certificate, to YubiKey (two separate calls).

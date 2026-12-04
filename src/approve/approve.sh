@@ -88,6 +88,8 @@ approve() {
   esac
   local current_entity_id=$(get_current_entity_id $entity)
   local -a old_entity=()
+  # name this command in config set's errors
+  local config_set_command=approve
   if [[ ! -z $entity_id ]] && [[ "$entity_id" != "$current_entity_id" ]]; then
     log_detailed "approve: temporarily switching entity"
     mapfile -d '' -t old_entity < <(config_get_values "${entity}")
