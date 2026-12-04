@@ -717,9 +717,34 @@ it.
   reader and write it again with `--write` as above.
 - **Without a reader**, in place:
   1. Power off, close the eMMC disable header and power on with a bootable
-     microSD card or USB stick. The board boots from that.
-  2. Open the header again, so that the eMMC can be reached.
-  3. Rewrite the module from the running board. `sca ... --write` refuses the
+     microSD card or USB stick.
+  2. Open the header again **right after power-on**: once the boot ROM and
+     U-Boot have passed over the eMMC and moved on to the microSD card or USB
+     stick, but **before the kernel starts** (on the
+     [serial console](#3-serial-console), when U-Boot hands over to the
+     kernel). The eMMC is not removable, so Linux looks for it only once,
+     when it starts the eMMC controller: if the header is still closed then,
+     Linux finds no eMMC and does not look again.
+  3. Check that Linux sees the eMMC. It is the `mmcblkN` with `boot0` and
+     `boot1` partitions next to it, which a microSD card does not have:
+
+     ```bash
+     lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+     ```
+
+     If it is not there, the header was opened too late. Either reboot and
+     open it earlier, or, with the header open, have Linux start the eMMC
+     controller again. On the RK3328 the eMMC controller is `ff520000.mmc`
+     (the microSD controller is `ff500000.mmc`; do not unbind that one if the
+     system runs from microSD):
+
+     ```bash
+     ls /sys/bus/platform/drivers/dwmmc_rockchip/
+     echo ff520000.mmc | sudo tee /sys/bus/platform/drivers/dwmmc_rockchip/unbind
+     echo ff520000.mmc | sudo tee /sys/bus/platform/drivers/dwmmc_rockchip/bind
+     ```
+
+  4. Rewrite the module from the running board. `sca ... --write` refuses the
      board's own eMMC, because it is neither removable nor on USB, so write it
      with `dd`, after checking with `lsblk` that `mmcblkN` is the eMMC and not
      the card you booted from:
@@ -734,8 +759,8 @@ it.
 
 > **Testing status.** Writing the module in a USB reader with `--write` is
 > tested in sca's own test suite against stand-in disks. Booting the ROCK64
-> from the written module, the eMMC disable header and the in-place recovery
-> are **(unverified)** on hardware. `sca appliance verify` expects a USB root
+> from the written module, the eMMC disable header, when to open it, the
+> controller rebind and the in-place recovery are **(unverified)** on hardware. `sca appliance verify` expects a USB root
 > on the ROCK64 and does not yet accept an eMMC root.
 
 ## Tested on

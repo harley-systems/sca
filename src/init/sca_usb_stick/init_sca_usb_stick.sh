@@ -1428,6 +1428,7 @@ write_sca_image() {
   # and the messages are about that disk
   local disk
   disk=$(readlink -f -- "$device") || disk=$device
+  log_detailed "write_sca_image: ${device} is ${disk}"
   check_sca_image_write_device "$disk" "$sca_image_file"
   echo
   echo "about to write ${sca_image_file}"
@@ -1453,7 +1454,7 @@ write_sca_image() {
     error "init sca_usb_stick: ${disk} does not read back as the image ${sca_image_file}. do not boot from it: write it again, or try another stick, card or module." 1
   fi
   echo "written and read back: ${disk} holds ${sca_image_file}."
-  log_detailed "write_sca_image: finish (sca_image_file=${sca_image_file}, device=${device})"
+  log_detailed "write_sca_image: finish (sca_image_file=${sca_image_file}, device=${device}, disk=${disk})"
 }
 ################################################################################
 # mirrors the ubuntu main and restricted repositories into the sca layer, when
