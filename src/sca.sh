@@ -168,7 +168,8 @@ sca_needs_no_config() {
     # these use gpg, git, ykman or ssh-keygen, and no CA settings
     "security_key fido2_init"|"security_key fido2_ssh"|"security_key openpgp_ssh"|\
     "security_key openpgp_git"|"security_key openpgp_key"|\
-    "security_key openpgp_init"|"security_key openpgp_unblock_pin"|\
+    "security_key openpgp_init"|"security_key openpgp_reset"|\
+    "security_key openpgp_unblock_pin"|\
     "security_key otp_chalresp" ) return 0 ;;
   esac
   # a help request only prints text. only the first option after the verb

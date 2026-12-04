@@ -16,6 +16,7 @@ sign_device.sh
 otp_chalresp.sh
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends
+openpgp_reset.sh            # resets the OpenPGP applet when it ends
 openpgp_unblock_pin.sh      # resets the OpenPGP applet when it ends
 openpgp_touch.sh            # resets the OpenPGP applet when it ends
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
