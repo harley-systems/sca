@@ -48,9 +48,10 @@ init_sca_usb_stick() {
   local exclude_pkcs11_support=false
   local no_cache_iso=false
   local board=pc
+  local write_device=''
 
   local OPTS
-  OPTS=$(getopt -o hstiyxonb: --long help,skip-cleanup,test-image,include-apt-mirror,yubikey-support,exclude-pkcs11-support,no-cache-iso,no-cache,board: -n "init sca_usb_stick" -- "$@") || error "failed parsing options. use sca init sca_usb_stick -h for help." 1
+  OPTS=$(getopt -o hstiyxonb:w: --long help,skip-cleanup,test-image,include-apt-mirror,yubikey-support,exclude-pkcs11-support,no-cache-iso,no-cache,board:,write: -n "init sca_usb_stick" -- "$@") || error "failed parsing options. use sca init sca_usb_stick -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -86,6 +87,10 @@ init_sca_usb_stick() {
         board=$2
         shift 2
         ;;
+      -w | --write )
+        write_device=$2
+        shift 2
+        ;;
       -- )
         shift
         break
@@ -104,11 +109,15 @@ init_sca_usb_stick() {
   check_build_host_ubuntu_version "init sca_usb_stick"
   check_iso_image_tools $include_apt_mirror $board
   check_sca_to_ship
+  # a device that can never be written is refused before the long build. the
+  # checks run again, with the image's size, right before writing
+  [ -n "$write_device" ] && check_sca_image_write_device "$write_device"
 
   log_detailed "init_sca_usb_stick: start (skip_cleanup=${skip_cleanup}, test_image=${test_image}, "\
     "yubikey_support=${yubikey_support}, "\
     "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
-    "include_apt_mirror=${include_apt_mirror}, ubuntu_version_id=${ubuntu_version_id}, board=${board})"
+    "include_apt_mirror=${include_apt_mirror}, ubuntu_version_id=${ubuntu_version_id}, board=${board}, "\
+    "write_device=${write_device})"
   # extract the version number as all text preceeding the first - character
   local ubuntu_version_number=${ubuntu_version_id%%-*}
   # extract the version name as all text following the first - character
@@ -169,7 +178,8 @@ init_sca_usb_stick() {
       $yubikey_support \
       $exclude_pkcs11_support \
       $skip_cleanup \
-      $no_cache_iso
+      $no_cache_iso \
+      "$write_device"
     log_detailed "init_sca_usb_stick: finish (skip_cleanup=${skip_cleanup}, "\
       "yubikey_support=${yubikey_support}, "\
       "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
@@ -191,7 +201,7 @@ init_sca_usb_stick() {
     log_detailed "init_sca_usb_stick: removing the existing test image ${new_iso_image_file}"
     sudo rm -f ${new_iso_image_file} ${new_iso_options_file}
   fi
-  if reuse_sca_image ${new_iso_image_file} "${requested_options}" "iso image" pc; then
+  if reuse_sca_image ${new_iso_image_file} "${requested_options}" "iso image" pc "$write_device"; then
     log_detailed "init_sca_usb_stick: finish (skip_cleanup=${skip_cleanup}, test_image=${test_image}, "\
       "yubikey_support=${yubikey_support}, "\
       "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
@@ -232,6 +242,7 @@ init_sca_usb_stick() {
     $iso_image_sca_folder \
     $original_iso_image \
     $no_cache_iso
+  deliver_sca_image ${new_iso_image_file} pc "$write_device"
   log_detailed "init_sca_usb_stick: finish (skip_cleanup=${skip_cleanup}, test_image=${test_image}, "\
     "yubikey_support=${yubikey_support}, "\
     "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
@@ -275,11 +286,13 @@ get_sca_iso_options() {
 #   requested_options - the options asked for, as printed by get_sca_iso_options
 #   image_kind        - what to call the image in the messages, e.g. iso image
 #   board             - the board the image is for
+#   write_device      - the --write device, empty to print the write instructions
 reuse_sca_image() {
   local sca_image_file=$1
   local requested_options=$2
   local image_kind=$3
   local board=$4
+  local write_device=$5
 
   [ -f ${sca_image_file} ] || return 1
   local options_file=$(get_sca_iso_options_file ${sca_image_file})
@@ -294,7 +307,7 @@ reuse_sca_image() {
     error "remove it to build a new one: rm -f ${sca_image_file} ${options_file}" 1
   fi
   echo "the ${image_kind} $sca_image_file already exists. please use that one, or remove it to create another one."
-  print_sca_disk_image_help $sca_image_file $board
+  deliver_sca_image $sca_image_file $board "$write_device"
 }
 ################################################################################
 # the boards the sca usb stick image is built for. pc is the ubuntu desktop iso
@@ -743,8 +756,8 @@ download_armbian_image() {
 # parameters
 #   board, ubuntu_version_name, downloads_folder, image_mount_folder (where to
 #   mount the root file system), image_sca_folder (intermediary files), then
-#   the folders and options patch_live_filesystem takes, then skip_cleanup and
-#   no_cache_iso
+#   the folders and options patch_live_filesystem takes, then skip_cleanup,
+#   no_cache_iso and write_device (the --write device, empty for none)
 #
 # NOTE: this function requires sudo priviledges to attach and mount the image
 build_armbian_image() {
@@ -763,6 +776,7 @@ build_armbian_image() {
   local exclude_pkcs11_support=${13}
   local skip_cleanup=${14}
   local no_cache_iso=${15}
+  local write_device=${16}
 
   log_detailed "build_armbian_image: start (board=${board}, ubuntu_version_name=${ubuntu_version_name})"
   local original_image
@@ -771,7 +785,7 @@ build_armbian_image() {
   local new_options_file=$(get_sca_iso_options_file ${new_image_file})
   local requested_options=$(get_sca_iso_options ${yubikey_support} false ${exclude_pkcs11_support})
   log_detailed "build_armbian_image: new_image_file ${new_image_file}"
-  reuse_sca_image ${new_image_file} "${requested_options}" image ${board} && return
+  reuse_sca_image ${new_image_file} "${requested_options}" image ${board} "$write_device" && return
   local root_partition=$(get_sca_usb_stick_board_field ${board} root_partition)
   local live_dpkg_status_file=${image_sca_folder}dpkg-status
   # an options file left from an earlier image must not vouch for this one
@@ -823,12 +837,12 @@ build_armbian_image() {
   mv ${new_image_file}.part ${new_image_file}
   echo "${requested_options}" > ${new_options_file}
   echo "written: ${new_image_file}"
-  print_sca_disk_image_help ${new_image_file} ${board}
   [ $skip_cleanup != true ] && clean_up_live_usb_intermediary_files \
     $live_filesystem_folder \
     $image_sca_folder \
     $original_image \
     $no_cache_iso
+  deliver_sca_image ${new_image_file} ${board} "$write_device"
   log_detailed "build_armbian_image: finish (board=${board}, ubuntu_version_name=${ubuntu_version_name})"
 }
 ################################################################################
@@ -1212,7 +1226,6 @@ create_live_iso() {
     rm -f ${new_iso_image_file}
     error "xorriso failed creating ${new_iso_image_file}. see ${log_file} for details." 1
   fi
-  print_sca_disk_image_help ${new_iso_image_file}
   log_detailed "create_live_iso: finish ("\
     "live_filesystem_folder=${live_filesystem_folder}, live_layer_file_name=${live_layer_file_name}, "\
     "iso_image_file=${iso_image_file}, iso_image_sca_folder=${iso_image_sca_folder}, "\
@@ -1265,6 +1278,182 @@ print_block_devices() {
   else
     echo "  (lsblk not found; identify the ${medium} with your system's disk tools)"
   fi
+}
+################################################################################
+# writes the sca image to the --write device, or, without --write, prints how
+# to write it
+#
+# parameters
+#   sca_image_file  - the sca image
+#   board           - the board the image is for
+#   write_device    - the --write device, empty to print the write instructions
+deliver_sca_image() {
+  local sca_image_file=$1
+  local board=$2
+  local write_device=$3
+
+  if [ -z "$write_device" ]; then
+    print_sca_disk_image_help "$sca_image_file" "$board"
+    return
+  fi
+  write_sca_image "$sca_image_file" "$write_device"
+}
+################################################################################
+# prints a column of a block device as lsblk reports it, sizes in bytes, with
+# the padding trimmed. prints nothing for a path lsblk does not know.
+#
+# parameters
+#   device  - the block device
+#   column  - the lsblk column, for example TYPE
+get_block_device_field() {
+  local device=$1
+  local column=$2
+
+  local value
+  read -r value < <(lsblk -dnbo "$column" "$device" 2>/dev/null)
+  echo "$value"
+}
+################################################################################
+# prints the arguments separated by ", "
+join_by_comma() {
+  local first=$1
+  shift
+  printf '%s' "$first"
+  [ $# = 0 ] || printf ', %s' "$@"
+}
+################################################################################
+# whether a mount point belongs to the running system rather than to a disk the
+# user mounted, e.g. on /media: such a disk is never written, umounted or not
+#
+# parameters
+#   mount_point - the mount point, or [SWAP]
+is_system_mount_point() {
+  local mount_point=$1
+
+  case "$mount_point" in
+    / | /boot | /boot/* | /home | /home/* | /usr | /usr/* | /var | /var/* | \
+    /opt | /opt/* | /srv | /srv/* | /etc | /etc/* | /root | /root/* | '[SWAP]' )
+      return 0
+      ;;
+  esac
+  return 1
+}
+################################################################################
+# fails, naming the reason, unless the device the user named with --write can
+# be overwritten with the sca image. sca never picks the device: it only checks
+# the one named, which must be
+#
+# - a whole disk, not a partition (nor a loop, raid or crypt device)
+# - none of the disks of the running system: nothing on it, or on a partition,
+#   lvm or crypt device inside it, is mounted on /, /boot, /home etc. or used as
+#   swap
+# - removable (RM=1) or attached over usb (TRAN=usb)
+# - at least the size of the image
+# - not mounted anywhere: sca prints the umount to run and unmounts nothing
+#
+# parameters
+#   device      - the device named with --write
+#   image_file  - the sca image. without it, the size is not checked: that is
+#                 the check before the build, when there is no image yet
+check_sca_image_write_device() {
+  local device=$1
+  local image_file=$2
+
+  local name="init sca_usb_stick: --write ${device}"
+  command -v lsblk >/dev/null 2>&1 || \
+    error "${name}: lsblk not found, so the device cannot be checked. install util-linux." 1
+  local type=$(get_block_device_field "$device" TYPE)
+  [ -n "$type" ] || \
+    error "${name}: not a block device. name the whole disk, as listed by lsblk -do NAME,TRAN,RM,SIZE,MODEL -e 7." 1
+  if [ "$type" = part ]; then
+    local disk=$(get_block_device_field "$device" PKNAME)
+    error "${name}: is a partition${disk:+ of ${disk}}. name the whole disk${disk:+, ${disk}}: the image carries its own partition table." 1
+  fi
+  [ "$type" = disk ] || \
+    error "${name}: is a ${type} device, not a disk. name the whole disk the image is to be written to." 1
+  # every file system on the disk, on its partitions or on lvm or crypt devices
+  # inside them
+  local system_mounts=() user_mounts=() mounted_devices=()
+  local mounted_device mount_point
+  while read -r mounted_device mount_point; do
+    [ -n "$mount_point" ] || continue
+    # lsblk -r escapes a space in a mount point as \x20
+    mount_point=$(printf '%b' "$mount_point")
+    if is_system_mount_point "$mount_point"; then
+      system_mounts+=("${mount_point} (${mounted_device})")
+    else
+      user_mounts+=("${mount_point} (${mounted_device})")
+      mounted_devices+=("$mounted_device")
+    fi
+  done < <(lsblk -nrpo NAME,MOUNTPOINT "$device" 2>/dev/null)
+  if [ ${#system_mounts[@]} != 0 ]; then
+    error "${name}: holds the running system: $(join_by_comma "${system_mounts[@]}"). sca never writes a disk of the running system." 1
+  fi
+  local removable=$(get_block_device_field "$device" RM)
+  local transport=$(get_block_device_field "$device" TRAN)
+  if [ "$removable" != 1 ] && [ "$transport" != usb ]; then
+    error "${name}: is neither removable nor attached over usb (RM=${removable:-?}, TRAN=${transport:-none}). sca writes only a usb stick, or a card or eMMC module in a usb reader." 1
+  fi
+  local device_size=$(get_block_device_field "$device" SIZE)
+  if [ -z "$device_size" ] || [ "$device_size" = 0 ]; then
+    error "${name}: has no medium (size 0). insert the stick, card or module." 1
+  fi
+  if [ -n "$image_file" ]; then
+    local image_size=$(stat -c %s "$image_file")
+    if [ "$device_size" -lt "$image_size" ]; then
+      error "${name}: is ${device_size} bytes, smaller than the image ${image_file} (${image_size} bytes)." 1
+    fi
+  fi
+  if [ ${#mounted_devices[@]} != 0 ]; then
+    >&2 echo "${name}: is mounted: $(join_by_comma "${user_mounts[@]}")."
+    >&2 echo "sca does not unmount it for you. unmount it, then run the command again:"
+    error "sudo umount ${mounted_devices[*]}" 1
+  fi
+}
+################################################################################
+# writes the sca image to the device the user named with --write: checks the
+# device (see check_sca_image_write_device), shows what is on it, asks the user
+# to type the device's name to confirm, writes the image with dd and compares
+# the image's length read back from the device with the image
+#
+# parameters
+#   sca_image_file  - the sca image
+#   device          - the device named with --write
+write_sca_image() {
+  local sca_image_file=$1
+  local device=$2
+
+  log_detailed "write_sca_image: start (sca_image_file=${sca_image_file}, device=${device})"
+  # /dev/disk/by-id/... names the same disk as its kernel name, and the checks
+  # and the messages are about that disk
+  local disk
+  disk=$(readlink -f -- "$device") || disk=$device
+  check_sca_image_write_device "$disk" "$sca_image_file"
+  echo
+  echo "about to write ${sca_image_file}"
+  echo "to ${disk}$([ "$disk" != "$device" ] && echo " (${device})"). EVERYTHING ON IT WILL BE LOST:"
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MODEL,SERIAL "$disk" 2>/dev/null | sed 's/^/  /'
+  echo "type ${disk} to write it, anything else cancels:"
+  local answer=''
+  read -r answer || true
+  if [ "$answer" != "$disk" ]; then
+    error "init sca_usb_stick: not confirmed. nothing was written to ${disk}. the image is ${sca_image_file}." 1
+  fi
+  # a disk mounted, e.g. by the desktop, while the user read the prompt
+  check_sca_image_write_device "$disk" "$sca_image_file"
+  echo "writing ${disk}. this may take a while..."
+  if ! sudo dd bs=4M if="$sca_image_file" of="$disk" conv=fdatasync status=progress; then
+    error "init sca_usb_stick: writing ${disk} failed. its content is now undefined: write it again, or with the dd of sca init sca_usb_stick without --write." 1
+  fi
+  # drop the disk's cached blocks, so that the comparison reads the device
+  sudo blockdev --flushbufs "$disk"
+  local image_size=$(stat -c %s "$sca_image_file")
+  echo "reading ${image_size} bytes back from ${disk}..."
+  if ! sudo cmp -n "$image_size" "$sca_image_file" "$disk"; then
+    error "init sca_usb_stick: ${disk} does not read back as the image ${sca_image_file}. do not boot from it: write it again, or try another stick, card or module." 1
+  fi
+  echo "written and read back: ${disk} holds ${sca_image_file}."
+  log_detailed "write_sca_image: finish (sca_image_file=${sca_image_file}, device=${device})"
 }
 ################################################################################
 # mirrors the ubuntu main and restricted repositories into the sca layer, when
