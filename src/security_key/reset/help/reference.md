@@ -4,11 +4,12 @@
 - Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
 - Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
 
+- Prints the next steps: when the entity's private key file is still on disk (`sca create key` keeps it), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
+
 **Example:**
 ```bash
 sca security_key reset subca          # type the serial to confirm
 sca security_key init subca
-sca create key subca
-sca create csr subca                  # on the root CA: sca revoke subca (the old
-                                      # certificate), then approve --force the new csr
+sca security_key upload subca key     # the same key, from <prefix>subca-key.pem
+sca security_key upload subca crt     # its certificate stays valid
 ```

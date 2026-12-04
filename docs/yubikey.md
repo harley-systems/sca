@@ -282,10 +282,10 @@ When a PIV setup has gone wrong (PIN and PUK blocked, management key lost, or a
 key to be reused for another entity), reset it and set it up again:
 
 ```bash
-sca security_key reset subca     # type the serial to confirm
-sca security_key init subca      # new random PIN, PUK and management key
-sca create key subca             # or: sca security_key upload subca key
-sca create csr subca             # and have the new CSR approved
+sca security_key reset subca      # type the serial to confirm
+sca security_key init subca       # new random PIN, PUK and management key
+sca security_key upload subca key # the same key, kept in <prefix>subca-key.pem
+sca security_key upload subca crt # and its certificate, which stays valid
 ```
 
 `reset` renames the entity's old management key, PIN and PUK files to
@@ -294,14 +294,28 @@ sca create csr subca             # and have the new CSR approved
 same key lose their PIV keys too; `reset` lists them, and leaves their files
 alone.
 
-The old certificate is for a key that no longer exists, so a new one needs a
-new CSR and approval. For a sub-CA, revoke the old certificate on the root CA
-**before** you approve the new CSR there: `sca revoke subca` revokes the
-certificate file the root CA holds, and approving the new CSR replaces it.
+`sca create key` keeps the private key in the entity's `key.pem`, so the same
+key can be put back, and its certificate with it: no new CSR or revoke is
+needed. `reset` prints these steps when that file is there.
+
+If the key file is gone, or you want a new key anyway, the old certificate is
+of no further use: make a new key and CSR, and have it approved.
 
 ```bash
-sca revoke subca                 # on the root CA: the old sub-CA certificate
-sca approve --force subca        # then the new CSR, in place of the old certificate
+sca create key --force subca      # --force moves an old key.pem aside
+sca create csr --force subca
+```
+
+For a CA or sub-CA, `create key --force` also clears its `newcerts` folder, the
+copies of the certificates it has issued: back it up first if you need them.
+
+For a sub-CA, revoke the old certificate on the root CA **before** you approve
+the new CSR there: `sca revoke subca` revokes the certificate file the root CA
+holds, and approving the new CSR replaces it.
+
+```bash
+sca revoke subca                  # on the root CA: the old sub-CA certificate
+sca approve --force subca         # then the new CSR, in place of the old certificate
 ```
 
 ## Multiple YubiKeys

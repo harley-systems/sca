@@ -139,14 +139,30 @@ security_key_reset() {
     echo "the old pin, puk and management key files of '$entity' were kept as:"
     printf '  %s\n' "${moved[@]}"
   fi
+  # create key keeps the private key in the entity's key file: when it is still
+  # there, putting it back on the key keeps the old certificate valid
+  local entity_key_file=$(eval echo \$${entity}_key_file)
+  local entity_crt_file=$(eval echo \$${entity}_crt_file)
   echo "next:"
   echo "  sca security_key init $entity"
-  echo "  sca create key $entity   (or sca security_key upload $entity key, for a key kept in a file)"
-  echo "  sca create csr $entity, and have it approved: the old certificate is for the old key"
+  if [ -f "$entity_key_file" ]; then
+    echo "  sca security_key upload $entity key"
+    if [ -f "$entity_crt_file" ]; then
+      echo "  sca security_key upload $entity crt"
+    fi
+    echo "this puts the same key, kept in $entity_key_file, back on the key: its"
+    echo "certificate stays valid, so no new csr or revoke is needed. to start with a"
+    echo "new key instead: sca create key --force $entity, sca create csr --force $entity,"
+    echo "and have the new csr approved (sca approve --force)."
+  else
+    echo "  sca create key --force $entity"
+    echo "  sca create csr --force $entity, and have it approved (sca approve --force):"
+    echo "  the old key is gone, so the old certificate is of no further use"
+  fi
   if [ "$entity" = subca ]; then
     # revoke acts on the certificate file the root CA holds, which approving
     # the new csr replaces
-    echo "on the root CA, revoke the old sub-CA certificate with sca revoke subca before you approve the new csr (approve --force: the old certificate file is still there)."
+    echo "for a new sub-CA key, revoke the old sub-CA certificate on the root CA with sca revoke subca before you approve the new csr."
   fi
   log_detailed "security_key_reset: finished (entity=$entity, serial=$serial)"
 }

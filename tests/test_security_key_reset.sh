@@ -129,6 +129,7 @@ done
 assert_eq "$old_files" "$(for b in "${backups[@]}"; do cat "$b"; echo; done)" \
   "--yes: backups hold the old values"
 [[ "$out" == *"sca security_key init subca"* ]] || fail "--yes: names the next step: '$out'"
+[[ "$out" == *"sca create key --force subca"* ]] || fail "--yes: no key file: names create key: '$out'"
 [[ "$out" == *"sca revoke subca before you approve"* ]] || fail "--yes: subca: names the revoke: '$out'"
 assert_succeeds sca security_key init subca
 for name in key pin puk; do
@@ -136,6 +137,23 @@ for name in key pin puk; do
     "init after reset: $name file matches the key"
 done
 assert_eq 3 "$(find "$HOME/.sca" -name '*.reset-*.bak' | wc -l)" "init after reset: backups kept"
+
+# --- the entity's key file is still there: the next steps put the same key
+# and certificate back, with no new csr
+reset_state
+assert_succeeds sca security_key init subca
+key_file="$(find "$HOME/.sca" -name '*-subca-yubikey-key.txt')"
+key_file="${key_file%yubikey-key.txt}key.pem"
+crt_file="$(dirname "$(dirname "$key_file")")/$(basename "${key_file%key.pem}")crt.pem"
+echo key > "$key_file"
+echo crt > "$crt_file"
+out="$(sca security_key reset --yes subca 2>/dev/null </dev/null)"
+assert_eq 0 "$?" "key file kept exit code"
+[[ "$out" == *"sca security_key upload subca key"*"sca security_key upload subca crt"* ]] || \
+  fail "key file kept: names upload key and crt: '$out'"
+[[ "$out" == *"no new csr or revoke is needed"* ]] || fail "key file kept: no new csr: '$out'"
+[[ "$out" != *"  sca create key"* ]] || fail "key file kept: no create key step: '$out'"
+assert_eq "key" "$(cat "$key_file")" "key file kept: left in place"
 
 # --- a second reset in the same second does not overwrite the first backups
 reset_state

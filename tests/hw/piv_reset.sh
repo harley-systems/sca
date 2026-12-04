@@ -2,7 +2,9 @@
 # sca security_key reset on a real yubikey: after init and create key, reset
 # --yes with no terminal resets PIV on the test key, moves the sub-CA's pin,
 # puk and management key files aside (mode 600), and leaves slot 9c empty.
-# init then starts over from the factory defaults, and the new key signs.
+# init then starts over from the factory defaults, and the same key, uploaded
+# again from the file create key kept, signs with its certificate, as the
+# command's next steps say.
 # touch policy never throughout: nothing can touch the key.
 #
 # this RESETS the PIV application of the key, on exit too, pass or fail: run
@@ -83,6 +85,14 @@ if yk piv keys export 9c "${work}/9c.pem" >/dev/null 2>&1; then
 fi
 echo "slot 9c is empty"
 
-set_up "after the reset"
+# the steps reset prints: the key file create key kept is still there, so the
+# same key and its certificate go back on the key, and verify signs with it
+grep -q "sca security_key upload subca key" "${work}/out" || \
+  fail "reset: the next steps do not name upload key"
+step "after the reset: security_key init subca" sca security_key init subca
+step "after the reset: security_key upload subca key" sca security_key upload subca key
+step "after the reset: security_key upload subca crt" sca security_key upload subca crt
+step "after the reset: security_key verify subca" sca security_key verify subca
+grep -q SUCCESS "${work}/out" || fail "after the reset: verify did not sign"
 
 echo "PASS"

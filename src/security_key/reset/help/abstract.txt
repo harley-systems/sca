@@ -15,9 +15,16 @@ terminal it resets only with --yes, and otherwise stops with nothing changed.
 Once the key is reset, the entity's management key, pin and puk files are
 renamed to <file>.reset-<UTC timestamp>.bak (mode 0600), never deleted, so
 that 'sca security_key init <entity>' can set new ones. Other entities' files
-are left as they are. Then make a new key with 'sca create key <entity>' (or
-'sca security_key upload <entity> key'), and a new csr to approve: the old
-certificate is for the old key. For a subca, revoke the old certificate on the
-root CA with 'sca revoke subca' before approving the new csr there (with
-'sca approve --force subca'): revoke acts on the certificate file the root CA
-holds, which approving replaces.
+are left as they are. Then:
+- when the entity's private key file (<entity>-key.pem, which 'sca create key'
+  keeps) is still there, put the same key back with
+  'sca security_key upload <entity> key', and its certificate with
+  'sca security_key upload <entity> crt'. The certificate stays valid: no new
+  csr or revoke is needed.
+- otherwise, or to start with a new key, run 'sca create key [--force] <entity>'
+  and 'sca create csr --force <entity>', and have the new csr approved with
+  'sca approve --force'. For a ca or subca, --force on create key also clears
+  its newcerts folder. For a subca, revoke the old certificate on the root CA
+  with 'sca revoke subca' before approving the new csr there: revoke acts on
+  the certificate file the root CA holds, which approving replaces.
+The command prints the steps that fit.

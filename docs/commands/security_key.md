@@ -1121,12 +1121,19 @@ terminal it resets only with --yes, and otherwise stops with nothing changed.
 Once the key is reset, the entity's management key, pin and puk files are
 renamed to <file>.reset-<UTC timestamp>.bak (mode 0600), never deleted, so
 that 'sca security_key init <entity>' can set new ones. Other entities' files
-are left as they are. Then make a new key with 'sca create key <entity>' (or
-'sca security_key upload <entity> key'), and a new csr to approve: the old
-certificate is for the old key. For a subca, revoke the old certificate on the
-root CA with 'sca revoke subca' before approving the new csr there (with
-'sca approve --force subca'): revoke acts on the certificate file the root CA
-holds, which approving replaces.
+are left as they are. Then:
+- when the entity's private key file (<entity>-key.pem, which 'sca create key'
+  keeps) is still there, put the same key back with
+  'sca security_key upload <entity> key', and its certificate with
+  'sca security_key upload <entity> crt'. The certificate stays valid: no new
+  csr or revoke is needed.
+- otherwise, or to start with a new key, run 'sca create key [--force] <entity>'
+  and 'sca create csr --force <entity>', and have the new csr approved with
+  'sca approve --force'. For a ca or subca, --force on create key also clears
+  its newcerts folder. For a subca, revoke the old certificate on the root CA
+  with 'sca revoke subca' before approving the new csr there: revoke acts on
+  the certificate file the root CA holds, which approving replaces.
+The command prints the steps that fit.
 ```
 
 **Syntax**
@@ -1155,13 +1162,14 @@ entity is one of: ca, subca, user, service, host
 - Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
 - Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
 
+- Prints the next steps: when the entity's private key file is still on disk (`sca create key` keeps it), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
+
 **Example:**
 ```bash
 sca security_key reset subca          # type the serial to confirm
 sca security_key init subca
-sca create key subca
-sca create csr subca                  # on the root CA: sca revoke subca (the old
-                                      # certificate), then approve --force the new csr
+sca security_key upload subca key     # the same key, from <prefix>subca-key.pem
+sca security_key upload subca crt     # its certificate stays valid
 ```
 
 ---
