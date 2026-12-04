@@ -23,9 +23,11 @@ to_card_options:
                             only key with one [S], [E] and [A] subkey on disk
                             (with --from-backup: the only key backed up under
                             ~/.sca/keys/openpgp)
-  --backup-dir DIR        - where to look for master-and-subkeys.asc (with
-                            --from-backup: subkeys.asc, else
-                            master-and-subkeys.asc), rather than
+  --backup-dir DIR        - where to look for the newest
+                            master-and-subkeys-<time>.asc, else
+                            master-and-subkeys.asc (with --from-backup: the
+                            newest subkeys-<time>.asc, else subkeys.asc, else
+                            the master-and-subkeys files), rather than
                             ~/.sca/keys/openpgp/<fingerprint>
   --from-backup           - load the subkeys from the backup, e.g. onto a
                             backup YubiKey, through a temporary GNUPGHOME that
@@ -66,3 +68,23 @@ extend_options:
                             rather than asking with pinentry
   --show                  - print each subkey's expiry and the days left, and
                             change nothing. needs only the public key
+
+rotate_options:
+
+  -h, --help              - print this help
+  --fingerprint FPR       - the key whose subkeys to replace. by default, the
+                            only key whose master key secret is in GNUPGHOME
+  --reason REASON         - why the old subkeys are revoked: compromised
+                            (default; a lost or stolen card) or superseded
+                            (a planned rotation)
+  --algo ALGO             - ed25519 (ed25519, cv25519 and ed25519 subkeys) or
+                            rsa4096. by default, the algorithm of the [S]
+                            subkey being replaced
+  --expire WHEN           - when the new subkeys expire: never, a number of
+                            days, or Nd, Nw, Nm, Ny, or YYYY-MM-DD (default 2y)
+  --backup-dir DIR        - write the new backup files to DIR, rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --passphrase-file FILE  - read the key's passphrase from FILE (one line),
+                            rather than asking with pinentry
+  --yes                   - revoke without asking first. without it, rotate
+                            asks, and refuses when stdin is not a terminal

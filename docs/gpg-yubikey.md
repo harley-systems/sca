@@ -626,8 +626,59 @@ steps. With keys generated on the card (option A), they are lost.
 
 ### Lost or stolen card
 
-The card's PIN protects the keys, but treat them as exposed. On the offline
-machine:
+The card's PIN protects the keys, but treat them as exposed: revoke the
+subkeys that were on it and replace them with new ones.
+
+#### With sca
+
+On the offline machine, with the master key (the `$GNUPGHOME` you kept in
+section 3.3):
+
+```bash
+sca security_key openpgp_key rotate
+```
+
+It lists the subkeys it will revoke and asks first (`--yes` skips the
+question; without a terminal it needs it). Then it revokes every subkey that
+isn't revoked yet, with the reason "key has been compromised", adds a new
+`[S]`, `[E]` and `[A]` subkey (the same algorithm as the old ones unless
+`--algo` says otherwise, expiring in 2 years unless `--expire` does), and
+writes `master-and-subkeys-<time>.asc`, `subkeys-<time>.asc` and
+`public-<time>.asc` to the backup folder (`~/.sca/keys/openpgp/<FPR>/`). The
+old backup files are not changed. It refuses, changing nothing, where only
+stubs or the public key of the master key are. Then:
+
+1. **Copy the new backup files** to your offline backup drives:
+   `master-and-subkeys-<time>.asc` and `subkeys-<time>.asc` are secret.
+2. **Move the new subkeys to a new card** (set its PINs first with
+   `openpgp_init`, as in [section 2](#2-set-up-the-card)):
+
+   ```bash
+   sca security_key openpgp_key to_card --device <new serial>
+   ```
+
+3. **A backup YubiKey** still holds the revoked subkeys. Load the new ones
+   from the backup, replacing them (`to_card --from-backup` picks the newest
+   `subkeys-<time>.asc`):
+
+   ```bash
+   sca security_key openpgp_key to_card --from-backup --device <backup serial> --force
+   ```
+
+4. **Publish the updated public key**: copy `public-<time>.asc` off the
+   offline machine, run `gpg --import public-<time>.asc` on each machine you
+   use, and update the key on your Git host, the keyservers or URL you use,
+   and with the people who encrypt to you.
+
+Old signatures stay valid; files encrypted to the old `[E]` subkey can still
+be decrypted from the backup. If `rotate` fails after it changed the keyring,
+it says what it revoked, added and wrote. Once it has added a subkey, finish
+by hand as below: running it again would revoke the new subkeys too. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+#### By hand
+
+On the offline machine:
 
 1. **Revoke the subkeys** that were on the card:
 
@@ -640,8 +691,9 @@ machine:
    # gpg> save
    ```
 
-2. **Add new subkeys** ([section 3.2](#32-add-the-subkeys)), back them up and
-   move them to a new card ([section 3.4](#34-move-the-subkeys-to-the-card)).
+2. **Add new subkeys** ([section 3.2](#32-add-the-subkeys)), back them up
+   ([section 3.3](#33-back-up)) and move them to a new card
+   ([section 3.4](#34-move-the-subkeys-to-the-card)).
 3. **Publish the updated public key** (`gpg --armor --export <FPR>`): to your
    Git host, to keyservers or URL you use, and to the people who encrypt to you.
    Old signatures stay valid; files encrypted to the old `[E]` subkey can still
@@ -686,6 +738,11 @@ your Git host. The keys on the card don't change, so there is no need to run
 
 `master-and-subkeys.asc` and `subkeys.asc` still hold the old expiry dates: a
 keyring or backup YubiKey loaded from them needs `extend` again.
+
+For a planned rotation, replace the subkeys rather than extend them: on the
+offline machine, `sca security_key openpgp_key rotate --reason superseded`
+revokes them as superseded and adds new ones, then move those to the cards as
+in [Lost or stolen card](#lost-or-stolen-card).
 
 By hand, name the subkeys: `'*'` only changes subkeys that haven't expired
 yet.
