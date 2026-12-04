@@ -458,14 +458,14 @@ fixture) exit 125 with the message on stderr. One run per slot at a time.
 A test is a bash script under `tests/hw/`, run as `bash /src/tests/hw/<name>.sh` with `/src` as the working
 directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key, `make_key`, `sign`,
 `fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`,
-`make` and `python3`, no network, and these:
+`gnupg` and `scdaemon`, `git`, `openssh-client`, `make` and `python3`, no network, and these:
 
 | | |
 |---|---|
 | `YUBIKEY_FIXTURE_SLOT`, `YUBIKEY_FIXTURE_SERIAL` | The test key's slot and serial |
 | `/src` | The commit, read-only |
 | `/state` | Shared by the run's steps |
-| `/tmp` | Scratch, per step |
+| `/tmp` | Scratch, per step (a `noexec` tmpfs: put anything that must be run, such as a pinentry, under `/state`) |
 | `yubikey-fixture status` | The broker, as seen from this test's slot |
 
 Tests may reset the key or change its PIN: it is a test key. Nothing can touch it, so use touch policy

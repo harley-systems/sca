@@ -16,6 +16,9 @@ keys and PINs. Using one does not change the other.
 > **Testing status.** The commands on this page were checked against the
 > GnuPG and `ykman` documentation. They have **not yet been run on hardware**
 > for this page. See [Tested on](#tested-on) at the bottom.
+> [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
+> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5 on a
+> test key through the fixture broker (see CONTRIBUTING.md).
 
 **Contents**
 
@@ -585,7 +588,14 @@ Other things to keep in mind:
 | Backup YubiKey, stub switching | _to be filled in_ | | | |
 | Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
 
-None of these steps has been run on hardware yet.
+None of these steps has been run on hardware yet. To run the first four rows
+on a test key:
+
+```bash
+yubikey-fixture run tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
+```
+
+It prints the key model, firmware and tool versions to fill in here.
 
 ## References
 
