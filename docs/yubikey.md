@@ -115,7 +115,7 @@ YubiKey PIV has four standard slots plus 20 retired key slots:
 
 | Slot | Name | Typical Use |
 |------|------|-------------|
-| 9a | Authentication | SSH, client auth |
+| 9a | Authentication | SSH, client auth ([TLS client certificate](procedures.md#client-certificate-on-a-yubikey)) |
 | 9c | Digital Signature | Code signing, sub-CA |
 | 9d | Key Management | Encryption |
 | 9e | Card Authentication | Physical access |

@@ -5,15 +5,17 @@
 # (tests/test_hw_run_all.sh) fails otherwise.
 probe.sh                    # reports the key's state and the tool versions; run-all.sh prints it
 ykman_list.sh
+sca_piv_signing.sh          # leaves PIV set up: piv_sign.sh resets it
 piv_sign.sh
 piv_ssh.sh                  # resets PIV when it ends
+piv_client_auth.sh          # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
-sca_piv_signing.sh
 sign_device.sh
 otp_chalresp.sh
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends
+openpgp_unblock_pin.sh      # resets the OpenPGP applet when it ends
 openpgp_touch.sh            # resets the OpenPGP applet when it ends
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
 fido2_ssh_restore_sign.sh

@@ -66,7 +66,7 @@ make clean        # Remove build artifacts
 make deploy       # Install to ~/bin with bash completion
 make deploy INSTALL_DIR=/usr/local/bin  # Custom install location
 make docs         # Regenerate docs/commands.md and docs/commands/ from the help files
-make docs-check   # Fail if the committed command reference is stale
+make docs-check   # Fail if the committed command reference is stale, or README.md's Commands table misses a command
 make check-ubuntu-key  # Live Ubuntu SHA256SUMS still signed by the pinned key (network)
 make integration  # Build the USB stick from a real ISO (privileged docker, ~15 GB)
 ```
@@ -132,7 +132,7 @@ sca <command> <args>        # Test functionality
 2. Add to `*_SUBCMDS` list in Makefile
 3. Update parent dispatcher in `src/<parent>/<parent>.sh`
 4. Update `src/<parent>/complete_bash.sh` for tab completion
-5. Run `make docs` to regenerate the command reference from the help files (add examples in an optional `help/reference.md`)
+5. Run `make docs` to regenerate the command reference from the help files (add examples in an optional `help/reference.md`) and, for a new top-level command, add a row to README.md's Commands table (`make docs-check` fails until you do)
 
 See CONTRIBUTING.md for detailed instructions.
 

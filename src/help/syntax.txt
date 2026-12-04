@@ -15,7 +15,7 @@ allowed values for the verb are:
   - security_key          - manage and use security keys
   - appliance             - check and describe the air-gapped appliance platform
   - init                  - initialize demo or sca usb stick
-  - install               - install sca and it's prerequisites
+  - install               - install sca and its prerequisites
   - config                - configuration management
   - list                  - list existing entities and configurations
   - completion            - get completion script

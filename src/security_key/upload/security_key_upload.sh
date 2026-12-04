@@ -107,6 +107,7 @@ security_key_upload() {
           log_detailed "security_key_upload: uploading the certificate ${entity_crt_file} to yubikey."
           yubico_piv_tool_command='yubico-piv-tool'"${reader_option}"' -a import-certificate -s "$entity_yubikey_slot" -i "${entity_crt_file}"'
           run_yubico_piv_tool_command "${yubico_piv_tool_command}" "${entity_management_key}"
+          security_key_upload_pkcs11_hint "$entity_yubikey_slot" "$entity_pkcs11_id"
         ;;
         key )
           local entity_yubikey_pin_policy=$(eval echo \$${entity}_yubikey_pin_policy)
@@ -138,6 +139,29 @@ security_key_upload() {
     ;;
   esac
   log_detailed "security_key_upload: finished (entity:'${entity}')"
+}
+################################################################################
+# once a slot holds its certificate, its key is usable through PKCS#11 (TLS
+# client auth, ssh). print, on stderr, the module and the URI to give a tool,
+# so nobody has to compose them by hand. the URI never carries a PIN or a
+# pin-source: the tool asks for the PIN. the upload has already succeeded, so a
+# missing ykcs11 module only changes the hint, never the exit status.
+#
+# parameters
+#   slot      - the yubikey slot the certificate went into, such as 9a
+#   pkcs11_id - the entity's pkcs11 id, such as 01
+security_key_upload_pkcs11_hint() {
+  local slot="$1"
+  local pkcs11_id="$2"
+  local module
+  module=$(security_key_ykcs11_module 2>/dev/null)
+  [ -n "$module" ] || module="not found. set ykcs11_module in "\
+"${config_file:-~/.sca/config/sca.config} to the ykcs11 path"
+  >&2 cat <<____EOM
+the certificate is in slot $slot. to use its key through PKCS#11:
+  module: $module
+  key:    pkcs11:id=%${pkcs11_id};type=private
+____EOM
 }
 security_key_upload_help() {
   cat <<'SCA_HELP'

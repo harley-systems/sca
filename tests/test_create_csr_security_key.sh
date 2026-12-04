@@ -115,6 +115,32 @@ grep -q "stub-openssl-marker" "${HOME}/.sca/log" 2>/dev/null \
   || fail "-d: openssl's stderr is not in the log"
 grep -q 123456 "${HOME}/.sca/log" 2>/dev/null && fail "-d: the pin reached the log"
 
+# --- pin policy never (the user default): ykcs11 needs a login anyway, so the
+# pin file is still handed over with pin-source, never the pin itself
+sca config set user use_security_key true >/dev/null 2>&1 || fail "config set user use_security_key"
+# setting VAR - the value of VAR in the loaded config and conventions
+setting() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  bash -c '. "$1"; . "$2"; echo "${!3}"' setting "${config}" "${HOME}/.sca/config/sca.conventions" "$1"
+}
+assert_eq never "$(setting user_yubikey_pin_policy)" "the user's default pin policy"
+user_pin_file="$(setting user_yubikey_pin_file)"
+mkdir -p "$(dirname "${user_pin_file}")"
+echo 123456 > "${user_pin_file}"
+rm -f "${openssl_log}"
+run_sca create csr user
+assert_eq 1 "${status}" "exit status of create csr user when openssl fails"
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%01;type=private;pin-source=file:${user_pin_file}" \
+  "$(grep -x -A1 -- "-key" "${openssl_log}" 2>/dev/null | tail -n 1)" "the -key argument with pin policy never"
+grep -q 123456 "${openssl_log}" 2>/dev/null && fail "pin policy never: the pin is on openssl's command line"
+# an empty pin file means no pin: no pin-source, so openssl prompts
+: > "${user_pin_file}"
+rm -f "${openssl_log}"
+run_sca create csr user
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%01;type=private" \
+  "$(grep -x -A1 -- "-key" "${openssl_log}" 2>/dev/null | tail -n 1)" "the -key argument with an empty pin file"
+sca config set user use_security_key false >/dev/null 2>&1 || fail "config set user use_security_key false"
+
 # --- any other token type keeps the opensc module
 sca config set ca security_key_type pkcs11 >/dev/null 2>&1 || fail "config set ca security_key_type pkcs11"
 sca config set ca security_key_id 00-11-22-33-44-55 >/dev/null 2>&1 || fail "config set ca security_key_id"
