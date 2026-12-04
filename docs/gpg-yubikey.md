@@ -14,17 +14,19 @@ and SSH (5.5). The card and key setup is done by hand. SCA's CA uses the
 keys and PINs. Using one does not change the other.
 
 > **Testing status.** Card setup (section 2), option B with
-> `sca security_key openpgp_key` (3) and setting the touch policies to `off`
-> (4) have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
+> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4)
+> and daily use (5: signing, encryption, Git signing with
+> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`)
+> have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
 > [Tested on](#tested-on) at the bottom. The rest of the page was checked
 > against the GnuPG and `ykman` documentation but **not yet run on hardware**:
-> daily use (5), the `gpg --card-edit` menus (`passwd`, `key-attr`,
-> `generate`, i.e. option A), a by-hand `--edit-key keytocard`, touch policies
-> other than `off`, the backup YubiKey (6), recovery (7), and macOS, Windows
-> and Fedora.
+> the `gpg --card-edit` menus (`passwd`, `key-attr`, `generate`, i.e.
+> option A), a by-hand `--edit-key keytocard`, touch policies other than
+> `off`, the backup YubiKey (6), recovery (7), and macOS, Windows and Fedora.
 > [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
-> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5 on a
-> test key through the fixture broker (see CONTRIBUTING.md).
+> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5
+> (including SSH in 5.5) on a test key through the fixture broker (see
+> CONTRIBUTING.md).
 
 **Contents**
 
@@ -607,7 +609,7 @@ Other things to keep in mind:
 | Card setup (PINs, retries) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Offline master key + `keytocard`, with `sca security_key openpgp_key` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
-| File sign/encrypt, Git signing | _to be filled in_ | | | |
+| File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Backup YubiKey, stub switching | _to be filled in_ | | | |
 | Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
 

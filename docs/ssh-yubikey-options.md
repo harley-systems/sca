@@ -11,9 +11,14 @@ A YubiKey can hold an SSH key in three different ways. SCA covers two of them
 | **OpenPGP authentication subkey** | OpenPGP | `gpg-agent` | Key setup: yes, `sca security_key openpgp_ssh`, see [below](#openpgp-gpg-agent-ssh). SSH certificates: yes, `sca create ssh_crt --pub` |
 | **FIDO2 security key (`-sk`)** | FIDO2 / U2F | `ssh-agent` (OpenSSH built in) | Key setup: no, manual steps below. SSH certificates: yes, `sca create ssh_crt --pub` |
 
-> **Testing status.** The commands on this page were checked against the
-> OpenSSH, GnuPG and `ykman` documentation. They have **not yet been run on
-> hardware** for this page. See [Tested on](#tested-on) at the bottom.
+> **Testing status.** The OpenPGP steps with `sca security_key openpgp_ssh`
+> (an [A] key on the card, `ssh-add -L` and an `ssh-keygen -Y sign` through
+> `gpg-agent`) have been run on a YubiKey 5 with GnuPG 2.4 on Debian by
+> [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh); see
+> [Tested on](#tested-on) at the bottom. The rest of the page was checked
+> against the OpenSSH, GnuPG and `ykman` documentation but **not yet run on
+> hardware**: the PIV and FIDO2 methods, OpenPGP touch (step 2), logging in
+> to a server, and OpenSSH certificates with `sca create ssh_crt`.
 
 ## Choosing a Method
 
@@ -316,7 +321,7 @@ Loading a certificate into the agent with `ssh-add` works with OpenSSH's
 | Method | YubiKey model / firmware | OS | OpenSSH / GnuPG / ykman | Tested by |
 |--------|--------------------------|----|-------------------------|-----------|
 | PIV | _to be filled in_ | | | |
-| OpenPGP | _to be filled in_ | | | |
+| OpenPGP | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | FIDO2 | _to be filled in_ | | | |
 
 ## References
