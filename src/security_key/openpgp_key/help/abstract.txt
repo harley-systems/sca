@@ -1,0 +1,47 @@
+The security key openpgp_key command creates an OpenPGP key with an offline
+master key, backs it up, and moves its subkeys to the YubiKey's OpenPGP applet,
+as in docs/gpg-yubikey.md section 3 option B, and sets the touch policies of
+the card's keys (section 4). It needs no sca configuration.
+
+create makes a certify-only master key that never expires, and a signing,
+an encryption and an authentication subkey, in the GnuPG home (GNUPGHOME). It
+writes master-and-subkeys.asc, subkeys.asc, public.asc and revoke.asc (the
+revocation certificate) with mode 600 to the backup folder, by default
+~/.sca/keys/openpgp/<fingerprint>, and never overwrites a file there. Run it
+on an offline machine, such as the sca air-gapped USB stick; it needs no card.
+
+to_card moves the three subkeys to the signature, encryption and
+authentication slots of the card, then saves, which deletes their secrets
+from the disk. It refuses when more than one YubiKey is attached (unless
+--device names the one gpg will write to), when a slot already holds a key
+(unless --force), when there is no backup of the key (unless
+--no-backup-check), and when ed25519 keys meet firmware before 5.2.3. If any
+step fails it quits without saving, so the subkeys stay on the disk. It does
+not change the touch policy: use touch for that.
+
+to_card --from-backup loads the same subkeys onto another card, such as a
+backup YubiKey, from subkeys.asc (or master-and-subkeys.asc) in the backup
+folder. It imports them into a temporary GNUPGHOME, moves them from there
+with the same checks, and deletes it, so your keyring and the backup files
+stay as they are. Run it on the offline machine.
+
+use_card points gpg at the card that is plugged in now, after swapping
+YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
+"learn --force"), and says which card and key gpg now uses. It needs no PIN
+and does not change the card.
+
+touch sets whether the signature (sig), encryption (dec), authentication (aut)
+or attestation (att) key, or all of them, needs a touch on the YubiKey for
+each use: on, off, or cached (a touch is good for 15 seconds). It needs the
+admin PIN and ykman, and refuses a key whose policy is fixed. --show prints
+each key's policy. ykman 5.6 and later shows policies only for the keys on the
+card, and never att, so with it touch only sets those: run to_card first.
+sca does not set fixed or cached-fixed, which only an OpenPGP reset undoes:
+use ykman openpgp keys set-touch for them.
+
+gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
+--passphrase-file and --admin-pin-file give them in files instead; sca sends
+them to gpg through a pipe, never on a command line or to the log. touch asks
+for the admin PIN once, or reads it from --admin-pin-file, and sends it to
+ykman on its stdin. If gpg or ykman is missing, install the OpenPGP packages
+with sca install --openpgp.

@@ -67,6 +67,19 @@ back to `old-releases.ubuntu.com`) and checked against the published
 `~/.sca/downloads/` is reused once it passes the same check. See
 [Verifying the Ubuntu ISO](#verifying-the-ubuntu-iso).
 
+The built image (`.sca.iso`, or `.sca.img` for rock64) is cached in
+`~/.sca/downloads/` too, with a `.options` file next to it. It is reused only
+when it was built with the same options **and the same installed sca
+(`~/bin/sca`)**, recorded by its sha256. After `make deploy` or an upgrade, the
+old image is refused with "... was not built with the requested options" and
+the `rm -f` command that removes it, so the stick always carries the current
+sca. Each build starts from an empty `~/.sca/live_filesystem/`, so files kept
+by `-s`, a `-t` build or a failed run never reach the image.
+
+`make check` does not build the image; a real build from a real ISO is tested
+only by `make integration`. See "Integration tests" in
+[CONTRIBUTING.md](../CONTRIBUTING.md#integration-tests).
+
 ### Verifying the Ubuntu ISO
 
 Every key generated on the stick is only as safe as the ISO it was built from,

@@ -1,0 +1,15 @@
+public_key_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to read, when more than one is attached
+  -o, --output FILE   - write the public key to FILE rather than stdout. an
+                        existing FILE is never overwritten
+
+setup_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to use, when more than one is attached.
+                        with --agent it must be the only one attached
+  --agent             - load the card into the running ssh-agent
+                        (ssh-add -s <module>)
+  -n, --dry-run       - with --agent, print the ssh-add command and run nothing

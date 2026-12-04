@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-armbian-image docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image integration docs docs-check
 
 all: sca
 
@@ -20,7 +20,7 @@ $(if $(2),build/$(1)/$(2)/help/help.txt,build/$(1)/help/help.txt): build/common/
 		$(addprefix src/$(1)$(if $(2),/$(2))/help/,$(HELP_SOURCES)) src/help/options.txt \
 		$(if $(2),$(wildcard src/$(1)/help/options.txt src/$(1)/help/further_read.txt))
 	@mkdir -p $$(dir $$@)
-	./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
+	bash ./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
 endef
 
 #------------------------------------------------------------------------------
@@ -47,12 +47,12 @@ build/common/help/help.txt: src/common/help/help.txt src/common/help/title.txt
 build/help/help.txt: build/common/help/help.txt src/help/command_title.txt \
 		src/help/abstract.txt src/help/syntax.txt src/help/options.txt src/help/further_read.txt
 	@mkdir -p build/help
-	./scripts/build-help.sh $@ src/help
+	bash ./scripts/build-help.sh $@ src/help
 
 #------------------------------------------------------------------------------
 # CREATE command and subcommands
 #------------------------------------------------------------------------------
-CREATE_SUBCMDS := key csr crt crl pub pub_ssh crt_pub_ssh
+CREATE_SUBCMDS := key csr crt crl pub pub_ssh crt_pub_ssh ssh_crt
 
 $(eval $(call build_help,create,))
 $(foreach s,$(CREATE_SUBCMDS),$(eval $(call build_help,create,$(s))))
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := get_crt id info init openpgp_git openpgp_ssh unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp piv_ssh unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -335,7 +335,7 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
@@ -373,6 +373,23 @@ clean:
 # builds the 'sca test' subcommand.
 check: sca
 	./scripts/run-tests.sh
+
+# Hardware tests, not part of 'check': every test in tests/hw/suite, run
+# through the fixture broker from the pushed HEAD (so no 'sca' prerequisite).
+# Skips when there is no broker. See CONTRIBUTING.md (YubiKey tests through
+# the fixture broker).
+check-hw:
+	./tests/hw/run-all.sh
+
+# Integration tests, not part of 'check': they need the network and, for
+# 'integration', privileged docker and ~15 GB. See CONTRIBUTING.md (Tests).
+# check-ubuntu-key: the live ubuntu SHA256SUMS is still signed by the pinned key.
+check-ubuntu-key: sca
+	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) bash tests/integration/ubuntu_signing_key.sh
+
+# integration: build the sca usb stick image from a real ubuntu iso.
+integration: sca
+	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/run.sh
 
 # Live check, not part of 'check': fails when the pinned armbian image of the
 # rock64 is gone from its github release, or its size or sha256 digest there

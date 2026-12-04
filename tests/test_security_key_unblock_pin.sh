@@ -10,6 +10,10 @@
 
 # one yubikey in reader 0, with the serial the default config expects for subca
 opensc-tool() {
+  if [ "$1" = "--info" ]; then
+    echo "OpenSC 0.23.0 [gcc  12.2.0]"
+    return 0
+  fi
   [ "$1" = "--list-readers" ] || return 1
   printf 'Nr.  Card  Features  Name\n'
   printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
@@ -20,11 +24,17 @@ ykman() {
 # a minimal PIV device kept in $HOME/device: pin, puk, the puk retries left in
 # puk_tries, and a "blocked" file while the pin is blocked. the init actions
 # only record the new values. every unblock-pin call is logged in
-# $HOME/device/calls.
+# $HOME/device/calls. like the real tool, it reads the values that are not on
+# the command line from stdin when given --stdin-input: the management key
+# (bare -k) and the new one for set-mgm-key, the current and the new value for
+# the others.
 yubico-piv-tool() {
-  local action='' old='' new=''
+  local action='' old='' new='' key='' stdin_input=false
   while [ $# -gt 0 ]; do
     case "$1" in
+      --full-help ) echo '      --stdin-input        Read sensitive values from stdin'; return 0 ;;
+      --stdin-input ) stdin_input=true ;;
+      -k ) key='-' ;;
       -a ) action=$2; shift ;;
       -P ) old=$2; shift ;;
       -N ) new=$2; shift ;;
@@ -32,6 +42,14 @@ yubico-piv-tool() {
     esac
     shift
   done
+  if [ $stdin_input = true ]; then
+    case "$action" in
+      set-mgm-key ) [ "$key" = - ] && read -r key; read -r new ;;
+      * )
+        [ -z "$old" ] && read -r old
+        [ -z "$new" ] && read -r new ;;
+    esac
+  fi
   case "$action" in
     set-mgm-key ) return 0 ;;
     change-pin ) printf '%s' "$new" > "$HOME/device/pin"; return 0 ;;
@@ -56,10 +74,16 @@ yubico-piv-tool() {
 }
 # signs only with the pin on the device, and not while the pin is blocked
 pkcs11-tool() {
-  local pin='' out=''
+  local pin='' out='' pin_var=''
   while [ $# -gt 0 ]; do
     case "$1" in
-      --pin ) pin=$2; shift ;;
+      --pin )
+        pin=$2
+        if [[ "$pin" == env:* ]]; then
+          pin_var=${pin#env:}
+          pin=${!pin_var}
+        fi
+        shift ;;
       -o ) out=$2; shift ;;
     esac
     shift
@@ -71,17 +95,14 @@ pkcs11-tool() {
   echo signature > "$out"
 }
 export -f opensc-tool ykman yubico-piv-tool pkcs11-tool
-# init and unblock_pin generate their values with hexdump, which minimal
-# systems may lack. this stand-in covers only the two formats they use.
-if ! command -v hexdump >/dev/null; then
-  hexdump() {
-    case "$*" in
-      *%02X* ) od -An -v -tx1 | tr -d ' \n' | tr 'a-f' 'A-F' ;;
-      *%u* ) od -An -v -tu1 | tr -d ' \n' ;;
-    esac
-  }
-  export -f hexdump
-fi
+# init and unblock_pin generate their values with od from /dev/urandom, not
+# hexdump, which minimal systems may lack. this hexdump shadows any real one
+# and leaves a mark if it is ever called.
+hexdump() {
+  touch "$HOME/hexdump-called"
+  return 1
+}
+export -f hexdump
 
 # init has run, so the pin and puk files hold what is on the key, and then
 # the pin was blocked
@@ -123,6 +144,7 @@ assert_succeeds sca security_key unblock_pin subca
 assert_eq "$(cat "$HOME/device/pin")" "$(cat "$pin_file")" "pin file matches the key"
 [ "$(cat "$pin_file")" = "$old_pin" ] && fail "a new pin was not generated"
 assert_eq 6 "$(wc -c < "$pin_file" | tr -d ' ')" "pin is 6 digits, no newline"
+[[ "$(cat "$pin_file")" =~ ^[0-9]{6}$ ]] || fail "new pin is 6 digits"
 assert_eq 600 "$(perm "$pin_file")" "pin file mode"
 assert_eq "" "$(leftover_files)" "no temporary files left after unblock_pin"
 output="$(sca security_key verify subca 2>&1)"
@@ -162,6 +184,17 @@ assert_fails sca security_key unblock_pin subca
 [ -f "$HOME/device/calls" ] && fail "the key was used without a puk file"
 assert_eq "$old_pin" "$(cat "$pin_file")" "pin file unchanged without a puk file"
 
+# --- a new pin can not be generated: nothing is tried on the key
+reset_state
+od() { return 1; }
+export -f od
+stderr="$(sca security_key unblock_pin subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "unblock_pin exit code when od fails"
+unset -f od
+[[ "$stderr" == *"is od installed"* ]] || fail "stderr names od: '$stderr'"
+[ -f "$HOME/device/calls" ] && fail "the key was used without a new pin"
+assert_eq "$old_pin" "$(cat "$pin_file")" "pin file unchanged when od fails"
+
 # --- a missing or invalid entity names the right command
 reset_state
 for entity in '' bogus; do
@@ -169,5 +202,7 @@ for entity in '' bogus; do
   [[ "$stderr" == *"security_key unblock_pin"* ]] || \
     fail "entity '$entity': error names security_key unblock_pin: '$stderr'"
 done
+
+[ -f "$HOME/hexdump-called" ] && fail "unblock_pin called hexdump"
 
 test_done

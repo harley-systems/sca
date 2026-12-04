@@ -18,15 +18,21 @@ ykman() {
   echo "Serial number: 5414483"
 }
 # a minimal PIV device kept in $HOME/device. an action fails if it is named in
-# PIV_FAIL, or if the management key, pin or puk given does not match.
+# PIV_FAIL, or if the management key, pin or puk given does not match. like
+# the real tool, it reads a value that is not on the command line from stdin
+# when given --stdin-input, in the order the action asks for it, and a bare -k
+# means "read the management key".
 yubico-piv-tool() {
-  local key='' action='' old='' new='' slot=''
+  local key='' action='' old='' new='' slot='' input='' stdin_input=false
   while [ $# -gt 0 ]; do
     case "$1" in
-      -k ) key=$2; shift ;;
+      --full-help ) echo '      --stdin-input        Read sensitive values from stdin'; return 0 ;;
+      --stdin-input ) stdin_input=true ;;
+      -k ) key='-' ;;
       --key=* ) key=${1#--key=} ;;
       -a ) action=$2; shift ;;
       -s ) slot=$2; shift ;;
+      -i ) input=$2; shift ;;
       -P ) old=$2; shift ;;
       -n | -N ) new=$2; shift ;;
       --reader ) shift ;;
@@ -34,32 +40,45 @@ yubico-piv-tool() {
     esac
     shift
   done
+  # read_value VAR: the value of VAR from stdin, if it was not given
+  read_value() {
+    [ -n "${!1}" ] && [ "${!1}" != - ] && return 0
+    [ $stdin_input = true ] || return 1
+    read -r "$1"
+  }
   [ "$action" = "${PIV_FAIL:-}" ] && return 1
-  [ "$key" = "$(cat "$HOME/device/key")" ] || return 1
   case "$action" in
-    set-mgm-key ) printf '%s' "$new" > "$HOME/device/key" ;;
+    set-mgm-key | import-key )
+      # with no -k, the real tool uses the default management key
+      [ -z "$key" ] && key=010203040506070801020304050607080102030405060708
+      read_value key || return 1
+      [ "$key" = "$(cat "$HOME/device/key")" ] || return 1 ;;
+  esac
+  case "$action" in
+    set-mgm-key )
+      read_value new || return 1
+      printf '%s' "$new" > "$HOME/device/key" ;;
     change-pin )
+      read_value old && read_value new || return 1
       [ "$old" = "$(cat "$HOME/device/pin")" ] || return 1
       printf '%s' "$new" > "$HOME/device/pin" ;;
     change-puk )
+      read_value old && read_value new || return 1
       [ "$old" = "$(cat "$HOME/device/puk")" ] || return 1
       printf '%s' "$new" > "$HOME/device/puk" ;;
-    import-key ) cat > "$HOME/device/imported-$slot" ;;
+    import-key ) cat "${input:--}" > "$HOME/device/imported-$slot" ;;
     * ) return 1 ;;
   esac
 }
 export -f opensc-tool ykman yubico-piv-tool
-# init generates its values with hexdump, which minimal systems may lack. this
-# stand-in covers only the two formats init uses.
-if ! command -v hexdump >/dev/null; then
-  hexdump() {
-    case "$*" in
-      *%02X* ) od -An -v -tx1 | tr -d ' \n' | tr 'a-f' 'A-F' ;;
-      *%u* ) od -An -v -tu1 | tr -d ' \n' ;;
-    esac
-  }
-  export -f hexdump
-fi
+# init generates its values with od from /dev/urandom, not hexdump, which
+# minimal systems may lack. this hexdump shadows any real one and leaves a mark
+# if it is ever called.
+hexdump() {
+  touch "$HOME/hexdump-called"
+  return 1
+}
+export -f hexdump
 
 # reset to a factory-fresh key and an empty ~/.sca with the default config
 reset_state() {
@@ -97,6 +116,16 @@ perm() {
   stat -c '%a' "$1"
 }
 
+# assert_file_format MESSAGE - the pin is 6 digits, the puk 8 digits and the
+# management key 48 uppercase hex characters, with no newline
+assert_file_format() {
+  [[ "$(cat "$(file_of pin)")" =~ ^[0-9]{6}$ ]] || fail "$1: pin is 6 digits"
+  [[ "$(cat "$(file_of puk)")" =~ ^[0-9]{8}$ ]] || fail "$1: puk is 8 digits"
+  [[ "$(cat "$(file_of key)")" =~ ^[0-9A-F]{48}$ ]] || \
+    fail "$1: management key is 48 hex characters"
+  assert_eq 6 "$(wc -c < "$(file_of pin)" | tr -d ' ')" "$1: no newline in the pin file"
+}
+
 # --- init before create key: folder is created, files are 0600, folder 0700
 reset_state
 assert_succeeds sca security_key init subca
@@ -107,12 +136,25 @@ for name in key pin puk; do
   assert_eq 600 "$(perm "$(file_of "$name")")" "$name file mode"
 done
 assert_files_match_device "after init"
+assert_file_format "after init"
 assert_eq 3 "$(credential_files | wc -l)" "no temporary files left after init"
 
 # --- a successful --roll-keys keeps the old files as backups
 assert_succeeds sca security_key init --roll-keys subca
 assert_files_match_device "after roll"
+assert_file_format "after roll"
 assert_eq 6 "$(credential_files | wc -l)" "three files and three backups after roll"
+
+# --- the new values can not be generated: nothing is written or set
+reset_state
+od() { return 1; }
+export -f od
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "init exit code when od fails"
+unset -f od
+[[ "$stderr" == *"is od installed"* ]] || fail "stderr names od: '$stderr'"
+assert_eq "" "$(credential_files)" "no files when the values can not be generated"
+assert_eq 123456 "$(cat "$HOME/device/pin")" "pin on the key unchanged when od fails"
 
 # --- the first step fails on a fresh key: no files are left behind
 reset_state
@@ -236,5 +278,7 @@ for type in '' bogus; do
     fail "type '$type': stderr names the type and entity: '$stderr'"
   assert_eq "" "$(credential_files)" "no files after init with type '$type'"
 done
+
+[ -f "$HOME/hexdump-called" ] && fail "init called hexdump"
 
 test_done

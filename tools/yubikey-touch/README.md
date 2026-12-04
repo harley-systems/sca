@@ -392,9 +392,11 @@ touches and power commands (see [Client](#client)); without one they are refused
    ```
 
    It writes `~/.config/sca/yubikey-fixture.conf` from `broker/yubikey-fixture.conf.example` if you have no
-   config yet (it never overwrites one), builds the test image `sca-yubikey-fixture` from `broker/Dockerfile`,
-   installs `sca-yubikey-fixture.socket` and `.service` into `~/.config/systemd/user/` (the service runs
-   the broker from this checkout), and starts the socket. Run it again after pulling a changed broker or
+   config yet (it never overwrites one), builds the test image `sca-yubikey-fixture` from `broker/Dockerfile`
+   (labelled `org.harley-systems.sca.commit` with this checkout's commit, plus `-dirty` if `tools/yubikey-touch/`
+   has uncommitted or untracked changes; `yubikey-fixture status` shows it), installs
+   `sca-yubikey-fixture.socket` and `.service` into `~/.config/systemd/user/` (the service runs the broker
+   from this checkout), and starts the socket. Run it again after pulling a changed broker or
    image.
 4. Check the config: one line per test key, with its serial (`ykman list --serials`):
 
@@ -432,7 +434,7 @@ To try the broker by hand without systemd: `./yubikey-fixture-broker --socket /t
 `$XDG_RUNTIME_DIR/sca-yubikey-fixture.sock`.
 
 ```bash
-yubikey-fixture status                # whether a fixture is attached and each test key is present
+yubikey-fixture status                # whether a fixture is attached, the test image's commit, each test key
 yubikey-fixture run tests/hw/piv_sign.sh <sha> 4
 yubikey-fixture run [--timeout S] tests/hw/steps_before.sh <sha> 4 tests/hw/steps_after.sh
 ```
@@ -457,16 +459,26 @@ fixture) exit 125 with the message on stderr. One run per slot at a time.
 
 A test is a bash script under `tests/hw/`, run as `bash /src/tests/hw/<name>.sh` with `/src` as the working
 directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key, `make_key`, `sign`,
+<<<<<<< HEAD
 `fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl` with
 the pkcs11 engine, `p11tool`, `hexdump`, `make` and `python3`, no network, and these:
+=======
+`fail`, `skip`, `exec_dir NAME` makes and prints a folder under `/state` that can hold scripts to run, and
+`build_sca` builds sca in one and defines `sca` to run it, with the copy in `SCA_BUILD`). The container has `ykman`,
+`yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`, `ssh-keygen` (`openssh-client`), GnuPG (`gpg`,
+`gpgconf`, `gpg-connect-agent`, `scdaemon`), `git`, `make` and `python3`, no network, and these:
+>>>>>>> origin/main
 
 | | |
 |---|---|
 | `YUBIKEY_FIXTURE_SLOT`, `YUBIKEY_FIXTURE_SERIAL` | The test key's slot and serial |
 | `/src` | The commit, read-only |
 | `/state` | Shared by the run's steps |
-| `/tmp` | Scratch, per step |
+| `/tmp` | Scratch, per step (a `noexec` tmpfs: put anything that must be run, such as a pinentry, under `/state`) |
 | `yubikey-fixture status` | The broker, as seen from this test's slot |
+
+For OpenPGP tests, put `disable-ccid` in `$GNUPGHOME/scdaemon.conf`, so scdaemon reaches the key through the container's
+`pcscd` (see `tests/hw/openpgp_init.sh`).
 
 Tests may reset the key or change its PIN: it is a test key. Nothing can touch it, so use touch policy
 `never`. `make check` doesn't run `tests/hw/`; only the broker does.
@@ -479,7 +491,8 @@ fields and wrong types are refused.
 ```
 {"op":"status"}                          → {"ok":true,"fixture":null,
                                             "slots":{"4":{"serial":38263298,"present":true,"busy":false}},
-                                            "other_keys":1}
+                                            "other_keys":1,
+                                            "image":{"name":"sca-yubikey-fixture","commit":"<40 hex>"}}
 {"op":"run","sha":"<40 hex>","slot":4,"timeout":300,
  "steps":[{"test":"tests/hw/a.sh"},{"test":"tests/hw/b.sh"}]}
                                          → {"ok":true,"exit":0,"output":"== step 0: tests/hw/a.sh ==\n...",
@@ -495,7 +508,10 @@ a run step {"cycle":1000}
 ```
 
 `fixture` is the firmware's status line (or why it gave none), or `null` when no fixture is attached. `other_keys` counts the
-YubiKeys that aren't configured test keys (their serials aren't shown). `ms` is optional. `sha` must be a
+YubiKeys that aren't configured test keys (their serials aren't shown). `image.commit` is the commit the test
+image was built from (`<sha>` or `<sha>-dirty`, see setup step 3), `""` for an image without the label, or
+`null` if the image isn't built; when docker can't tell, `image.error` says why. A test's own `status` (from
+inside a run) has neither `other_keys` nor `image`. `ms` is optional. `sha` must be a
 full 40-character SHA on a branch of the configured repository. A test path is relative, under
 `tests/hw/`, and a regular file in that commit (no symlinks). `timeout` defaults to 300 s, at most
 `max_timeout`. `output` is the steps' stdout and stderr, at most 1 MiB (`truncated` tells). A firmware
@@ -503,7 +519,11 @@ full 40-character SHA on a branch of the configured repository. A test path is r
 
 ### What still needs a person
 
-- Anything that needs a touch, while the fixture is out of service.
+- Anything that needs a touch, while the fixture is out of service. For FIDO2 that means
+  `sca security_key fido2_ssh create`, a FIDO2 reset, and signing with a key that needs user presence.
+- The one-time FIDO2 credential that `tests/hw/fido2_ssh_restore_sign.sh` needs (one touch; see
+  [CONTRIBUTING.md](../../CONTRIBUTING.md#the-fido2-ssh-credential-one-time-one-touch)).
+- Rerunning `broker/install.sh` after `broker/Dockerfile` changes.
 - Plugging test keys in or out, and adding a key's serial to the config.
 - NFC, and any key that isn't a configured test key, including your own.
 - Flashing the firmware.

@@ -51,6 +51,8 @@ security_key_init() {
       error "security_key_init: unsupported security_key_type "\
 "'$entity_security_key_type' for '$entity'. nothing was changed." 1 ;;
   esac
+  # checked before anything is written or the key is touched
+  security_key_require_stdin_input security_key_init
   # the key is waited for once, and then named on every yubico-piv-tool call:
   # left to itself, yubico-piv-tool uses the first reader it finds, which with
   # more than one key attached need not be the one just waited for.
@@ -99,13 +101,15 @@ security_key_init() {
   mkdir -p "$entity_private_folder" && chmod 700 "$entity_private_folder" || \
     error "security_key_init: could not create the private folder "\
 "'$entity_private_folder'. nothing was changed on the security key." 1
-  local management_key=`dd if=/dev/random bs=1 count=24 2>/dev/null | hexdump -v -e '/1 "%02X"'`
-  local pin=`dd if=/dev/random bs=1 count=6 2>/dev/null | hexdump -v -e '/1 "%u"'|cut -c1-6`
-  local puk=`dd if=/dev/random bs=1 count=6 2>/dev/null | hexdump -v -e '/1 "%u"'|cut -c1-8`
-  # an empty value (dd or hexdump missing) would be set on the key as-is
-  [ ${#management_key} -eq 48 ] && [ ${#pin} -eq 6 ] && [ ${#puk} -ge 6 ] || \
-    error "security_key_init: could not generate the new access keys (are dd "\
-"and hexdump installed?). nothing was changed on the security key." 1
+  local management_key pin puk
+  management_key=$(security_key_random_hex 48)
+  pin=$(security_key_random_digits 6)
+  puk=$(security_key_random_digits 8)
+  # an empty value (od missing, /dev/urandom unreadable) would be set on the key
+  # as-is
+  [ ${#management_key} -eq 48 ] && [ ${#pin} -eq 6 ] && [ ${#puk} -eq 8 ] || \
+    error "security_key_init: could not generate the new access keys (is od "\
+"installed and /dev/urandom readable?). nothing was changed on the security key." 1
   # the new values go to temporary files next to the final ones before the key
   # is touched, so that if the run is cut short there is still a record of them
   # on disk. they are moved into place only once it is known what the key holds.
@@ -135,17 +139,26 @@ security_key_init() {
       # quoted for eval: the reader name has spaces in it
       local reader_option=''
       [ -n "$reader_name" ] && reader_option='--reader "${reader_name}"'
-      eval yubico-piv-tool ${reader_option} -k ${old_management_key} -a set-mgm-key -n ${management_key} ${redirect_err_out}
+      # the values go on stdin, never on the command line (see
+      # security_key_require_stdin_input), in the order yubico-piv-tool reads
+      # them: set-mgm-key asks for the current management key (bare -k), then
+      # the new one; change-pin and change-puk for the current value, then the
+      # new one, and they need no management key. printf is a builtin, so the
+      # values are on no command line on their way there either.
+      printf '%s\n%s\n' "${old_management_key}" "${management_key}" | \
+        eval yubico-piv-tool ${reader_option} --stdin-input -k -a set-mgm-key ${redirect_err_out}
       if [ $? != 0 ]; then
         failed='management key'
       else
         changed+=('management key')
-        eval yubico-piv-tool ${reader_option} -k ${management_key} -a change-pin -P ${old_pin} -N ${pin} ${redirect_err_out}
+        printf '%s\n%s\n' "${old_pin}" "${pin}" | \
+          eval yubico-piv-tool ${reader_option} --stdin-input -a change-pin ${redirect_err_out}
         if [ $? != 0 ]; then
           failed='pin'
         else
           changed+=('pin')
-          eval yubico-piv-tool ${reader_option} -k ${management_key} -a change-puk -P ${old_puk} -N ${puk} ${redirect_err_out}
+          printf '%s\n%s\n' "${old_puk}" "${puk}" | \
+            eval yubico-piv-tool ${reader_option} --stdin-input -a change-puk ${redirect_err_out}
           if [ $? != 0 ]; then
             failed='puk'
           else

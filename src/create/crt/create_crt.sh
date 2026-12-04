@@ -96,7 +96,9 @@ create_crt() {
     # check if the signing entity (sign_by_entity) is configured to be stored in hw device
     if [ $sign_by_entity_use_security_key = true ]; then
       log_detailed "create_crt: signing with the security key configured for '$sign_by_entity'"
-      require_pkcs11_library opensc_pkcs11_module
+      local pkcs11_module_setting
+      pkcs11_module_setting=$(signing_pkcs11_module_setting "$sign_by_entity")
+      resolve_pkcs11_library "${pkcs11_module_setting}"
       local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
       local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
       # local on its own line: on the same line it would mask wait_for's exit
@@ -119,7 +121,7 @@ create_crt() {
       # Set PKCS11_MODULE_PATH so the engine can find the PKCS#11 module
       # when loaded on demand via -engine pkcs11 (engine is no longer
       # auto-loaded from the OpenSSL config to avoid an EVP regression).
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      export PKCS11_MODULE_PATH="${!pkcs11_module_setting}"
       warn_yubikey_touch_expected $sign_by_entity
       openssl_command="openssl ca \
         -name $sign_by_entity \

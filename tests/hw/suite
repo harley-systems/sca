@@ -9,8 +9,11 @@ piv_sign.sh
 piv_ssh.sh                  # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
+<<<<<<< HEAD
 sca_piv_signing.sh
 sca_piv_ca.sh               # resets PIV when it ends
+=======
+>>>>>>> origin/main
 otp_chalresp.sh
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends

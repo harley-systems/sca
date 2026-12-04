@@ -235,6 +235,14 @@ Run with `-d` to see which module was used.
 > write the new PIN into the PIN file straight away (no trailing newline:
 > `printf '%s' <new-pin> > <pin-file>`).
 
+`sca security_key init`, `unblock_pin`, `upload` and `verify` never put the PIN,
+PUK or management key on a command line, where any local user could read it
+with `ps`. They pass them to `yubico-piv-tool` on stdin (`--stdin-input`, in
+yubico-piv-tool 1.4.3 and newer), and to `pkcs11-tool` in its environment
+(`--pin env:NAME`, in OpenSC 0.15.0 and newer), which only your user and root
+can read. With an older tool these commands stop with an error before they
+touch the key.
+
 ### Change PIN
 
 ```bash
@@ -295,6 +303,28 @@ sca security_key wait_for --device 12345678 subca
 sca security_key wait_for --timeout 30 subca
 ```
 
+## Challenge-response
+
+A YubiKey's OTP application can answer an HMAC-SHA1 challenge with a secret it keeps. [KeePassXC](https://keepassxc.org/docs/) uses it to unlock a database, [pam_yubico](https://developers.yubico.com/yubico-pam/Authentication_Using_Challenge-Response.html) for local login, and some disk unlock scripts use it too. This has nothing to do with PIV or the sca configuration.
+
+By convention challenge-response goes in **slot 2**: slot 1 holds Yubico OTP from the factory (the code a short touch types). `sca security_key otp_chalresp` programs slot 2 only.
+
+```bash
+# program a new random secret into slot 2, and keep it in a file
+sca security_key otp_chalresp setup --device 12345678
+# program the same secret into the backup key
+sca security_key otp_chalresp backup --device 87654321 \
+  --secret-file ~/.sca/private/yubikey-12345678-chalresp.txt
+# both keys must give the same response
+sca security_key otp_chalresp test --device 12345678
+sca security_key otp_chalresp test --device 87654321
+```
+
+- **Touch:** no touch is required by default. `--touch` requires one for every response, so malware on the computer can't query the key unnoticed. Pass the same choice to `backup` as to `setup`.
+- **Backup:** program a second key before relying on the first. The secret can't be read back from a key, so `setup` writes it to `~/.sca/private/yubikey-<serial>-chalresp.txt` (mode 600). Run `backup` with it, then delete the file or move it to the air-gapped stick. Without a backup key, losing the key means losing whatever it unlocks.
+- **Replacing:** `setup` and `backup` refuse a slot 2 that is already programmed. `-f` replaces it, and the old secret is gone for good: a database or login that used it stops working.
+- The secret is handed to `ykman` on stdin: it never appears on a command line, in `~/.sca/log` or in the output. A slot protected by an OTP access code is not supported.
+
 ## Troubleshooting
 
 ### YubiKey Not Detected
@@ -321,9 +351,17 @@ sca security_key unblock_pin subca
 
 ### PKCS#11 Module Not Found
 
-Find the correct path:
+`create csr`, `create crt`, `create crl` and `revoke` sign with a YubiKey's key
+through the ykcs11 module (`ykcs11_module`), the same one `security_key verify`
+uses: it shows a key before its slot holds a certificate, which a CSR never has.
+Other PKCS#11 tokens (`security_key_type pkcs11`) go through the OpenSC module
+(`opensc_pkcs11_module`). If the configured file is missing, this host's
+library folders are searched first (see [Library Paths](configuration.md#library-paths)).
+If the module is in none of them, find the correct path and set it in
+`~/.sca/config/sca.config`:
 
 ```bash
+find /usr -name "libykcs11.so*" 2>/dev/null
 find /usr -name "opensc-pkcs11.so" 2>/dev/null
 ```
 

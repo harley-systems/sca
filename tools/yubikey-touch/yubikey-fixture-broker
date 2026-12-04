@@ -37,6 +37,7 @@ DEFAULT_MAX_TIMEOUT = 1800
 DEFAULT_TIMEOUT = 300
 CACHE_DIR = os.path.expanduser("~/.cache/sca-yubikey-fixture")
 SESSION_SOCK = "/run/services/yubikey-fixture.sock"   # where sessions and test containers see it
+COMMIT_LABEL = "org.harley-systems.sca.commit"         # set by broker/install.sh
 
 SLOTS = (4, 5)              # the firmware's key names
 YUBICO_VENDOR = "1050"
@@ -315,6 +316,23 @@ def container_argv(name, image, devices, mounts=(), env=(), workdir=None, cmd=()
     return argv + [image, *cmd]
 
 
+def image_commit(image):
+    """The commit the test image was built from (install.sh's label): "<sha>" or "<sha>-dirty", "" for an
+    unlabelled image, None if there is no such image. Raises BrokerError if docker can't tell."""
+    try:
+        proc = subprocess.run(["docker", "image", "inspect", "--format",
+                               '{{index .Config.Labels "%s"}}' % COMMIT_LABEL, image],
+                              capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise BrokerError(f"docker image inspect: {e}")
+    if proc.returncode != 0:
+        if "no such" in proc.stderr.lower():
+            return None
+        raise BrokerError("docker image inspect: " + (proc.stderr.strip() or f"exit {proc.returncode}"))
+    commit = proc.stdout.strip()
+    return "" if commit == "<no value>" else commit
+
+
 class Output:
     """A test run's output, capped."""
 
@@ -465,6 +483,11 @@ class Broker:
         if only is None:
             configured = set(self.config.slots.values())
             resp["other_keys"] = len([s for s in present if s not in configured])
+            resp["image"] = {"name": self.config.image}
+            try:
+                resp["image"]["commit"] = image_commit(self.config.image)
+            except BrokerError as e:    # nor must docker
+                resp["image"].update(commit=None, error=str(e))
         return resp
 
     # -- runs

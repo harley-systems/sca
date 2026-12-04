@@ -295,22 +295,148 @@ yubikey-fixture run tests/hw/steps_before.sh "$(git rev-parse HEAD)" 4 tests/hw/
 broker refused the request (the message says why). The tests may reset the
 key or change its PIN: it is a test key. Nothing can touch the key, so use
 touch policy `never` (the touch fixture, which could, is out of service).
-`make check` does not run `tests/hw/`.
+
+In the test's container `/src` is read-only and `/tmp` is mounted noexec,
+so a test that needs sca calls `build_sca` from `tests/hw/lib.sh` and runs
+`sca` (or `${SCA_BUILD}/build/sca.sh`, where a shell function won't do, as
+with `timeout`). Anything else the test runs, such as a shim or an askpass
+script, goes in a folder from `dir="$(exec_dir NAME)" || exit 1`, under
+`/state`, which the broker deletes after the run.
+
+A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
+(`skip` in `tests/hw/lib.sh`), with the reason.
+
+To see the test key's state (firmware, PIV slots, OpenPGP and FIDO2 PIN
+retries, FIDO2 credentials, OTP slots, `gpg --card-status`) and the test
+image's tool versions without writing a test, run the probe:
+
+```bash
+yubikey-fixture run tests/hw/probe.sh "$(git rev-parse origin/main)" 4
+```
+
+It changes nothing on the key and always exits 0. Its sections are labelled
+`== <name>`; the last one, `== counters`, shows the PIN retry counters at its
+start and end, and warns when one changed. The broker can't pass arguments to
+a test, so to see one section, cut it out of the output. `make check-hw` runs
+the probe first and always prints its output.
+
+`make check` does not run `tests/hw/`; `make check-hw` runs all of it, in the
+order listed in `tests/hw/suite`, through the broker, from the pushed `HEAD`.
+Run it before asking for review of any change under `src/security_key/`, the
+signing paths (`create crt`, `approve`, `create csr` with a security key) or
+`tests/hw/`:
+
+```bash
+git push
+make check-hw                           # HW_SLOT=N for another slot (default 4)
+```
+
+It prints one line per run, then a summary:
+
+- `PASS  <test>`: the test exited 0.
+- `SKIP  <test>: <reason>`: the test exited 77 and says why (often a stale
+  test image, see below).
+- `FAIL  <test> (exit N)`: the test failed; its output follows, indented.
+- `FAIL  <test>: refused by the broker: <why>`: the broker refused the run
+  (exit 125), for example because the slot is busy.
+- `STALE image built from <sha>; <sha> changed the image since: ...`: the
+  test image is out of date (see below). Printed before the first run and
+  again after the summary.
+- `IMAGE?  cannot tell whether the test image is current: <reason>`: the
+  image couldn't be checked. Also printed before and after.
+
+`make check-hw` exits 1 if any run failed and 0 otherwise. When the broker
+can't be reached or the slot's test key isn't present, it prints `SKIP: no
+fixture broker (or test key) available` and exits 0. When `HEAD` is on no
+remote branch, it says to push first and exits 2, without running anything.
+
+Add every new hardware test to `tests/hw/suite`, one broker run per line (a
+two-step test is one line, `steps_before.sh steps_after.sh`), after any test
+whose state it needs. `make check` fails when a test in `tests/hw/` is missing
+from the suite. Anything that needs a touch stays untested: touch policy
+`always` or `cached`, FIDO2 user presence, and creating a FIDO2 credential. The test image is built by
+`tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the
+pushed commit: after `broker/Dockerfile` changes, the owner reruns `install.sh`.
+`yubikey-fixture status` shows the commit the image was built from
+(`image: sca-yubikey-fixture, built from <sha>`), and `make check-hw` checks
+it before the first run: the image is current when its commit contains the last
+commit, as of your `HEAD`, that changed what goes into it (`image_paths` in
+`tests/hw/run-all.sh`: `broker/Dockerfile` and the files it copies). It
+compares against `HEAD`, not `origin/main`, so a branch that changes the
+Dockerfile reports an image built from `main` as stale. A current image prints
+nothing; a stale one prints `STALE ...` naming the newer commit; and when it
+can't tell (the image's commit isn't in your clone, it was built with
+uncommitted changes, its commit is unknown, it isn't built, or the broker
+doesn't report it) it prints `IMAGE?` with the reason. Either way the suite
+still runs, unless `HW_REQUIRE_CURRENT_IMAGE=1` is set: then anything but a
+current image exits 1 without running anything. When it can't tell, say so on
+the ticket rather than guessing. A `tests/hw/` test that skips for a missing tool usually
+means the image is stale.
+
+#### The FIDO2 SSH credential (one time, one touch)
+
+`tests/hw/fido2_ssh_restore_sign.sh` restores a resident FIDO2 SSH key with
+`sca security_key fido2_ssh restore` and signs with it. A YubiKey asks for a
+touch to create any FIDO2 credential, even with `-O no-touch-required`, so the
+owner creates it once, by hand, with only the test key plugged in:
+
+```bash
+ykman --device 38263298 fido access change-pin --new-pin 123456   # only if no FIDO2 PIN is set
+ssh-keygen -t ed25519-sk -O resident -O no-touch-required -O application=ssh:sca-hwtest -N '' -f /tmp/hwtest
+rm /tmp/hwtest /tmp/hwtest.pub   # the test only needs the credential on the key
+```
+
+Until then the test skips: it checks for the credential first, with
+`ykman fido credentials list` (the PIN, but no touch). No test creates,
+deletes or resets FIDO2 credentials, or changes the FIDO2 PIN once one is set. `ssh-keygen -K`
+restores every key with the user-presence flag set, whatever it was created
+with, so the test signs with a copy that has the flag cleared, and checks that
+the signature's own flags say nobody touched the key. These stay untested,
+because they need a touch: `sca security_key fido2_ssh create`, a FIDO2 reset,
+and signing with a key that needs user presence (including a restored key as
+written).
 
 When a check can run on the test key, write a `tests/hw/` test and run it
 through the broker rather than sending the ticket to `human-qa`, and give QA
 the command to rerun it. If `yubikey-fixture status` can't reach the broker,
 say so on the ticket. Checks that still need a person are listed in the
 fixture README under "What still needs a person".
-### Live checks
 
-`tests/integration/` holds checks that need the network and are not part of
-`make check`:
+### Integration tests
 
+`make check` stubs `sudo`, `wget` and the ISO tools, so a green `make check`
+does **not** mean the SCA USB stick builds. That is only shown by the
+integration tests in `tests/integration/`, which `make check` never runs.
+They need the network:
+
+| Guarantee | `make check` | `make check-ubuntu-key` | `make integration` |
+|-----------|:---:|:---:|:---:|
+| The right commands are attempted (`mount`, `xorriso`, `apt-get`, ...) | ✓ | | |
+| Error paths that need a tool to fail, e.g. the failed ISO mount message | ✓ | | |
+| The signature and checksum logic, against fixtures | ✓ | | |
+| The live Ubuntu `SHA256SUMS` is signed by the pinned key, and the manual `gpgv` check in `docs/air-gapped-operations.md` works | | ✓ | ✓ |
+| The image really builds from a real Ubuntu ISO, keeps its boot setup and carries sca and the offline packages | | | ✓ |
+| A rebuild with the Ubuntu release servers unreachable uses the cached ISO and `SHA256SUMS` (the apt archive is still used) | | | ✓ |
+| A tampered local ISO stops the build before anything is mounted | | | ✓ |
+| The documented `sha256sum -c` check passes on the cached ISO | | | ✓ |
+
+- `make check-ubuntu-key` downloads a few kilobytes from `releases.ubuntu.com`
+  and needs `wget`, `gpg` and `gpgv`. No ISO, no `sudo`. It is the check that
+  fails first if Ubuntu ever re-signs with another key.
+- `make integration` needs Docker with `--privileged` (loop mounts), the
+  network and about 15 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
+  in an `ubuntu:<version>` container, as a non-root user with `sudo`. The ISO
+  and its `SHA256SUMS` pair are kept between runs in the Docker volume
+  `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
+  only the first run downloads the ~6 GB ISO. A privileged container is root on
+  the host: run it only on code you trust, never on pull requests.
 - `make check-armbian-image` reads the GitHub releases API record of the
   pinned ROCK64 image and fails if the asset is gone or its size or sha256
   digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
   no image.
+
+These are meant for a scheduled or manually started CI job on the self-hosted
+runner, not for every pull request.
 
 ## Moving the pinned ROCK64 image
 

@@ -14,15 +14,16 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    get_crt|id|info|init|openpgp_git|openpgp_ssh|unblock_pin|upload|verify|wait_for )
+    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
-supported values are 'get_crt', 'id', 'info', 'init', 'openpgp_git', 'openpgp_ssh',
-'unblock_pin', 'upload', 'verify', and 'wait_for'.
+supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
+'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'piv_ssh', 'unblock_pin',
+'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -275,6 +276,130 @@ get_yubikey_pin_file_parameter() {
   fi
   echo "$pin_file"
 }
+################################################################################
+# the management key, pin and puk are never put on a yubico-piv-tool command
+# line, where any local user could read them with ps. they go on stdin, which
+# yubico-piv-tool reads with --stdin-input (since 1.4.3): one value per line,
+# in the order the action asks for them, printing each prompt's name (never
+# the value) on stdout.
+#
+# --stdin-input is a hidden option: --help leaves it out, --full-help lists it.
+# without it a value missing from the command line would be prompted for on
+# the terminal, so the commands that need it stop before touching anything.
+#
+# parameters
+#   caller - the name of the calling function, for the error message
+security_key_require_stdin_input() {
+  local caller="$1"
+  local full_help
+  full_help=$(yubico-piv-tool --full-help 2>/dev/null)
+  if [[ "$full_help" != *--stdin-input* ]]; then
+    error "$caller: this yubico-piv-tool has no --stdin-input option, which sca "\
+"needs to give it the management key, pin and puk without putting them on the "\
+"command line. install yubico-piv-tool 1.4.3 or newer. nothing was changed on "\
+"the security key." 1
+  fi
+}
+################################################################################
+# prints exactly count random decimal digits, with no newline, for a new pin or
+# puk. bytes are read from /dev/urandom with od (coreutils, busybox and BSD all
+# take these flags), and each digit is a byte below 250 taken mod 10: bytes
+# 250-255 are thrown away, so every digit is equally likely. the digits are
+# only ever kept in shell variables and printed by builtins, never put on a
+# command line.
+#
+# on failure (od missing, /dev/urandom unreadable, nothing read) prints nothing
+# and returns 1, leaving the error message to the caller.
+#
+# parameters
+#   count - the number of digits
+security_key_random_digits() {
+  local count="$1"
+  local digits='' bytes byte read_any
+  while [ ${#digits} -lt "$count" ]; do
+    bytes=$(od -An -v -tu1 -N $((2 * count)) /dev/urandom 2>/dev/null) || return 1
+    read_any=false
+    for byte in $bytes; do
+      read_any=true
+      [ "$byte" -lt 250 ] && digits+=$((byte % 10))
+    done
+    # a read that gives nothing would loop forever
+    [ $read_any = true ] || return 1
+  done
+  printf '%s' "${digits:0:count}"
+}
+################################################################################
+# prints exactly count random uppercase hex characters, with no newline, for a
+# new management key. count must be even. read from /dev/urandom with od, as in
+# security_key_random_digits, and like it prints nothing and returns 1 on
+# failure.
+#
+# parameters
+#   count - the number of hex characters
+security_key_random_hex() {
+  local count="$1"
+  local hex='' bytes byte
+  bytes=$(od -An -v -tu1 -N $((count / 2)) /dev/urandom 2>/dev/null) || return 1
+  for byte in $bytes; do
+    printf -v byte '%02X' "$byte"
+    hex+=$byte
+  done
+  [ ${#hex} -eq "$count" ] || return 1
+  printf '%s' "$hex"
+}
+################################################################################
+# pkcs11-tool is given the pin as --pin env:NAME, so that the pin itself is not
+# on its command line. an OpenSC that does not know env: would send the text
+# 'env:NAME' as the pin and spend one of its retries, so the version is checked
+# first and an unknown version is refused as well.
+#
+# parameters
+#   caller - the name of the calling function, for the error message
+security_key_require_pkcs11_tool_pin_env() {
+  local caller="$1"
+  # pkcs11-tool reads --pin env:NAME through util_get_pin in
+  # src/tools/util.c, which first appears in the OpenSC 0.15.0 tag (it is not
+  # in 0.14.0).
+  local -r min_opensc_version=0.15.0
+  local opensc_version
+  opensc_version=$(opensc-tool --info 2>/dev/null | \
+    sed -n 's/^OpenSC \([0-9][0-9]*\.[0-9][0-9.]*\).*/\1/p' | head -n 1)
+  log_detailed "$caller: OpenSC version '$opensc_version'"
+  local -a have need
+  IFS=. read -r -a have <<< "$opensc_version"
+  IFS=. read -r -a need <<< "$min_opensc_version"
+  local i new_enough=true
+  [ -z "$opensc_version" ] && new_enough=false
+  for i in 0 1 2; do
+    [ $new_enough = true ] || break
+    (( 10#${have[i]:-0} > 10#${need[i]} )) && break
+    (( 10#${have[i]:-0} < 10#${need[i]} )) && new_enough=false
+  done
+  if [ $new_enough = false ]; then
+    error "$caller: OpenSC ${min_opensc_version} or newer is needed to give "\
+"pkcs11-tool the pin without putting it on the command line, and 'opensc-tool "\
+"--info' reports '${opensc_version:-no version}'. install a newer OpenSC. the "\
+"pin was not tried on the security key." 1
+  fi
+}
+################################################################################
+# prints the path of the ykcs11 PKCS#11 module, the one that exposes every PIV
+# slot of a yubikey. the configured ykcs11_module wins; if that file is
+# missing, this host's library folders are searched before giving up.
+security_key_ykcs11_module() {
+  local configured_ykcs11_module="${ykcs11_module:-$ykcs11_module_default}"
+  if [ -f "$configured_ykcs11_module" ]; then
+    echo "$configured_ykcs11_module"
+    return 0
+  fi
+  log_detailed "security_key_ykcs11_module: ykcs11 module not found at configured path '$configured_ykcs11_module', searching common locations"
+  local found
+  if found="$(find_pkcs11_library libykcs11.so)"; then
+    echo "$found"
+    return 0
+  fi
+  error "ykcs11 module not found at '$configured_ykcs11_module' or in common locations. Install the YubiKey PKCS#11 module (ykcs11, part of yubico-piv-tool) and set ykcs11_module in ${config_file:-~/.sca/config/sca.config} to its full path." 1
+}
 warn_yubikey_touch_expected() {
   local entity=$1
   local entity_yubikey_touch_policy=$(eval echo \$${entity}_yubikey_touch_policy)
@@ -378,4 +503,77 @@ security_key_select_device() {
   local reader_name
   reader_name=$(security_key_reader_name "$reader_slot_number") || exit $?
   printf '%s\t%s\n' "$serial" "$reader_name"
+}
+################################################################################
+# exits, naming the first missing one, unless all the given tools are found.
+# shared by the security_key openpgp_* commands.
+#
+# parameters
+#   command - the command name the messages start with, e.g.
+#             security_key_openpgp_ssh
+#   tool... - gpg, gpgconf, git, ykman, ...
+security_key_openpgp_need_tools() {
+  local command="$1"
+  shift
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 && continue
+    if [ "$tool" = git ]; then
+      error "$command: git not found. install git (e.g. "\
+"sudo apt install git)." 1
+    fi
+    error "$command: $tool not found. install the OpenPGP "\
+"packages with sca install --openpgp." 1
+  done
+}
+################################################################################
+# reads gpg's current OpenPGP card into security_key_openpgp_card_status
+# (gpg --card-status --with-colons), or exits with what to do.
+# shared by the security_key openpgp_* commands.
+#
+# parameters
+#   command - the command name the message starts with, e.g.
+#             security_key_openpgp_ssh
+#   mode    - the mode (setup, public_key), or empty for a command without one
+security_key_openpgp_read_card() {
+  local command="$1"
+  local mode="$2"
+  security_key_openpgp_card_status=$(gpg --batch --card-status --with-colons 2>/dev/null) || \
+    error "$command${mode:+ $mode}: no OpenPGP card found. plug in "\
+"the YubiKey, check that pcscd or scdaemon can reach it ('gpg --card-status'), "\
+"and that the OpenPGP packages are installed (sca install --openpgp)." 1
+}
+################################################################################
+# selects the yubikey an OpenPGP command acts on with ykman alone, and prints
+# its serial. it follows security_key_select_device, but doesn't need the
+# opensc and PIV tools, which an OpenPGP-only setup may not have: no key found
+# is an error, more than one without --device is refused with the serials
+# listed, and --device must name an attached key.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_openpgp_select_device() {
+  local command="$1"
+  local device="$2"
+  local attached
+  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
+  log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
+  local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
+  [ "$count" -eq 0 ] && \
+    error "$command: no YubiKey found ('ykman list --serials' lists none). "\
+"plug one in and retry." 1
+  if [ -z "$device" ]; then
+    if [ "$count" -gt 1 ]; then
+      error "$command: more than one security key is attached (serials: "\
+"$serials). choose one with --device SERIAL." 1
+    fi
+    printf '%s\n' "$attached"
+    return 0
+  fi
+  printf '%s\n' "$attached" | grep -qxF -- "$device" || \
+    error "$command: no security key with serial '$device' is attached "\
+"(attached: $serials)." 1
+  printf '%s\n' "$device"
 }

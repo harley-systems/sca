@@ -1,0 +1,26 @@
+The security key piv_ssh command sets up SSH with the PIV key of an sca entity
+on a YubiKey, through the ykcs11 PKCS#11 module, and prints that key's SSH
+public key. The entity is user by default, whose key is in slot 9a; the slot
+comes from the entity's <entity>_pkcs11_id setting.
+
+public_key reads the public key from the entity's slot (ykman piv keys export)
+and prints it as an OpenSSH key with the comment piv:<serial>:<slot>, for the
+server's ~/.ssh/authorized_keys. Only that slot is read. RSA and ECC
+P-256/P-384 keys are supported.
+
+setup prints the PKCS11Provider line for ~/.ssh/config, with the module path
+of this machine, but never edits that file. With --agent it loads the card into
+the running ssh-agent instead (ssh-add -s <module>), which is the recommended
+way: ssh then asks the agent, and the PIN is entered once. The PIN is read from
+the entity's PIN file by an askpass helper, or asked for on the terminal when
+there is no PIN file; it is never on a command line or in the log. A failed
+ssh-add is never retried, since each wrong PIN uses up a try.
+
+--agent refuses to run while more than one YubiKey is attached, even with
+--device: ssh-add logs in to every card the module shows, so the PIN would be
+tried on the other cards too. ssh-agent holds every key on the card, not only
+the entity's, and setup --agent warns which other slots hold one. Never forward
+this agent (ForwardAgent no) when the card also holds a CA or SubCA key.
+
+If ykman, ssh-keygen or ssh-add is missing, install the YubiKey tools with
+sca install --yubikey-support.
