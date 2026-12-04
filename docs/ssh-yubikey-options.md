@@ -31,7 +31,7 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 | **Private key stays on device** | Yes | Yes (if generated on card; `keytocard` moves it and removes the local copy on `save`) | Yes |
 | **Portable to a new machine** | Yes: the public key is read from the card | Yes, but the new machine needs your OpenPGP public key imported and `gpg --card-status` run once; then `sca security_key openpgp_ssh public_key` prints the SSH key | Resident: yes, `sca security_key fido2_ssh restore` (or `ssh-keygen -K`). Non-resident: no, you must copy the key-handle file (`id_*_sk`) |
 | **PIN** | PIV PIN, asked by `ssh-add -s` or `ssh` and cached by the agent | OpenPGP user PIN, asked by `pinentry` and cached by `scdaemon` | FIDO2 PIN only with `-O verify-required` (and when creating or downloading resident keys) |
-| **Touch** | Set by the slot's touch policy when the key is generated (`never`/`always`/`cached`) | Optional: `ykman openpgp keys set-touch aut on` | Required on every use by default (`-O no-touch-required` turns it off and the server has to allow it) |
+| **Touch** | Set by the slot's touch policy when the key is generated (`never`/`always`/`cached`) | Optional: `sca security_key openpgp_key touch aut on` (manual alternative: `ykman openpgp keys set-touch aut on`) | Required on every use by default (`-O no-touch-required` turns it off and the server has to allow it) |
 | **OpenSSH certificates (SSH CA)** | Yes, with `CertificateFile` in `~/.ssh/config` | Yes, with `CertificateFile` in `~/.ssh/config`. gpg-agent holds only the plain key; the certificate can't be loaded into it with `ssh-add` | Yes: `-sk` public keys can be signed with `ssh-keygen -s` |
 | **Server requirements** | None beyond OpenSSH; RSA keys need `rsa-sha2-*` (any OpenSSH from the last decade) | None beyond OpenSSH | OpenSSH **≥ 8.2** on the server (`verify-required` needs ≥ 8.4). Many appliances and older distributions reject `sk-*` key types |
 | **Client OS / agent** | Linux, macOS (Homebrew OpenSC or `ykcs11`), Windows (OpenSC); stock `ssh-agent` | Linux, macOS (GnuPG + `pinentry-mac`), Windows (Gpg4win); `gpg-agent` replaces `ssh-agent` | Linux with OpenSSH ≥ 8.2 (≥ 8.3 for `verify-required`) and libfido2; macOS needs Homebrew OpenSSH (Apple's build has no security-key support); Windows OpenSSH 8.9+ |
@@ -59,7 +59,7 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 On Ubuntu/Debian, `sca install` installs these: `--yubikey-support` for PIV,
 `--openpgp` for OpenPGP and `--fido2` for FIDO2 (it warns if OpenSSH is older
 than 8.2). Each of them also installs `yubikey-manager`, and they can be
-combined. See [`sca install`](commands.md#install).
+combined. See [`sca install`](commands/install.md).
 
 ## OpenPGP (gpg-agent) SSH
 
@@ -117,11 +117,23 @@ gpg --card-status     # "Authentication key" should be filled in
 ### 2. Require touch (optional)
 
 ```bash
+sca security_key openpgp_key touch aut on
+sca security_key openpgp_key touch --show     # each key's policy
+```
+
+sca sets `on`, `off` and `cached`, asks for the admin PIN, and refuses a key
+whose policy is fixed. See
+[GPG with a YubiKey › Touch policies](gpg-yubikey.md#4-touch-policies).
+
+**Manual alternative:**
+
+```bash
 ykman openpgp keys set-touch aut on
 ```
 
 Policies are `off`, `on`, `fixed` (can't be changed without resetting the
-OpenPGP applet), `cached` and `cached-fixed`.
+OpenPGP applet), `cached` and `cached-fixed`. sca doesn't set `fixed` or
+`cached-fixed`; use `ykman` for them.
 
 ### 3. Enable SSH support in gpg-agent
 
