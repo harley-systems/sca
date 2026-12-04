@@ -1,8 +1,8 @@
 #!/bin/bash
 # scripts/check-docs-approve.sh must pass on the repository, and on a fixture
-# tree must name each 'sca create crt X' (or crt_pub_ssh) that follows
-# 'sca approve X' in a shell fence of the same '#'/'##' section, unless it has
-# -f/--force.
+# tree must name each 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) that
+# follows 'sca approve X' in a shell fence of the same '#'/'##' section, unless
+# it has -f/--force.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -44,7 +44,7 @@ sca create crt service
 ```
 EOF
 expect_finding "one block" README.md:6
-grep -qx "README.md:6: 'sca create crt service' after 'sca approve service' (line 5): approve already writes the certificate" <<<"${output}" \
+grep -qx "README.md:6: 'sca create crt service' after 'sca approve service' (line 5): approve already writes the certificate, public key and SSH public key" <<<"${output}" \
   || fail "one block: message: ${output}"
 
 run_check docs/walk.md <<'EOF'
@@ -72,6 +72,24 @@ sca create crt_pub_ssh user
 EOF
 expect_finding "crt_pub_ssh" docs/a.md:3
 
+run_check docs/a.md <<'EOF'
+```bash
+sca approve user
+
+# Create SSH public key
+sca create pub_ssh user
+```
+EOF
+expect_finding "pub_ssh" docs/a.md:5
+
+run_check docs/a.md <<'EOF'
+```bash
+sca approve service
+sca create pub service
+```
+EOF
+expect_finding "pub" docs/a.md:3
+
 run_check src/x/help/reference.md <<'EOF'
 ```bash
 sca approve service
@@ -97,6 +115,35 @@ sca create crt user
 ```
 EOF
 expect_pass "--force or another entity"
+
+run_check docs/a.md <<'EOF'
+```bash
+sca approve user
+sca create pub_ssh -f user
+sca create pub_ssh --force user
+sca create -f pub user
+```
+EOF
+expect_pass "pub/pub_ssh with --force"
+
+run_check docs/a.md <<'EOF'
+```bash
+sca approve service
+sca create ssh_crt service
+sca create key service
+sca create csr service
+```
+EOF
+expect_pass "other create subcommands"
+
+run_check docs/a.md <<'EOF'
+## SSH CA
+
+```bash
+sca create pub_ssh subca
+```
+EOF
+expect_pass "pub_ssh without approve"
 
 run_check docs/a.md <<'EOF'
 ## Issue

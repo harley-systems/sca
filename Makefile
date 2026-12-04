@@ -408,7 +408,8 @@ docs:
 # committed. Also fail when README.md's Commands table or the top-level help
 # (src/help/syntax.txt) is missing a command or lists one that doesn't exist.
 # See scripts/check-readme-commands.sh. And fail when a doc runs
-# 'sca create crt X' after 'sca approve X' (see scripts/check-docs-approve.sh).
+# 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) after 'sca approve X'
+# (see scripts/check-docs-approve.sh).
 docs-check: docs
 	@./scripts/check-readme-commands.sh
 	@./scripts/check-docs-approve.sh
