@@ -217,7 +217,12 @@ make check
 
 This builds `build/sca.sh` and runs every `tests/test_*.sh`. It prints a
 summary and exits non-zero if any test fails. The tests run offline and need no
-YubiKey; YubiKey checks stay manual (see `docs/yubikey.md`).
+YubiKey. `tests/test_ca_flow.sh` runs the software-key CA path end to end (root
+CA, sub-CA, service certificate, p12) and checks the result with openssl; it is
+the baseline for the hardware tests. If a hardware test fails while this one
+passes, look at the key or PKCS#11 side first. YubiKey checks run on a test key
+through the fixture broker
+(see [YubiKey tests](#yubikey-tests-through-the-fixture-broker) below).
 
 To run a single test file: `make && bash tests/test_smoke.sh`.
 
@@ -262,6 +267,70 @@ test_done
 
 A failed assertion is reported and the file keeps going, so one run shows every
 failure. Test files should pass `shellcheck`.
+
+### YubiKey tests through the fixture broker
+
+A test YubiKey is plugged into the owner's laptop, and the
+[fixture broker](tools/yubikey-touch/README.md#fixture-broker) lets a session
+without USB devices use it. In a developer or QA session the broker's socket
+is `/run/services/yubikey-fixture.sock`, and the client is
+`tools/yubikey-touch/yubikey-fixture`:
+
+```bash
+yubikey-fixture() { python3 tools/yubikey-touch/yubikey-fixture "$@"; }
+yubikey-fixture status                  # is the broker up, and is the slot 4 test key present?
+```
+
+A hardware test is a bash script in `tests/hw/` (see `tests/hw/lib.sh` and the
+existing tests). The broker runs it from a **pushed** commit, never from your
+working tree, in a container that sees only the test key:
+
+```bash
+git push                                # the commit must be on a branch on GitHub
+yubikey-fixture run tests/hw/piv_sign.sh "$(git rev-parse HEAD)" 4
+yubikey-fixture run tests/hw/steps_before.sh "$(git rev-parse HEAD)" 4 tests/hw/steps_after.sh
+```
+
+`run` prints the test's output and exits with its exit code; 125 means the
+broker refused the request (the message says why). The tests may reset the
+key or change its PIN: it is a test key. Nothing can touch the key, so use
+touch policy `never` (the touch fixture, which could, is out of service).
+`make check` does not run `tests/hw/`.
+
+When a check can run on the test key, write a `tests/hw/` test and run it
+through the broker rather than sending the ticket to `human-qa`, and give QA
+the command to rerun it. If `yubikey-fixture status` can't reach the broker,
+say so on the ticket. Checks that still need a person are listed in the
+fixture README under "What still needs a person".
+### Live checks
+
+`tests/integration/` holds checks that need the network and are not part of
+`make check`:
+
+- `make check-armbian-image` reads the GitHub releases API record of the
+  pinned ROCK64 image and fails if the asset is gone or its size or sha256
+  digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
+  no image.
+
+## Moving the pinned ROCK64 image
+
+`sca init sca_usb_stick --board rock64` uses only the Armbian image pinned in
+`get_sca_usb_stick_board_field` (`src/init/sca_usb_stick/init_sca_usb_stick.sh`),
+never a "latest" one. Armbian signs none of these images, so moving the pin is
+a reviewed change that records how the new image was checked:
+
+1. Pick the release tag and the `.img.xz` file on
+   `https://github.com/armbian/community/releases`, download it, and run
+   `sha256sum`, `stat -c %s` and `xz -t` on it.
+2. Compare the size and sha256 with the asset's record:
+   `gh api repos/armbian/community/releases/tags/<tag> -q '.assets[] | select(.name=="<file>") | {size, digest}'`.
+3. Update `image_release`, `image_file`, `image_size` and `image_sha256`, and
+   the comment above them: who checked it, when, and the ticket.
+4. Update `base_image` and `base_image_check` in
+   `src/appliance/platforms/rock64.conf`, the section "The microSD image and its
+   integrity" in `docs/usb-boot-on-arm.md`, the image names in
+   `src/init/sca_usb_stick/help/`, then `make docs`.
+5. Run `make check` and `make check-armbian-image`.
 
 ## Code Style
 

@@ -75,7 +75,7 @@ revoke() {
   fi
   if [ -f "$sign_by_entity_key_file" ] && [ "$sign_by_entity_use_security_key" != true ]; then
     log_detailed "revoke: signing with the key file $sign_by_entity_key_file"
-    openssl_command="$redirect_err openssl ca \
+    openssl_command="openssl ca \
       -name $sign_by_entity \
       -revoke $entity_crt_file \
       -keyfile $sign_by_entity_key_file"
@@ -86,7 +86,10 @@ revoke() {
       require_pkcs11_library opensc_pkcs11_module
       local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
       local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
-      local security_key_opensc_reader_slot_number=$(security_key_wait_for $sign_by_entity)
+      # local on its own line: on the same line it would mask wait_for's exit
+      # status, and a timeout would run on with an empty reader number.
+      local security_key_opensc_reader_slot_number
+      security_key_opensc_reader_slot_number=$(security_key_wait_for "$sign_by_entity") || exit $?
       readarray slot_map < <( p11tool --list-tokens | grep -oP "(?<=URL: ).*" )
       log_detailed "revoke: slot_map retrieved. there are ${#slot_map[@]} items."
       log_detailed "revoke: opensc reader slot number '${security_key_opensc_reader_slot_number}' mapped to pkcs11 id is '${slot_map[${security_key_opensc_reader_slot_number}]::-1}'."
@@ -100,7 +103,7 @@ revoke() {
       local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
       export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
       warn_yubikey_touch_expected $sign_by_entity
-      openssl_command="$redirect_err openssl ca \
+      openssl_command="openssl ca \
         -name $sign_by_entity \
         -revoke $entity_crt_file \
         -engine pkcs11 \
@@ -113,12 +116,8 @@ revoke() {
   fi
 
   log_verbose "$openssl_command"
-  if [ -n "$entity_pin" ]; then
-    eval "$openssl_command" <<< "$entity_pin"
-  else
-    eval "$openssl_command"
-  fi
-  [ ! "$?" = "0" ] && error "revoke: error while running the openssl revoke command." 1
+  run_openssl_command "$openssl_command" "$entity_pin" || \
+    openssl_command_error "revoke: error while running the openssl revoke command."
 
   echo "Certificate revoked: $entity_crt_file"
 

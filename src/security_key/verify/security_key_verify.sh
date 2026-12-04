@@ -32,6 +32,22 @@ security_key_verify() {
     error "security_key_verify: invalid entity '$entity'. Supported: ca, subca, user, service, host" 1
   fi
 
+  # sign with the mechanism that fits the entity's key algorithm. a yubikey
+  # (piv) holds only rsa and ec p-256/p-384 keys
+  local entity_algo
+  entity_algo=$(common_key_algo_normalize "$(common_key_algo_of "$entity")")
+  local mechanism
+  case "$entity_algo" in
+    rsa ) mechanism=RSA-PKCS ;;
+    ec-p256 ) mechanism=ECDSA-SHA256 ;;
+    ec-p384 ) mechanism=ECDSA-SHA384 ;;
+    * )
+      error "security_key_verify: ${entity} key algorithm is '${entity_algo}', which a "\
+"YubiKey can't hold. only rsa, ec-p256 and ec-p384 keys are verified." 1
+    ;;
+  esac
+  log_detailed "security_key_verify: key algorithm '${entity_algo}', mechanism '${mechanism}'"
+
   local ykcs11_module_path
   ykcs11_module_path=$(security_key_ykcs11_module) || exit $?
   log_detailed "security_key_verify: using ykcs11 module '$ykcs11_module_path'"
@@ -119,7 +135,7 @@ security_key_verify() {
   # Attempt to sign with the provided PIN
   local sign_output
   sign_output=$(pkcs11-tool --module "$ykcs11_module_path" "${token_option[@]}" \
-    --sign --mechanism RSA-PKCS \
+    --sign --mechanism "$mechanism" \
     --id "$entity_pkcs11_id" --pin "$pin" -i "$test_file" -o "$sig_file" 2>&1)
   local sign_result=$?
 

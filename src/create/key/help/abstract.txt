@@ -1,8 +1,9 @@
 Creation of private key for provided entity and according to it's configuration
 
-Each entity has it's own configuration for the number of bits to
-use, weather to store the key on security hardware key device, which slot to use
-and similar.
+Each entity has it's own configuration for the key algorithm (<entity>_algo:
+rsa, ec-p256, ec-p384, ed25519 or ml-dsa-44/65/87), the number of bits to use
+for rsa, weather to store the key on security hardware key device, which slot to
+use and similar. a YubiKey holds only rsa, ec-p256 and ec-p384 keys.
 
 In case the key file exists, the program will exist with error unless -f or --force
 flags were specified.
