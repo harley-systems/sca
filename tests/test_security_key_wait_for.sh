@@ -209,7 +209,8 @@ unset STUB_SERIALS
 # --- a caller stops when wait_for gives up, rather than signing on with an
 # empty reader number: create crt with a key-backed subca and no key attached
 export STUB_SERIAL=''
-echo "export opensc_pkcs11_module=$HOME/stub-module.so" >> "$HOME/.sca/config/sca.config"
+# subca is on a yubikey, so create crt signs through the ykcs11 module
+echo "export ykcs11_module=$HOME/stub-module.so" >> "$HOME/.sca/config/sca.config"
 touch "$HOME/stub-module.so"
 p11tool() { echo "p11tool was called" >&2; }
 export -f p11tool

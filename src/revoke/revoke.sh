@@ -83,7 +83,9 @@ revoke() {
     # check if the signing entity is configured to use a hardware security key
     if [ $sign_by_entity_use_security_key = true ]; then
       log_detailed "revoke: signing with the security key configured for '$sign_by_entity'"
-      require_pkcs11_library opensc_pkcs11_module
+      local pkcs11_module_setting
+      pkcs11_module_setting=$(signing_pkcs11_module_setting "$sign_by_entity")
+      resolve_pkcs11_library "${pkcs11_module_setting}"
       local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
       local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
       # local on its own line: on the same line it would mask wait_for's exit
@@ -101,7 +103,7 @@ revoke() {
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
       local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      export PKCS11_MODULE_PATH="${!pkcs11_module_setting}"
       warn_yubikey_touch_expected $sign_by_entity
       openssl_command="openssl ca \
         -name $sign_by_entity \
