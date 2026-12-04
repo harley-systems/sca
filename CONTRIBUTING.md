@@ -424,17 +424,21 @@ They need the network:
 | A rebuild with the Ubuntu release servers unreachable uses the cached ISO and `SHA256SUMS` (the apt archive is still used) | | | ✓ |
 | A tampered local ISO stops the build before anything is mounted | | | ✓ |
 | The documented `sha256sum -c` check passes on the cached ISO | | | ✓ |
+| The air-gapped test image boots headless in QEMU and `sca test` passes, guest checks included | | | ✓ (needs `/dev/kvm`) |
 
 - `make check-ubuntu-key` downloads a few kilobytes from `releases.ubuntu.com`
   and needs `wget`, `gpg` and `gpgv`. No ISO, no `sudo`. It is the check that
   fails first if Ubuntu ever re-signs with another key.
 - `make integration` needs Docker with `--privileged` (loop mounts), the
-  network and about 15 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
+  network and about 20 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
   in an `ubuntu:<version>` container, as a non-root user with `sudo`. The ISO
   and its `SHA256SUMS` pair are kept between runs in the Docker volume
   `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
   only the first run downloads the ~6 GB ISO. A privileged container is root on
   the host: run it only on code you trust, never on pull requests.
+- Its last scenario, E, runs `sca test`, which builds the test image (another
+  ~6 GB) and boots it in QEMU. It needs `/dev/kvm` in the container; without it
+  E prints `SKIP` and is not counted as a failure.
 - `make check-armbian-image` reads the GitHub releases API record of the
   pinned ROCK64 image and fails if the asset is gone or its size or sha256
   digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
