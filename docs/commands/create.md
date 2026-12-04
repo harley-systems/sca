@@ -74,6 +74,12 @@ create_options:
 crl_options:
 
   -h, --help              - print this help
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the entity's own key. it wins over the
+                            entity's security_key_id. when more than one key is
+                            attached and neither names one, the command lists
+                            the attached serials and exits before any pin is
+                            used.
 
 allowed values for the entity are:
 
@@ -124,6 +130,12 @@ crt_options:
                             crt. if the entity is configured to use security key,
                             and there is an existing certificate in a security
                             key slot, it will be replaced.
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the sign_by_entity's key. it wins over
+                            the sign_by_entity's security_key_id. when more
+                            than one key is attached and neither names one,
+                            the command lists the attached serials and exits
+                            before any pin is used.
 
 allowed values for the entity are:
 
@@ -176,6 +188,9 @@ crt_pub_ssh_options:
                             documents. if entity is configured to use the a
                             security key, any existing key and certificate in
                             related security key slot will be replaced.
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the sign_by_entity's key (see sca
+                            create crt --help).
 
 allowed values for the entity are:
 
@@ -218,6 +233,12 @@ csr_options:
   -f, --force             - if there is an existing certificate signature
                             request, instead of reporting and failing - backup
                             and generate new a csr.
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the entity's own key. it wins over the
+                            entity's security_key_id. when more than one key is
+                            attached and neither names one, the command lists
+                            the attached serials and exits before any pin is
+                            used.
 
 allowed values for the entity are:
 
@@ -277,6 +298,9 @@ key_options:
                               pkcs8 - (-----BEGIN PRIVATE KEY-----)
                             when not given, openssl's default is used
                             (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).
+  --device SERIAL         - upload the key to the security key with this
+                            serial, in place of the one in the entity's
+                            security_key_id.
 
 allowed values for the entity are:
 

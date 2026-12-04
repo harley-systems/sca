@@ -1,7 +1,8 @@
 #!/bin/bash
 # create csr with a security key: the engine call must be a valid 'openssl req'
 # command line (-key, not -keyfile, which only 'openssl ca' has), must load the
-# configured opensc pkcs#11 module, and when openssl fails sca must report
+# configured ykcs11 pkcs#11 module and name the key's token by its serial, and
+# when openssl fails sca must report
 # openssl's own stderr, redacted, rather than only "error while running the
 # openssl command". the key file path must report it too.
 #
@@ -42,7 +43,9 @@ export -f opensc-tool ykman p11tool openssl
 
 config="${HOME}/.sca/config/sca.config"
 fake_module="${HOME}/opensc-pkcs11.so"
+fake_ykcs11="${HOME}/libykcs11.so"
 : > "${fake_module}"
+: > "${fake_ykcs11}"
 
 # run_sca ARGS... - the built sca with stdin closed and a timeout; sets status,
 # out and err
@@ -62,12 +65,15 @@ sca config set ca test "Test Inc" >/dev/null 2>&1 || fail "config set ca"
 sed -i "s|^export opensc_pkcs11_module_default=.*|export opensc_pkcs11_module_default=${fake_module}|" "${config}"
 grep -qx "export opensc_pkcs11_module_default=${fake_module}" "${config}" \
   || fail "could not point opensc_pkcs11_module at ${fake_module}"
+sed -i "s|^export ykcs11_module_default=.*|export ykcs11_module_default=${fake_ykcs11}|" "${config}"
+grep -qx "export ykcs11_module_default=${fake_ykcs11}" "${config}" \
+  || fail "could not point ykcs11_module at ${fake_ykcs11}"
 # the ca's pin policy is 'always': give it a pin file, so pin-source is used
 pin_file="${HOME}/.sca/keys/test/private/test-ca-yubikey-pin.txt"
 mkdir -p "$(dirname "${pin_file}")"
 echo 123456 > "${pin_file}"
 
-# --- the engine call: -key with the pkcs#11 uri, the configured module
+# --- the engine call: -key with the pkcs#11 uri, the configured ykcs11 module
 run_sca create csr ca
 assert_eq 1 "${status}" "exit status of create csr ca when openssl fails"
 [ -f "${openssl_log}" ] || fail "create csr ca did not call openssl with -engine"
@@ -75,9 +81,9 @@ recorded="$(cat "${openssl_log}" 2>/dev/null)"
 assert_eq req "$(sed -n 2p "${openssl_log}" 2>/dev/null)" "openssl subcommand"
 grep -qx -- "-keyfile" "${openssl_log}" && fail "openssl req was given -keyfile"
 grep -qx -- "-key" "${openssl_log}" || fail "openssl req was not given -key: ${recorded}"
-assert_eq "pkcs11:id=%05;type=private;pin-source=file:${pin_file}" \
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%05;type=private;pin-source=file:${pin_file}" \
   "$(grep -x -A1 -- "-key" "${openssl_log}" | tail -n 1)" "the -key argument"
-assert_eq "PKCS11_MODULE_PATH=${fake_module}" "$(head -n 1 "${openssl_log}")" \
+assert_eq "PKCS11_MODULE_PATH=${fake_ykcs11}" "$(head -n 1 "${openssl_log}")" \
   "the pkcs#11 module openssl was given"
 
 # --- the failure: openssl's stderr is reported, with secrets redacted
@@ -96,12 +102,16 @@ grep -q "stub-openssl-marker" "${HOME}/.sca/log" 2>/dev/null \
   || fail "-d: openssl's stderr is not in the log"
 grep -q 123456 "${HOME}/.sca/log" 2>/dev/null && fail "-d: the pin reached the log"
 
-# --- a missing opensc module is named before anything else is tried
+# --- a security key that isn't a yubikey still signs through opensc, and a
+# missing opensc module is named before anything else is tried
+sca config set ca security_key_type pkcs11 >/dev/null 2>&1 || fail "config set ca security_key_type"
 rm -f "${openssl_log}" "${fake_module}"
 run_sca create csr ca
 assert_eq 1 "${status}" "exit status with a missing opensc module"
 assert_contains "${err}" "opensc PKCS#11 module not found at '${fake_module}'" "missing module message"
 [ -f "${openssl_log}" ] && fail "openssl was called with a missing opensc module"
+
+sca config set ca security_key_type yubikey >/dev/null 2>&1 || fail "config set ca security_key_type yubikey"
 
 # --- the key file path: a corrupt key file reports openssl's stderr too
 sca config set ca use_security_key false >/dev/null 2>&1 || fail "config set ca use_security_key false"

@@ -159,10 +159,12 @@ The YubiKey appears as a PKCS#11 token. SCA uses the OpenSSL ENGINE API
 (`engine_pkcs11.so` from libp11) to access keys stored on the YubiKey:
 
 ```bash
-# Sign a CSR using YubiKey via PKCS#11 engine
+# Sign a CSR with the key in slot 9c of the YubiKey with serial 12345678,
+# through the ykcs11 module
+PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so \
 openssl x509 -req -in service.csr \
   -engine pkcs11 -keyform engine \
-  -keyfile "pkcs11:id=%02;type=private" \
+  -keyfile "pkcs11:token=YubiKey%20PIV%20%2312345678;id=%02;type=private" \
   -out service.crt
 ```
 
@@ -290,6 +292,40 @@ sca security_key wait_for --device 12345678 subca
 # Set the limit with --timeout (or security_key_wait_timeout); 0 waits forever.
 sca security_key wait_for --timeout 30 subca
 ```
+
+### Signing with several keys attached
+
+With two YubiKeys plugged in (a personal key next to the sub-CA's, say), a key
+in the same slot can be on both. `sca approve`, `sca create crt`, `sca create
+csr`, `sca create crl` and `sca revoke` therefore always name the key they sign
+with:
+
+- the one `--device SERIAL` names, else
+- the one in the signing entity's `security_key_id`, else
+- the only YubiKey attached.
+
+With more than one attached and neither set, the command lists the attached
+serials and stops before any PIN is sent, so the other key's PIN retries are
+never spent. A `--device` that isn't attached is refused the same way.
+
+```bash
+# set it once for the sub-CA ...
+sca config set subca security_key_id 12345678
+sca approve user
+
+# ... or name it for one run (it wins over security_key_id)
+sca approve --device 12345678 user
+sca revoke --device 12345678 user     # the regenerated CRL too
+```
+
+`--device` names the key of the entity that signs: the `--sign-by` entity for
+`approve`, `create crt` and `revoke`, and the entity itself for `create csr`
+and `create crl`. `sca create key --device SERIAL` uploads the new key to that
+key.
+
+SCA signs with a YubiKey through the ykcs11 module (`ykcs11_module`, from
+yubico-piv-tool), which labels each key's token `YubiKey PIV #<serial>`; the
+PKCS#11 URI names that token. Telling keys apart by serial needs `ykman`.
 
 ## Challenge-response
 

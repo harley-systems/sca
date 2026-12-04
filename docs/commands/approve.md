@@ -28,6 +28,12 @@ approve_options:
   -s, --sign-by   - optional. the entity whose key signs the issued
                     certificate: ca or subca. defaults to ca when approving a
                     subca, otherwise subca.
+  --device        - optional. the serial of the security key holding the
+                    --sign-by entity's key, which signs the certificate. it
+                    wins over that entity's security_key_id. when more than
+                    one key is attached and neither names one, the command
+                    lists the attached serials and exits before any pin is
+                    used.
 
 allowed values for the entity are:
 

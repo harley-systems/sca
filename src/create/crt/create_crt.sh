@@ -10,10 +10,16 @@
 #       allowed values are 'ca' and 'subca'
 #     default value - 'subca'
 #
+# options
+#   --device SERIAL
+#     the security key the sign_by_entity's key is on, in place of the one
+#     configured in its security_key_id
+#
 create_crt() {
   local force=false
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hf --long help,force -n 'create crt' -- "$@") || error "failed parsing options. use sca create crt -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,device: -n 'create crt' -- "$@") || error "failed parsing options. use sca create crt -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -24,6 +30,10 @@ create_crt() {
       -f | --force )
         force=true
         shift
+      ;;
+      --device )
+        device=$2
+        shift;shift
       ;;
       -- )
         shift
@@ -48,7 +58,7 @@ create_crt() {
     fi
   fi
   log_detailed "create_crt: start (entity='${entity}', "\
-"sign_by_entity='${sign_by_entity}', force='$force')"
+"sign_by_entity='${sign_by_entity}', force='$force', device='$device')"
   local selfsign=""
   [[ "$entity" == "$sign_by_entity" ]] && selfsign="-selfsign"
   export OPENSSL_CONF="${sca_conf_folder}${sign_by_entity}.ini"
@@ -96,30 +106,21 @@ create_crt() {
     # check if the signing entity (sign_by_entity) is configured to be stored in hw device
     if [ $sign_by_entity_use_security_key = true ]; then
       log_detailed "create_crt: signing with the security key configured for '$sign_by_entity'"
-      require_pkcs11_library opensc_pkcs11_module
-      local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
-      local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
-      # local on its own line: on the same line it would mask wait_for's exit
-      # status, and a timeout would run on with an empty reader number.
-      local security_key_opensc_reader_slot_number
-      security_key_opensc_reader_slot_number=$(security_key_wait_for "$sign_by_entity") || exit $?
-      # TODO: see if below is bullshit or needed. this mapping looks stinky - i don't believe that the opensc slot number retrieved above relates to the p11tools token index.
-      readarray slot_map < <( p11tool --list-tokens | grep -oP "(?<=URL: ).*" )
-      log_detailed "create_crt: slot_map retrieved. there are ${#slot_map[@]} items."
-      log_detailed "create_crt: opensc reader slot number '${security_key_opensc_reader_slot_number}' mapped to pkcs11 id is '${slot_map[${security_key_opensc_reader_slot_number}]::-1}'."
-      log_detailed "create_crt: sign_by_entity_pkcs11_id '${sign_by_entity_pkcs11_id}'."
-      local mapped_slot_id="${slot_map[${security_key_opensc_reader_slot_number}]::-1}"
+      # the key --device names, else the one configured for the signer. this
+      # stops before any pin is used when the key can't be chosen.
+      local signing_key
+      signing_key=$(security_key_signing_key "$sign_by_entity" "$device") || exit $?
       local entity_pin=$(get_yubikey_pin_parameter $sign_by_entity)
       # pin-source hands openssl a file to read the PIN from; pin-value would
       # put the PIN itself on the command line, where ps can read it.
       local entity_pin_file=$(get_yubikey_pin_file_parameter $sign_by_entity)
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
-      local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
+      local pkcs11_keyfile="${signing_key#*$'\t'}${pin_uri_fragment}"
       # Set PKCS11_MODULE_PATH so the engine can find the PKCS#11 module
       # when loaded on demand via -engine pkcs11 (engine is no longer
       # auto-loaded from the OpenSSL config to avoid an EVP regression).
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      export PKCS11_MODULE_PATH="${signing_key%%$'\t'*}"
       warn_yubikey_touch_expected $sign_by_entity
       openssl_command="openssl ca \
         -name $sign_by_entity \
@@ -132,7 +133,6 @@ create_crt() {
         -keyform engine \
         -keyfile \"${pkcs11_keyfile}\" \
         -preserveDN $selfsign"
-      #  -keyfile ${mapped_slot_id}:${sign_by_entity_pkcs11_id} \
     else
       error "create_crt: Unable to find key file $sign_by_entity_key_file for"\
 "$sign_by_entity entity " 1
@@ -192,7 +192,12 @@ create_crt() {
   if [ $entity_use_security_key = true ]; then
     local use_force=''
     [ $force = true ] && use_force='--force'
-    security_key_upload $use_force $entity crt
+    # --device names the signer's key. it is the entity's own key too only
+    # when the certificate is self-signed; otherwise the entity's configured
+    # key gets the certificate.
+    local upload_device_option=()
+    [ -n "$selfsign" ] && [ -n "$device" ] && upload_device_option=(--device "$device")
+    security_key_upload $use_force "${upload_device_option[@]}" $entity crt
   fi
 
   # Also create pub and pub_ssh files from the certificate
@@ -202,7 +207,7 @@ create_crt() {
   create_pub_ssh $use_force $entity
 
   log_detailed "create_crt: finish (entity='${entity}', "\
-"sign_by_entity='${sign_by_entity}', force='$force')"
+"sign_by_entity='${sign_by_entity}', force='$force', device='$device')"
 }
 
 create_crt_help() {

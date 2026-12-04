@@ -7,6 +7,7 @@ ykman_list.sh
 piv_sign.sh
 steps_before.sh steps_after.sh
 security_key_secrets.sh
+sign_device.sh
 otp_chalresp.sh
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends

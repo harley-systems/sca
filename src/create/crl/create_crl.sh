@@ -6,15 +6,25 @@
 #       the entity for which to generate the CRL
 #       allowed values are 'ca' and 'subca'
 #
+# options
+#   --device SERIAL
+#     the security key the entity's key is on, in place of the one configured
+#     in its security_key_id
+#
 create_crl() {
+  local device=''
   local OPTS
-  OPTS=$(getopt -o h --long help -n 'create crl' -- "$@") || error "failed parsing options. use sca create crl -h for help." 1
+  OPTS=$(getopt -o h --long help,device: -n 'create crl' -- "$@") || error "failed parsing options. use sca create crl -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
       -h | --help )
         create_crl_help
         return
+      ;;
+      --device )
+        device=$2
+        shift;shift
       ;;
       -- )
         shift
@@ -27,7 +37,7 @@ create_crl() {
   done
   local entity="$1"
 
-  log_detailed "create_crl: start (entity='${entity}')"
+  log_detailed "create_crl: start (entity='${entity}', device='${device}')"
 
   if [ "$entity" != "ca" ] && [ "$entity" != "subca" ]; then
     error "create_crl: invalid entity '${entity}'. allowed values are 'ca' and 'subca'." 1
@@ -70,25 +80,18 @@ create_crl() {
     # check if the entity is configured to use a hardware security key
     if [ $entity_use_security_key = true ]; then
       log_detailed "create_crl: signing with the security key configured for '$entity'"
-      require_pkcs11_library opensc_pkcs11_module
-      local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
-      local entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
-      # local on its own line: on the same line it would mask wait_for's exit
-      # status, and a timeout would run on with an empty reader number.
-      local security_key_opensc_reader_slot_number
-      security_key_opensc_reader_slot_number=$(security_key_wait_for "$entity") || exit $?
-      readarray slot_map < <( p11tool --list-tokens | grep -oP "(?<=URL: ).*" )
-      log_detailed "create_crl: slot_map retrieved. there are ${#slot_map[@]} items."
-      log_detailed "create_crl: opensc reader slot number '${security_key_opensc_reader_slot_number}' mapped to pkcs11 id is '${slot_map[${security_key_opensc_reader_slot_number}]::-1}'."
-      local mapped_slot_id="${slot_map[${security_key_opensc_reader_slot_number}]::-1}"
+      # the key --device names, else the one configured for the entity. this
+      # stops before any pin is used when the key can't be chosen.
+      local signing_key
+      signing_key=$(security_key_signing_key "$entity" "$device") || exit $?
       local entity_pin=$(get_yubikey_pin_parameter $entity)
       # pin-source hands openssl a file to read the PIN from; pin-value would
       # put the PIN itself on the command line, where ps can read it.
       local entity_pin_file=$(get_yubikey_pin_file_parameter $entity)
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
-      local pkcs11_keyfile="pkcs11:id=%${entity_pkcs11_id};type=private${pin_uri_fragment}"
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      local pkcs11_keyfile="${signing_key#*$'\t'}${pin_uri_fragment}"
+      export PKCS11_MODULE_PATH="${signing_key%%$'\t'*}"
       warn_yubikey_touch_expected $entity
       openssl_command="openssl ca \
         -name $entity \

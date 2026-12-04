@@ -10,10 +10,15 @@
 #       allowed values are 'ca' and 'subca'
 #     default value - 'subca'
 #
+# options
+#   --device SERIAL
+#     passed on to create crt: the security key the sign_by_entity's key is on
+#
 create_crt_pub_ssh() {
   local force=false
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hf --long help,force -n 'create crt_pub_ssh' -- "$@") || error "failed parsing options. use sca create crt_pub_ssh -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,device: -n 'create crt_pub_ssh' -- "$@") || error "failed parsing options. use sca create crt_pub_ssh -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -24,6 +29,10 @@ create_crt_pub_ssh() {
       -f | --force )
         force=true;
         shift
+      ;;
+      --device )
+        device=$2
+        shift;shift
       ;;
       -- )
         shift
@@ -37,10 +46,12 @@ create_crt_pub_ssh() {
 
   local entity=$1
   local sign_by_entity=${2:-subca}
-  log_detailed "create_crt_pub_ssh: start (entity='${entity}', sign_by_entity='${sign_by_entity}', force='${force}')"
+  log_detailed "create_crt_pub_ssh: start (entity='${entity}', sign_by_entity='${sign_by_entity}', force='${force}', device='${device}')"
   local use_force=''
   [ $force = true ] && use_force=' --force '
-  create crt $use_force ${entity} ${sign_by_entity}
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  create crt $use_force "${device_option[@]}" ${entity} ${sign_by_entity}
   local crt=$(display_crt ${entity})
   log_detailed "${crt}"
   log_detailed "create_crt_pub_ssh: finish (entity='${entity}', sign_by_entity='${sign_by_entity}', force='${force}')"

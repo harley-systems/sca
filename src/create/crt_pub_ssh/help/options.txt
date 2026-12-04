@@ -5,3 +5,6 @@ crt_pub_ssh_options:
                             documents. if entity is configured to use the a
                             security key, any existing key and certificate in
                             related security key slot will be replaced.
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the sign_by_entity's key (see sca
+                            create crt --help).
