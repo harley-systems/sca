@@ -301,6 +301,21 @@ A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
 (`skip` in `tests/hw/lib.sh`), with the reason. The test image is built by
 `tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the
 pushed commit: after `broker/Dockerfile` changes, the owner reruns `install.sh`.
+`yubikey-fixture status` shows the commit the image was built from
+(`image: sca-yubikey-fixture, built from <sha>`). To check that the image is
+current, find the last commit that changed what goes into it and check that the
+image's commit contains it:
+
+```bash
+changed="$(git log -1 --format=%H origin/main -- tools/yubikey-touch/broker/Dockerfile \
+  tools/yubikey-touch/broker/run-step tools/yubikey-touch/yubikey-fixture)"
+git merge-base --is-ancestor "$changed" <sha from status> && echo current
+```
+
+If the image's commit isn't in your clone (the owner may have built it from a
+local commit), or `status` says the commit is unknown, say so on the ticket
+rather than guessing. A `tests/hw/` test that skips for a missing tool usually
+means the image is stale.
 
 #### The FIDO2 SSH credential (one time, one touch)
 
