@@ -32,7 +32,7 @@ The security key command is one of the following:
   init      - first time initialization of security_key
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
-  openpgp_key - create and back up OpenPGP keys, and move them to the YubiKey
+  openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
@@ -57,6 +57,7 @@ Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git`
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
+- `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
 
 ```bash
@@ -77,7 +78,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [init](#sca-security_key-init) - first time initialization of security_key
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
-- [openpgp_key](#sca-security_key-openpgp_key) - create and back up OpenPGP keys, and move them to the YubiKey
+- [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
@@ -536,7 +537,8 @@ The security key openpgp_key command help
 
 The security key openpgp_key command creates an OpenPGP key with an offline
 master key, backs it up, and moves its subkeys to the YubiKey's OpenPGP applet,
-as in docs/gpg-yubikey.md section 3 option B. It needs no sca configuration.
+as in docs/gpg-yubikey.md section 3 option B, and sets the touch policies of
+the card's keys (section 4). It needs no sca configuration.
 
 create makes a certify-only master key that never expires, and a signing,
 an encryption and an authentication subkey, in the GnuPG home (GNUPGHOME). It
@@ -552,12 +554,23 @@ from the disk. It refuses when more than one YubiKey is attached (unless
 (unless --force), when there is no backup of the key (unless
 --no-backup-check), and when ed25519 keys meet firmware before 5.2.3. If any
 step fails it quits without saving, so the subkeys stay on the disk. It does
-not change the touch policy: see ykman openpgp keys set-touch.
+not change the touch policy: use touch for that.
+
+touch sets whether the signature (sig), encryption (dec), authentication (aut)
+or attestation (att) key, or all of them, needs a touch on the YubiKey for
+each use: on, off, or cached (a touch is good for 15 seconds). It needs the
+admin PIN and ykman, and refuses a key whose policy is fixed. --show prints
+each key's policy. ykman 5.6 and later shows policies only for the keys on the
+card, and never att, so with it touch only sets those: run to_card first.
+sca does not set fixed or cached-fixed, which only an OpenPGP reset undoes:
+use ykman openpgp keys set-touch for them.
 
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
-them to gpg through a pipe, never on a command line or to the log. If gpg is
-missing, install the OpenPGP packages with sca install --openpgp.
+them to gpg through a pipe, never on a command line or to the log. touch asks
+for the admin PIN once, or reads it from --admin-pin-file, and sends it to
+ykman on its stdin. If gpg or ykman is missing, install the OpenPGP packages
+with sca install --openpgp.
 ```
 
 **Syntax**
@@ -565,6 +578,8 @@ missing, install the OpenPGP packages with sca install --openpgp.
 ```text
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key create --name NAME --email EMAIL [<create_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key to_card [<to_card_options>]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<touch_options>] <sig|dec|aut|att|all> <on|off|cached>
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
 
 security_key_options:
 
@@ -599,6 +614,14 @@ to_card_options:
   --no-backup-check       - move the subkeys without a backup file
   --passphrase-file FILE  - read the key's passphrase from FILE (one line)
   --admin-pin-file FILE   - read the card's admin PIN from FILE (one line)
+
+touch_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey to act on, if more than one is attached
+  --admin-pin-file FILE   - read the card's admin PIN from FILE (one line),
+                            rather than asking for it
+  --show                  - print each key's touch policy, and change nothing
 ```
 
 **What it does:**
@@ -609,7 +632,11 @@ to_card_options:
 - `to_card` refuses, before writing anything, when: `--device` is not the serial of the card gpg sees; there is no `--device` and `ykman list --serials` shows more than one key (or ykman is missing); an ed25519 or cv25519 subkey meets firmware before 5.2.3 (`ykman info`); a target slot is filled and there is no `--force`; `master-and-subkeys.asc` in the backup folder is missing or holds another key and there is no `--no-backup-check`
 - `to_card` then runs one `gpg --edit-key <FPR> --command-fd 0 --status-fd 1` session: `key N`, `keytocard` and the slot (1 signature, 2 encryption, 3 authentication) for each subkey, then `save`. Any unexpected prompt, failure or repeated secret request makes it `quit` without saving, and it reports which slots were already written. Afterwards each subkey must be a card stub (`ssb>`)
 - Without `--passphrase-file` and `--admin-pin-file` sca never sees a secret: gpg's pinentry asks. With them, gpg runs with `--pinentry-mode loopback`; `create` passes the passphrase file to gpg, and `to_card` sends each secret through the `--command-fd` pipe only when gpg asks for it, never in argv, the environment of a command or `~/.sca/log`
-- Neither mode needs `sca config`, and the touch policy is left alone
+- `create` and `to_card` leave the touch policy alone
+- `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
+- `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
+- `touch --show` prints one `<key> <policy>` line per key, e.g. `sig on`
+- No mode needs `sca config`
 
 **Example:**
 ```bash
@@ -619,7 +646,8 @@ export GNUPGHOME="$(mktemp -d)"
 sca security_key openpgp_key create --name "Alice Example" --email alice@example.com
 # copy ~/.sca/keys/openpgp/<FPR>/ and $GNUPGHOME to an encrypted offline drive
 sca security_key openpgp_key to_card --device 12345678
-ykman openpgp keys set-touch sig on              # optional, see section 4
+sca security_key openpgp_key touch all on       # optional, see section 4
+sca security_key openpgp_key touch --show
 sca security_key openpgp_key create --name "CI Test" --email ci@example.com \
   --passphrase-file pass.txt --backup-dir ./backup
 sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \

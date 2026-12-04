@@ -6,7 +6,11 @@
 - `to_card` refuses, before writing anything, when: `--device` is not the serial of the card gpg sees; there is no `--device` and `ykman list --serials` shows more than one key (or ykman is missing); an ed25519 or cv25519 subkey meets firmware before 5.2.3 (`ykman info`); a target slot is filled and there is no `--force`; `master-and-subkeys.asc` in the backup folder is missing or holds another key and there is no `--no-backup-check`
 - `to_card` then runs one `gpg --edit-key <FPR> --command-fd 0 --status-fd 1` session: `key N`, `keytocard` and the slot (1 signature, 2 encryption, 3 authentication) for each subkey, then `save`. Any unexpected prompt, failure or repeated secret request makes it `quit` without saving, and it reports which slots were already written. Afterwards each subkey must be a card stub (`ssb>`)
 - Without `--passphrase-file` and `--admin-pin-file` sca never sees a secret: gpg's pinentry asks. With them, gpg runs with `--pinentry-mode loopback`; `create` passes the passphrase file to gpg, and `to_card` sends each secret through the `--command-fd` pipe only when gpg asks for it, never in argv, the environment of a command or `~/.sca/log`
-- Neither mode needs `sca config`, and the touch policy is left alone
+- `create` and `to_card` leave the touch policy alone
+- `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
+- `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
+- `touch --show` prints one `<key> <policy>` line per key, e.g. `sig on`
+- No mode needs `sca config`
 
 **Example:**
 ```bash
@@ -16,7 +20,8 @@ export GNUPGHOME="$(mktemp -d)"
 sca security_key openpgp_key create --name "Alice Example" --email alice@example.com
 # copy ~/.sca/keys/openpgp/<FPR>/ and $GNUPGHOME to an encrypted offline drive
 sca security_key openpgp_key to_card --device 12345678
-ykman openpgp keys set-touch sig on              # optional, see section 4
+sca security_key openpgp_key touch all on       # optional, see section 4
+sca security_key openpgp_key touch --show
 sca security_key openpgp_key create --name "CI Test" --email ci@example.com \
   --passphrase-file pass.txt --backup-dir ./backup
 sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \

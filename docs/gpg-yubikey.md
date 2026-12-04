@@ -8,8 +8,11 @@ one complete path: set up the card, keep the master key offline, move the
 subkeys to the card, and use it every day for files and Git. It also covers a
 backup YubiKey and what to do when something goes wrong.
 
-SCA automates only a few steps: installing the tools (1), Git signing (5.4)
-and SSH (5.5). The card and key setup is done by hand. SCA's CA uses the
+SCA automates most steps: installing the tools (1), the card PINs (2,
+`openpgp_init`), creating the keys and moving them to the card (3,
+`openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
+Git signing (5.4) and SSH (5.5), and the sections also show the manual way.
+Backup cards and recovery (6, 7) are done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
@@ -322,12 +325,38 @@ With a touch policy set, the YubiKey only signs, decrypts or authenticates
 after you touch it, so malware that knows your PIN still can't use the key
 without you noticing.
 
+**With sca:**
+
+```bash
+sca security_key openpgp_key touch all on       # asks for the admin PIN once
+sca security_key openpgp_key touch dec cached   # one key: sig, dec, aut or att
+sca security_key openpgp_key touch --show       # the policy of each key
+```
+
+`touch` sets the policy of one key, or of every key on the card (`all`), and
+prints the new policies as the card reports them. It needs `ykman` and no `sca`
+configuration. It asks for the admin PIN once, or reads it from
+`--admin-pin-file FILE`, and sends it to `ykman` on its stdin, so it never
+appears on a command line or in `~/.sca/log`. It stops at the first key that
+fails, so a wrong admin PIN costs one try. A key whose policy is already
+`fixed` or `cached-fixed` is refused before the PIN is asked for. `ykman` 5.6
+and later shows a touch policy only for a key on the card, and never for the
+attestation key (`att`), so move your keys to the card (section 3) first; `touch`
+sets and shows only the keys `ykman openpgp info` lists. With more
+than one YubiKey attached, pick one with `--device SERIAL`. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+**By hand:**
+
 ```bash
 ykman openpgp keys set-touch sig on     # asks for the admin PIN
 ykman openpgp keys set-touch dec on     # the encryption key is called dec
 ykman openpgp keys set-touch aut on
 ykman openpgp info                      # shows the touch policy of each key
 ```
+
+Leave out `ykman`'s `-a`/`--admin-pin` option: it puts the admin PIN on the
+command line, where other users of the machine can read it.
 
 `ykman openpgp info` (ykman 5.x) prints a block per key, and calls the
 encryption key the Decryption key:
@@ -350,9 +379,9 @@ Authentication key:
 |--------|---------|
 | `off` | No touch needed (default) |
 | `on` | Touch for every operation |
-| `fixed` | Like `on`, but can't be turned off again without [resetting the OpenPGP applet](#reset-the-openpgp-applet), which deletes the keys on the card |
+| `fixed` | Like `on`, but can't be turned off again without [resetting the OpenPGP applet](#reset-the-openpgp-applet), which deletes the keys on the card. `ykman` only: `sca` does not set it |
 | `cached` | Touch once, then no touch needed for 15 seconds |
-| `cached-fixed` | `cached`, and can't be changed without a reset |
+| `cached-fixed` | `cached`, and can't be changed without a reset. `ykman` only |
 
 `fixed` protects against someone who learns your admin PIN and switches touch
 off. The price is that changing your mind means resetting the applet and
@@ -625,8 +654,8 @@ Other things to keep in mind:
 - The OpenPGP PINs and the PIV PIN are separate. Blocking one does not block
   the other.
 - `ykman openpgp reset` and `ykman piv reset` each reset only their own applet.
-- Touch policies are set separately: `ykman openpgp keys set-touch` for
-  OpenPGP, the slot's policy for PIV (see
+- Touch policies are set separately: `sca security_key openpgp_key touch`
+  (or `ykman openpgp keys set-touch`) for OpenPGP, the slot's policy for PIV (see
   [YubiKey Setup](yubikey.md)).
 
 ## Tested On
