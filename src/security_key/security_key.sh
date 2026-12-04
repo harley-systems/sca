@@ -260,20 +260,20 @@ get_yubikey_pin_parameter() {
 # the path of the PIN file, for a pin-source= attribute in a PKCS#11 URI.
 # the PIN itself must never go in the URI: a URI is a command-line argument,
 # so the PIN would be readable in ps for as long as the call runs.
-# gated on the same pin policy as get_yubikey_pin_parameter, so a key that
-# needs no PIN still gets no attribute.
+# not gated on the pin policy, unlike get_yubikey_pin_parameter: the policy
+# decides whether the card checks the PIN, but ykcs11 wants a C_Login before
+# any private key operation either way. with pin policy never (the user, host
+# and service default) and no pin-source, openssl would prompt for a PIN sca
+# has, or fail with no terminal to prompt on.
 get_yubikey_pin_file_parameter() {
   local entity="$1"
   local pin_file=""
-  local entity_yubikey_pin_policy=$(eval echo \$${entity}_yubikey_pin_policy)
-  if [ "$entity_yubikey_pin_policy" = "always" ] || [ "$entity_yubikey_pin_policy" = "once" ]; then
-    local entity_pin_file=$(eval echo \$${entity}_yubikey_pin_file)
-    # -s, not -f: an empty PIN file means "no PIN" by the convention security
-    # key verify already follows. Pointing pin-source at it would make openssl
-    # log in with an empty PIN and fail, where returning nothing leaves openssl
-    # to prompt as it did before pin-source was used here.
-    [ -s "$entity_pin_file" ] && pin_file="$entity_pin_file"
-  fi
+  local entity_pin_file=$(eval echo \$${entity}_yubikey_pin_file)
+  # -s, not -f: an empty PIN file means "no PIN" by the convention security
+  # key verify already follows. Pointing pin-source at it would make openssl
+  # log in with an empty PIN and fail, where returning nothing leaves openssl
+  # to prompt as it did before pin-source was used here.
+  [ -s "$entity_pin_file" ] && pin_file="$entity_pin_file"
   echo "$pin_file"
 }
 ################################################################################

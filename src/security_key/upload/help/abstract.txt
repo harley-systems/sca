@@ -8,3 +8,9 @@ pairs. For example, yubikey 4 can keep 25 such pairs.
 Unless the force flag had been specified, the upload will fail in case the
 target security key storage slot has been already occupied by certificate/key.
 Forcing replacing the current values in the security key storage slot.
+
+After a certificate upload to a YubiKey, the slot's key is usable through
+PKCS#11, for example for TLS client authentication. The command then prints,
+on stderr, the PKCS#11 module to load on this host and the URI of the key
+(such as pkcs11:id=%01;type=private for slot 9a). The URI holds no PIN: the
+program using it asks for the PIN.

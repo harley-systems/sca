@@ -11,10 +11,11 @@ Step-by-step guides for common PKI operations using SCA.
 3. [Issue VPN Certificate](#issue-vpn-certificate)
 4. [Issue User Certificate](#issue-user-certificate)
 5. [Browser Client Certificates (mTLS)](#browser-client-certificates-mtls)
-6. [Renew Certificate](#renew-certificate)
-7. [Revoke Certificate](#revoke-certificate)
-8. [Add New Administrator](#add-new-administrator)
-9. [Deploy Certificates](#deploy-certificates)
+6. [Client Certificate on a YubiKey](#client-certificate-on-a-yubikey)
+7. [Renew Certificate](#renew-certificate)
+8. [Revoke Certificate](#revoke-certificate)
+9. [Add New Administrator](#add-new-administrator)
+10. [Deploy Certificates](#deploy-certificates)
 
 ---
 
@@ -196,6 +197,9 @@ Protect an internal web application so that only browsers holding a certificate
 issued by your sub-CA can reach it. The browser presents a `user` certificate,
 and NGINX checks it against the SCA root and sub-CA.
 
+To keep the user's private key on a YubiKey instead of in a `.p12` file, see
+[Client Certificate on a YubiKey](#client-certificate-on-a-yubikey).
+
 Paths below use the default layout: `<ca>` is the CA name, `<subca>` the sub-CA
 name and `<user>` the user name, as set with `sca config set`.
 
@@ -334,6 +338,145 @@ curl https://dashboards.mycompany.com/                   # 400, no client certif
 ```
 
 Delete `alice.pem` afterwards, because it holds the unencrypted private key.
+
+---
+
+## Client Certificate on a YubiKey
+
+The [Browser Client Certificates (mTLS)](#browser-client-certificates-mtls)
+flow puts the user's private key in a `.p12` file. This flow keeps the key on the
+user's YubiKey instead, in PIV slot **9a** (Authentication). TLS clients reach it
+through PKCS#11, and the key never leaves the YubiKey after it is uploaded. The
+server side is the same: see [Configure NGINX for mTLS](#4-configure-nginx-for-mtls).
+
+The same slot and key also work for SSH: see
+[`sca security_key piv_ssh`](commands/security_key.md#sca-security_key-piv_ssh).
+
+### 1. Configure the User
+
+On the user's machine, with their YubiKey attached:
+
+```bash
+sca config set user alice
+sca config set user use_security_key true
+sca config set user security_key_id 12345678   # the serial from 'sca security_key id'
+# pkcs11_id 01 (slot 9a) and security_key_type yubikey are the user defaults
+```
+
+Choose the PIN and touch policy before the key is made. They can't be changed
+afterwards without a new key:
+
+- `yubikey_pin_policy` defaults to `never`. Programs that use the key through
+  ykcs11 still ask for the PIN once per session, whatever this policy says.
+- `yubikey_touch_policy` defaults to `always`: every TLS handshake waits for a
+  touch. With `cached`, one touch covers the next 15 seconds.
+
+```bash
+sca config set user yubikey_touch_policy cached   # optional
+```
+
+### 2. Make the Key and the Request
+
+```bash
+# random PIN, PUK and management key for the YubiKey, saved to
+# ~/.sca/keys/<ca>/<subca>/users/alice/private/ (back them up offline).
+# create key needs them, so this comes first
+sca security_key init user
+
+# makes the key and uploads it to slot 9a
+sca create key user
+# signs the request with the key in slot 9a
+sca create csr user
+```
+
+`create key user` makes the key in a file and leaves it at
+`~/.sca/keys/<ca>/<subca>/users/alice/private/<ca>-<subca>-alice-key.pem`. That
+file is a copy of a key meant to never leave the token: back it up offline or
+delete it.
+
+### 3. Approve and Upload the Certificate
+
+The sub-CA holder approves the request. On their machine, the user is configured
+without a security key (the default):
+
+```bash
+# the sub-CA holder, with alice's CSR in place
+sca approve user
+```
+
+The user puts the certificate they get back at
+`~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem` and uploads it to
+the slot:
+
+```bash
+# the user, with their YubiKey attached
+sca security_key upload user crt
+```
+
+```
+the certificate is in slot 9a. to use its key through PKCS#11:
+  module: /usr/lib/x86_64-linux-gnu/libykcs11.so.2
+  key:    pkcs11:id=%01;type=private
+```
+
+When the sub-CA holder and the user are one person on one machine, `sca approve
+user` uploads the certificate itself (the user's YubiKey must be attached) and
+prints the same lines.
+
+The module is the one for this host. Where it is usually found:
+
+| Host | ykcs11 module |
+|------|---------------|
+| Debian/Ubuntu x86_64 (`ykcs11` package) | `/usr/lib/x86_64-linux-gnu/libykcs11.so.2` |
+| Debian/Ubuntu aarch64 | `/usr/lib/aarch64-linux-gnu/libykcs11.so.2` |
+| macOS, Homebrew (`yubico-piv-tool`) | `/opt/homebrew/lib/libykcs11.dylib` (Apple silicon), `/usr/local/lib/libykcs11.dylib` (Intel) |
+
+If sca can't find it, it says so and names the `ykcs11_module` setting to fix.
+OpenSC's `opensc-pkcs11.so` works too, now that the slot holds a certificate.
+
+### 4. Use the Key for TLS
+
+Never put the PIN in the URI (`pin-value=`): the URI is a command-line argument,
+which any local user can read with `ps`. Let the program ask for the PIN.
+
+**openssl** (needs the pkcs11 engine, `libengine-pkcs11-openssl`):
+
+```bash
+PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
+  openssl s_client -connect dashboards.mycompany.com:443 \
+    -engine pkcs11 -keyform engine -key 'pkcs11:id=%01;type=private' \
+    -cert ~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem
+# Enter PKCS#11 token PIN for YubiKey PIV #12345678:
+```
+
+A script can add `;pin-source=file:<pin file>` to the URI to read the PIN from
+the file `sca security_key init user` wrote. Only the file's name is then on the
+command line.
+
+**curl** (built with OpenSSL, and the same engine):
+
+```bash
+PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
+  curl --engine pkcs11 --key-type ENG --key 'pkcs11:id=%01;type=private' \
+    --cert ~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem \
+    https://dashboards.mycompany.com/
+```
+
+**Firefox** (optional):
+1. Settings → Privacy & Security → Certificates → Security Devices → Load
+2. Name it `YubiKey PIV` and pick the module path from step 3
+3. Visit the mTLS page, enter the PIN when asked and pick alice's certificate
+
+**Chrome on Linux** uses the NSS database at `~/.pki/nssdb`. With Chrome closed
+(`modutil` is in `libnss3-tools`):
+
+```bash
+modutil -dbdir sql:$HOME/.pki/nssdb -add "YubiKey PIV" \
+  -libfile /usr/lib/x86_64-linux-gnu/libykcs11.so.2
+```
+
+Newer OpenSSL setups may use [pkcs11-provider](https://github.com/latchset/pkcs11-provider)
+instead of the engine. sca doesn't set it up.
 
 ---
 
