@@ -68,7 +68,9 @@ soft_keys="${HOME}/soft-keys"
 }
 export serial_a serial_b engine_log piv_log soft_keys
 export -f opensc-tool ykman yubico-piv-tool openssl
-export security_key_wait_timeout=1
+# no security_key_wait_timeout: a wait for an absent key would take the default
+# 10 s (stdin is not a tty), which the 3 s limit below catches
+unset security_key_wait_timeout
 
 config="${HOME}/.sca/config/sca.config"
 fake_ykcs11="${HOME}/libykcs11.so"
@@ -132,6 +134,8 @@ assert_no_upload() {
   grep -q import-certificate "${piv_log}" 2>/dev/null && \
     fail "$1: the certificate was uploaded: $(cat "${piv_log}")"
   [[ "${err}" == *"please insert"* ]] && fail "$1: waited for a key: ${err}"
+  [[ "${err}" == *"detected insertion"* || "${err}" == *"security_key_wait_for"* ]] && \
+    fail "$1: waited for a key: ${err}"
   [ "${seconds}" -le 3 ] || fail "$1: took ${seconds} seconds"
   [[ "${err}" == *"${mgm_key}"* ]] && fail "$1: the management key is in the output"
 }

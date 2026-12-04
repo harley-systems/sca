@@ -109,6 +109,8 @@ step "approve -f --device ${YUBIKEY_FIXTURE_SERIAL} user (user key not attached)
   sca approve -f --device "${YUBIKEY_FIXTURE_SERIAL}" user
 grep -q "note: user's security key (serial 1) is not attached" "${work}/out" || \
   fail "approve with the user's key not attached: no note"
+grep -q "detected insertion\|security_key_wait_for" "${work}/out" && \
+  fail "approve with the user's key not attached: waited for the user's key"
 openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${user_crt}" || \
   fail "the user certificate approved without its key does not chain to the ca"
 
