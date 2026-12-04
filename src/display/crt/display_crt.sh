@@ -45,7 +45,7 @@ display_crt() {
     mapfile -d '' -t old_entity < <(config_get_values "$entity")
     log_detailed "display_crt: old_entity saved ${old_entity[*]@Q}"
     log_detailed "display_crt: temporarily setting configuration for ${entity} to ${entity_id}"
-    config_set "$entity" "$entity_id"
+    config_set_temporarily "$entity" "$entity_id"
   fi
 
   # Determine source: security key or disk
@@ -86,7 +86,7 @@ display_crt() {
 
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "display_crt: setting entity back for ${entity} to ${old_entity[*]@Q}"
-    config_set "${entity}" "${old_entity[@]}"
+    config_set_temporarily "${entity}" "${old_entity[@]}"
   fi
 
   log_detailed "display_crt: finish (entity=${entity}, entity_id=${entity_id}, old_entity_id=$old_entity_id)"

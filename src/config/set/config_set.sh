@@ -8,6 +8,8 @@
 config_set_persist() {
   local var_name="$1"
   local value="$2"
+  # config_set_temporarily sets values for this run only
+  [ "${config_set_no_persist:-false}" = true ] && return 0
   if [ -n "$config_file" ] && [ -f "$config_file" ]; then
     # quoted for sourcing and escaped for sed, so the value is saved as given
     local line="export ${var_name}_default=$(printf %q "${value}")"
@@ -98,6 +100,18 @@ config_set_help() {
 @@@HELP@@@
 
 SCA_HELP
+}
+################################################################################
+# set an entity's values for this run only, without saving them to the config
+# file, for commands that act on another entity id for a moment. if the command
+# then fails, the config file still holds the user's own entity
+#
+# parameters
+#   same as config_set
+#
+config_set_temporarily() {
+  local config_set_no_persist=true
+  config_set "$@"
 }
 ################################################################################
 # set a ca configuration settings
