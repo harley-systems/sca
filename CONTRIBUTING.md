@@ -318,9 +318,11 @@ rm /tmp/hwtest /tmp/hwtest.pub   # the test only needs the credential on the key
 Until then the test skips. No test creates, deletes or resets FIDO2
 credentials, or changes the FIDO2 PIN once one is set. `ssh-keygen -K`
 restores every key with the user-presence flag set, whatever it was created
-with, so the test signs with a copy that has the flag cleared. These stay untested, because they
-need a touch: `sca security_key fido2_ssh create`, a FIDO2 reset, and signing
-with a key that needs user presence (including a restored key as written).
+with, so the test signs with a copy that has the flag cleared, and checks that
+the signature's own flags say nobody touched the key. These stay untested,
+because they need a touch: `sca security_key fido2_ssh create`, a FIDO2 reset,
+and signing with a key that needs user presence (including a restored key as
+written).
 
 When a check can run on the test key, write a `tests/hw/` test and run it
 through the broker rather than sending the ticket to `human-qa`, and give QA

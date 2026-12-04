@@ -81,7 +81,8 @@ out="$(SSH_ASKPASS="${work}/askpass" SSH_ASKPASS_REQUIRE=force \
 rc=$?
 echo "${out}"
 retries_after="$(retries)"
-[ "${retries_after}" = "${retries_before}" ] || \
+# a right PIN puts the counter back to 8, so it may go up but never down
+[ "${retries_after:-0}" -ge "${retries_before}" ] || \
   fail "the FIDO2 PIN retries went from ${retries_before} to ${retries_after}: fido2_pin in" \
     "tests/hw/lib.sh is not the test key's PIN"
 [ ${rc} -ne 124 ] || skip "restore waited for a touch on this firmware"
@@ -187,16 +188,46 @@ rc=$?
 [ -s "${work}/sign/msg.sig" ] || fail "ssh-keygen -Y sign wrote no signature"
 
 echo "== ssh-keygen -Y verify"
-echo "hwtest no-touch-required $(cut -d' ' -f1,2 "${key}.pub")" > "${work}/sign/allowed_signers"
+# allowed_signers has no no-touch-required option, and -Y verify never checks
+# user presence: the signature's own flags are checked below
+echo "hwtest $(cut -d' ' -f1,2 "${key}.pub")" > "${work}/sign/allowed_signers"
 ssh-keygen -Y verify -f "${work}/sign/allowed_signers" -I hwtest -n "${application}" \
   -s "${work}/sign/msg.sig" < "${work}/sign/msg" || \
   fail "the signature does not verify against the restored public key"
-# without no-touch-required, verify wants user presence: this signature was
-# made without a touch, so it must be refused
-echo "hwtest $(cut -d' ' -f1,2 "${key}.pub")" > "${work}/sign/allowed_signers_touch"
-! ssh-keygen -Y verify -f "${work}/sign/allowed_signers_touch" -I hwtest -n "${application}" \
-  -s "${work}/sign/msg.sig" < "${work}/sign/msg" >/dev/null 2>&1 || \
+
+# the flags byte of an sk signature: the SSHSIG blob's last string is the
+# signature, which is its type, the signature itself, then the flags (uint8)
+# and the counter (uint32). prints the type and the flags byte.
+sig_flags() {
+  python3 - "$@" <<'PY'
+import base64
+import sys
+
+def text(data, pos):
+    n = int.from_bytes(data[pos:pos + 4], "big")
+    return data[pos + 4:pos + 4 + n], pos + 4 + n
+
+pem = open(sys.argv[1]).read().split("-----")[2]
+data = base64.b64decode("".join(pem.split()))
+if not data.startswith(b"SSHSIG"):
+    sys.exit("not an SSHSIG signature")
+pos = 6 + 4                                   # the magic and the version
+for _ in range(4):                            # the public key, namespace, reserved, hash
+    _, pos = text(data, pos)
+sig, _ = text(data, pos)
+sigtype, pos = text(sig, 0)
+_, pos = text(sig, pos)                       # the signature itself
+if pos + 5 != len(sig):
+    sys.exit("%s is not a FIDO2 signature" % sigtype.decode(errors="replace"))
+print("%s 0x%02x" % (sigtype.decode(errors="replace"), sig[pos]))
+PY
+}
+read -r sig_type sig_flags_byte < <(sig_flags "${work}/sign/msg.sig") || true
+[ -n "${sig_flags_byte:-}" ] || fail "could not read the flags of the signature"
+echo "signature: ${sig_type}, flags ${sig_flags_byte}"
+(( (sig_flags_byte & 0x01) == 0 )) || \
   fail "the signature claims user presence, but nobody touched the key"
+
 echo "changed" >> "${work}/sign/msg"
 ! ssh-keygen -Y verify -f "${work}/sign/allowed_signers" -I hwtest -n "${application}" \
   -s "${work}/sign/msg.sig" < "${work}/sign/msg" >/dev/null 2>&1 || \
