@@ -9,7 +9,7 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_ssh unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
       fido2_ssh )
@@ -27,6 +27,9 @@ _sca_security_key_complete() {
       init )
         _sca_security_key_init_complete $subcommand_index
       ;;
+      openpgp_git )
+        _sca_security_key_openpgp_git_complete $subcommand_index
+      ;;
       openpgp_ssh )
         _sca_security_key_openpgp_ssh_complete $subcommand_index
       ;;
@@ -43,45 +46,10 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_ssh unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
-}
-_sca_security_key_fido2_ssh_complete() {
-  local fido2_ssh_index=$1
-  local mode_index=$((fido2_ssh_index+1))
-  if [ $COMP_CWORD == $mode_index ]; then
-    suggestions=($(compgen -W "-h --help create restore" -- "$current_word"))
-    return
-  fi
-  local mode=${COMP_WORDS[$mode_index]}
-  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
-  case "$mode" in
-    create )
-      case "$previous_word" in
-        --output )
-          suggestions=($(compgen -f -- "$current_word"))
-        ;;
-        --application|--comment )
-          :
-        ;;
-        * )
-          suggestions=($(compgen -W "-h --help --non-resident --no-verify --application --comment --output" -- "$current_word"))
-        ;;
-      esac
-    ;;
-    restore )
-      case "$previous_word" in
-        --output-dir )
-          suggestions=($(compgen -d -- "$current_word"))
-        ;;
-        * )
-          suggestions=($(compgen -W "-h --help --output-dir" -- "$current_word"))
-        ;;
-      esac
-    ;;
-  esac
 }
 _sca_security_key_get_crt_complete() {
   local get_crt_index=$1
@@ -201,6 +169,31 @@ _sca_security_key_init_complete() {
         ;;
     esac
   fi
+}
+_sca_security_key_openpgp_git_complete() {
+  local openpgp_git_index=$1
+  local mode_index=$((openpgp_git_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help setup public_key" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$mode" in
+    setup )
+      suggestions=($(compgen -W "-h --help --local --no-tags -n --dry-run" -- "$current_word"))
+    ;;
+    public_key )
+      case "$previous_word" in
+        -o|--output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help -o --output" -- "$current_word"))
+        ;;
+      esac
+    ;;
+  esac
 }
 _sca_security_key_openpgp_ssh_complete() {
   local openpgp_ssh_index=$1
@@ -332,7 +325,7 @@ _sca_security_key_wait_for_complete() {
   local entity_index=$((wait_for_index+1))
   while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h --help --device --timeout" -- "$current_word"))
       return
     fi
     if [ "${COMP_WORDS[$entity_index]}" == --device ]; then
@@ -340,6 +333,10 @@ _sca_security_key_wait_for_complete() {
         _sca_security_key_device_complete
         return
       fi
+      entity_index=$((entity_index+1))
+    elif [ "${COMP_WORDS[$entity_index]}" == --timeout ]; then
+      # the value is a number of seconds: nothing to suggest, just skip it
+      [ $((entity_index+1)) == $COMP_CWORD ] && return
       entity_index=$((entity_index+1))
     fi
     entity_index=$((entity_index+1))

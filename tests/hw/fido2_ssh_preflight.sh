@@ -12,30 +12,15 @@
 # this may set the key's FIDO2 PIN to 123456 when none is set: run it only
 # through the fixture broker, against a test key:
 #   yubikey-fixture run tests/hw/fido2_ssh_preflight.sh "$(git rev-parse HEAD)" 4
-#
-# self-contained for now; once the broker's tests/hw/lib.sh is on this branch
-# it can use that instead.
 
-set -u
-
-if [ -z "${YUBIKEY_FIXTURE_SERIAL:-}" ]; then
-  echo "error: run this through the fixture broker (yubikey-fixture run ...)" >&2
-  exit 2
-fi
-
-fail() {
-  echo "FAIL: $*" >&2
-  exit 1
-}
-
-yk() {
-  ykman --device "${YUBIKEY_FIXTURE_SERIAL}" "$@"
-}
+# shellcheck source=tests/hw/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 echo "ykman: $(ykman --version 2>&1 | head -n 1)"
 
-# the source is read-only, so sca is built in a copy, with its own HOME
-work="$(mktemp -d)"
+# the source is read-only, so sca is built in a copy, with its own HOME. the
+# container's /tmp is a noexec tmpfs, where make can't run scripts/*.sh
+work="$(mktemp -d /var/tmp/sca-fido2.XXXXXX)" || fail "making a work folder under /var/tmp"
 cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "${work}/sca"
 make -C "${work}/sca" >/dev/null || fail "building sca"
 export HOME="${work}/home"
