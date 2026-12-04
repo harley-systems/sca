@@ -107,19 +107,19 @@ security_key_openpgp_init() {
   local current_admin_pin=$default_admin_pin
   local user_pin='' admin_pin='' reset_code=''
   if [ $roll = true ]; then
-    security_key_openpgp_init_get_pin current_admin_pin "current admin PIN" \
+    security_key_openpgp_get_pin $command current_admin_pin "current admin PIN" \
       --current-admin-pin-file "$current_admin_pin_file" false
     # a shorter one can't be right, and would cost an admin PIN try
-    security_key_openpgp_init_check_pin "current admin PIN" "$current_admin_pin" 8
+    security_key_openpgp_check_pin $command "current admin PIN" "$current_admin_pin" 8
   fi
-  security_key_openpgp_init_get_pin user_pin "new user PIN" --user-pin-file "$user_pin_file" true
-  security_key_openpgp_init_check_pin "new user PIN" "$user_pin" 6
+  security_key_openpgp_get_pin $command user_pin "new user PIN" --user-pin-file "$user_pin_file" true
+  security_key_openpgp_check_pin $command "new user PIN" "$user_pin" 6
   if [ $want_reset_code = true ]; then
-    security_key_openpgp_init_get_pin reset_code "new reset code" --reset-code-file "$reset_code_file" true
-    security_key_openpgp_init_check_pin "new reset code" "$reset_code" 8
+    security_key_openpgp_get_pin $command reset_code "new reset code" --reset-code-file "$reset_code_file" true
+    security_key_openpgp_check_pin $command "new reset code" "$reset_code" 8
   fi
-  security_key_openpgp_init_get_pin admin_pin "new admin PIN" --admin-pin-file "$admin_pin_file" true
-  security_key_openpgp_init_check_pin "new admin PIN" "$admin_pin" 8
+  security_key_openpgp_get_pin $command admin_pin "new admin PIN" --admin-pin-file "$admin_pin_file" true
+  security_key_openpgp_check_pin $command "new admin PIN" "$admin_pin" 8
   [ "$user_pin" = "$default_user_pin" ] && \
     error "$command: the new user PIN is the factory default. choose another one. "\
 "nothing was changed." 1
@@ -134,7 +134,7 @@ security_key_openpgp_init() {
   security_key_openpgp_init_done=()
   security_key_openpgp_init_card "$serial"
   local counters admin_tries user_tries_before
-  counters=$(security_key_openpgp_init_counters)
+  counters=$(security_key_openpgp_counters)
   admin_tries=${counters##* }
   user_tries_before=${counters%% *}
   log_detailed "$command: PIN retry counters before (user, reset code, admin): '$counters'"
@@ -165,7 +165,7 @@ security_key_openpgp_init() {
       log_detailed "$command: set-retries failed: '$ykman_output'"
       security_key_openpgp_init_card "$serial"
       local tries_after
-      tries_after=$(security_key_openpgp_init_counters)
+      tries_after=$(security_key_openpgp_counters)
       tries_after=${tries_after##* }
       if [[ "$tries_after" =~ ^[0-9]+$ ]] && [ "$tries_after" -lt "$admin_tries" ]; then
         error "$command: the card's admin PIN is not the factory default "\
@@ -191,7 +191,7 @@ security_key_openpgp_init() {
     security_key_openpgp_init_change "$serial" 1 "$default_user_pin" "$user_pin"
     user_rc=$?
     [ $user_rc = 0 ] || log_detailed "$command: the user PIN could not be changed "\
-"from the factory default (${security_key_openpgp_init_gpg_message:-rc $user_rc}); "\
+"from the factory default (${security_key_openpgp_gpg_message:-rc $user_rc}); "\
 "setting it with the admin PIN"
   fi
   [ $user_rc = 0 ] || security_key_openpgp_init_change "$serial" 2 "$current_admin_pin" "$user_pin"
@@ -200,7 +200,7 @@ security_key_openpgp_init() {
     2 )
       if [ ${#security_key_openpgp_init_done[@]} -eq 0 ]; then
         security_key_openpgp_init_card "$serial"
-        counters=$(security_key_openpgp_init_counters)
+        counters=$(security_key_openpgp_counters)
         error "$command: the card rejected the current admin PIN. nothing was "\
 "changed (${counters##* } admin PIN tries left)." 1
       fi
@@ -209,7 +209,7 @@ security_key_openpgp_init() {
       ;;
     * )
       security_key_openpgp_init_fail "gpg could not set the user PIN"\
-"${security_key_openpgp_init_gpg_message:+ (${security_key_openpgp_init_gpg_message})}."
+"${security_key_openpgp_gpg_message:+ (${security_key_openpgp_gpg_message})}."
       ;;
   esac
   echo "user PIN changed."
@@ -219,7 +219,7 @@ security_key_openpgp_init() {
   if [ $want_reset_code = true ]; then
     security_key_openpgp_init_change "$serial" 4 "$current_admin_pin" "$reset_code" || \
       security_key_openpgp_init_fail "gpg could not set the reset code"\
-"${security_key_openpgp_init_gpg_message:+ (${security_key_openpgp_init_gpg_message})}."
+"${security_key_openpgp_gpg_message:+ (${security_key_openpgp_gpg_message})}."
     echo "reset code set."
     security_key_openpgp_init_done+=("reset code set")
   fi
@@ -227,14 +227,14 @@ security_key_openpgp_init() {
   # 4. the admin PIN (passwd menu 3), last
   security_key_openpgp_init_change "$serial" 3 "$current_admin_pin" "$admin_pin" || \
     security_key_openpgp_init_fail "gpg could not change the admin PIN"\
-"${security_key_openpgp_init_gpg_message:+ (${security_key_openpgp_init_gpg_message})}."
+"${security_key_openpgp_gpg_message:+ (${security_key_openpgp_gpg_message})}."
   echo "admin PIN changed."
 
   # the card is changed: reading the counters back is not worth failing for,
   # so it runs in a subshell, which a failing read can only end
   gpgconf --kill scdaemon >/dev/null 2>&1
-  counters=$(security_key_openpgp_init_select "$serial" 2>/dev/null && \
-    security_key_openpgp_init_counters)
+  counters=$(security_key_openpgp_select_card $command "$serial" 2>/dev/null && \
+    security_key_openpgp_counters)
   log_detailed "$command: PIN retry counters after (user, reset code, admin): '$counters'"
   echo
   echo "the OpenPGP PINs of the YubiKey $serial are changed."
@@ -262,61 +262,6 @@ security_key_openpgp_init() {
 " does not store it."
   fi
   log_detailed "$command: finished (serial=$serial)"
-}
-################################################################################
-# reads a PIN into the variable named, from a file or the terminal
-#
-# parameters
-#   variable - the name of the variable to set
-#   label    - what the PIN is, for prompts and messages
-#   option   - the option that names its file, for messages
-#   file     - the file to read it from, or empty to ask for it
-#   confirm  - true to have it typed twice
-security_key_openpgp_init_get_pin() {
-  local variable="$1" label="$2" option="$3" file="$4" confirm="$5"
-  local command=security_key_openpgp_init
-  local value='' again=''
-  if [ -n "$file" ]; then
-    { [ -r "$file" ] && [ ! -d "$file" ]; } || \
-      error "$command: can't read the $label from '$file' ($option). nothing "\
-"was changed." 1
-    # read, not cat or $(...): no process, and only one newline is stripped
-    IFS= read -r -d '' value < "$file"
-    value=${value%$'\n'}
-  else
-    [ -t 0 ] || \
-      error "$command: the $label is needed, but $option was not given and "\
-"stdin is not a terminal to ask for it. nothing was changed." 1
-    IFS= read -r -s -p "Enter the $label: " value
-    echo >&2
-    if [ "$confirm" = true ]; then
-      IFS= read -r -s -p "Repeat the $label: " again
-      echo >&2
-      [ "$value" = "$again" ] || \
-        error "$command: the two entries of the $label don't match. nothing "\
-"was changed." 1
-    fi
-  fi
-  printf -v "$variable" '%s' "$value"
-}
-################################################################################
-# exits unless a new PIN is one line of min to 127 bytes
-#
-# parameters
-#   label - what the PIN is, for the message
-#   value - the PIN
-#   min   - its minimum length
-security_key_openpgp_init_check_pin() {
-  local label="$1" value="$2" min="$3"
-  local command=security_key_openpgp_init
-  [[ "$value" == *$'\n'* ]] && \
-    error "$command: the $label must be a single line. nothing was changed." 1
-  # the card counts bytes
-  local LC_ALL=C
-  if [ ${#value} -lt "$min" ] || [ ${#value} -gt 127 ]; then
-    error "$command: the $label must be $min to 127 characters long. nothing "\
-"was changed." 1
-  fi
 }
 ################################################################################
 # exits with the message and the steps that already succeeded, so the user
@@ -350,75 +295,23 @@ security_key_openpgp_init_fail() {
 #   serial - the yubikey serial, as ykman lists it
 security_key_openpgp_init_card() {
   gpgconf --kill scdaemon >/dev/null 2>&1
-  security_key_openpgp_init_select "$1" || \
+  security_key_openpgp_select_card security_key_openpgp_init "$1" || \
     security_key_openpgp_init_fail "gpg acts on the OpenPGP card with serial "\
-"'$security_key_openpgp_init_card_serial', not on the YubiKey $1, and could "\
+"'$security_key_openpgp_current_serial', not on the YubiKey $1, and could "\
 "not be switched to it. unplug the other security keys and retry."
-}
-################################################################################
-# reads gpg's current card, and switches to the one with the given serial if it
-# is another one. returns 1 if it is still another one.
-#
-# parameters
-#   serial - the yubikey serial, as ykman lists it
-security_key_openpgp_init_select() {
-  local serial=$((10#$1))
-  security_key_openpgp_read_card security_key_openpgp_init
-  security_key_openpgp_init_card_serial=$(security_key_openpgp_init_serial)
-  log_detailed "security_key_openpgp_init_select: gpg's card is "\
-"'$security_key_openpgp_init_card_serial', wanted '$serial'"
-  [ "$security_key_openpgp_init_card_serial" = "$serial" ] && return 0
-  command -v gpg-connect-agent >/dev/null 2>&1 || return 1
-  # the application ID: D27600012401, the OpenPGP version (the current card's
-  # first), 0006 for Yubico, the serial in BCD and 0000. SWITCHCARD is GnuPG
-  # 2.3 and later, SERIALNO --demand the fallback for 2.2. the AID field is
-  # looked up by name, as a reader name could hold a colon.
-  local current_version
-  current_version=$(printf '%s\n' "$security_key_openpgp_card_status" | \
-    awk -F: '$1 == "Reader" { for (i = 2; i < NF; i++) if ($i == "AID") { print substr($(i + 1), 13, 4); exit } }')
-  local version aid
-  for version in $current_version 0304 0303 0201; do
-    aid=$(printf 'D27600012401%s0006%08d0000' "$version" "$serial")
-    log_detailed "security_key_openpgp_init_select: switching to '$aid'"
-    gpg-connect-agent "SCD SWITCHCARD $aid" "SCD SERIALNO --demand=$aid" /bye >/dev/null 2>&1
-    security_key_openpgp_read_card security_key_openpgp_init
-    security_key_openpgp_init_card_serial=$(security_key_openpgp_init_serial)
-    [ "$security_key_openpgp_init_card_serial" = "$serial" ] && return 0
-  done
-  return 1
-}
-################################################################################
-# prints the serial of the card in security_key_openpgp_card_status, without
-# leading zeros, as ykman lists it
-security_key_openpgp_init_serial() {
-  local serial
-  serial=$(printf '%s\n' "$security_key_openpgp_card_status" | awk -F: '$1 == "serial" { print $2; exit }')
-  if [[ "$serial" =~ ^[0-9]{1,8}$ ]]; then
-    echo $((10#$serial))
-  else
-    printf '%s\n' "$serial"
-  fi
-}
-################################################################################
-# prints the PIN retry counters of the card in security_key_openpgp_card_status:
-# "<user PIN> <reset code> <admin PIN>"
-security_key_openpgp_init_counters() {
-  printf '%s\n' "$security_key_openpgp_card_status" | \
-    awk -F: '$1 == "pinretry" { print $2, $3, $4; exit }'
 }
 ################################################################################
 # runs one step of the gpg passwd menu on the card with the given serial.
 # returns 0 when gpg reports success, 2 when the card rejected the current PIN,
-# and 1 otherwise, with gpg's messages in security_key_openpgp_init_gpg_message.
+# and 1 otherwise, with gpg's messages in security_key_openpgp_gpg_message.
 #
 # the PINs reach gpg on its stdin, which the printf builtin writes, so they are
 # on no command line. under --pinentry-mode loopback every PIN prompt reads a
 # line from --command-fd: the current PIN first (the user PIN for menu 1, else
 # the admin PIN), then the new value and its repetition. should a gpg version
 # ask for the new value only once, the repetition is read at the menu, which
-# ignores any answer longer than one character, and q still ends it. success is
-# judged from the status lines, as gpg --change-pin exits 0 whatever the
-# outcome.
+# ignores any answer longer than one character, and q still ends it. the
+# outcome is judged by security_key_openpgp_gpg_pin_result.
 #
 # parameters
 #   serial      - the yubikey serial
@@ -428,24 +321,13 @@ security_key_openpgp_init_counters() {
 #   new_pin     - the new value
 security_key_openpgp_init_change() {
   local serial="$1" menu="$2"
-  security_key_openpgp_init_gpg_message=''
   security_key_openpgp_init_card "$serial"
   log_detailed "security_key_openpgp_init_change: gpg --change-pin, menu $menu"
   local output rc
   output=$(printf '%s\n' "$menu" "$3" "$4" "$4" q | \
     gpg --no-tty --pinentry-mode loopback --command-fd 0 --status-fd 1 --change-pin 2>&1)
   rc=$?
-  # the status lines name no PIN; the rest is gpg's messages
-  log_detailed "security_key_openpgp_init_change: rc=$rc, status:"\
-"'$(printf '%s\n' "$output" | grep -E '^\[GNUPG:\] (SC_OP_|BAD_PASSPHRASE)' | tr '\n' ' ')'"
-  if [ $rc = 0 ] && printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_SUCCESS' && \
-      ! printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_FAILURE'; then
-    return 0
-  fi
-  security_key_openpgp_init_gpg_message=$(printf '%s\n' "$output" | \
-    awk '/^gpg: / { sub(/^gpg: /, ""); printf "%s%s", sep, $0; sep = "; " }')
-  printf '%s\n' "$output" | grep -qE '^\[GNUPG:\] (SC_OP_FAILURE 2|BAD_PASSPHRASE)' && return 2
-  return 1
+  security_key_openpgp_gpg_pin_result security_key_openpgp_init_change $rc "$output"
 }
 security_key_openpgp_init_help() {
   cat <<'SCA_HELP'

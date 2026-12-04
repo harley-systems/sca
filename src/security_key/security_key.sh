@@ -14,7 +14,7 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
+    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
@@ -22,8 +22,8 @@ security_key() {
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
 supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
-'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'piv_ssh', 'unblock_pin',
-'upload', 'verify', and 'wait_for'.
+'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'openpgp_unblock_pin', 'otp_chalresp',
+'piv_ssh', 'unblock_pin', 'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -576,4 +576,140 @@ security_key_openpgp_select_device() {
     error "$command: no security key with serial '$device' is attached "\
 "(attached: $serials)." 1
   printf '%s\n' "$device"
+}
+################################################################################
+# reads a PIN into the variable named, from a file or the terminal.
+# shared by the security_key openpgp_* commands that set PINs.
+#
+# parameters
+#   command  - the command name the messages start with
+#   variable - the name of the variable to set
+#   label    - what the PIN is, for prompts and messages
+#   option   - the option that names its file, for messages
+#   file     - the file to read it from, or empty to ask for it
+#   confirm  - true to have it typed twice
+security_key_openpgp_get_pin() {
+  local command="$1" variable="$2" label="$3" option="$4" file="$5" confirm="$6"
+  local value='' again=''
+  if [ -n "$file" ]; then
+    { [ -r "$file" ] && [ ! -d "$file" ]; } || \
+      error "$command: can't read the $label from '$file' ($option). nothing "\
+"was changed." 1
+    # read, not cat or $(...): no process, and only one newline is stripped
+    IFS= read -r -d '' value < "$file"
+    value=${value%$'\n'}
+  else
+    [ -t 0 ] || \
+      error "$command: the $label is needed, but $option was not given and "\
+"stdin is not a terminal to ask for it. nothing was changed." 1
+    IFS= read -r -s -p "Enter the $label: " value
+    echo >&2
+    if [ "$confirm" = true ]; then
+      IFS= read -r -s -p "Repeat the $label: " again
+      echo >&2
+      [ "$value" = "$again" ] || \
+        error "$command: the two entries of the $label don't match. nothing "\
+"was changed." 1
+    fi
+  fi
+  printf -v "$variable" '%s' "$value"
+}
+################################################################################
+# exits unless a PIN is one line of min to 127 bytes
+#
+# parameters
+#   command - the command name the messages start with
+#   label   - what the PIN is, for the message
+#   value   - the PIN
+#   min     - its minimum length
+security_key_openpgp_check_pin() {
+  local command="$1" label="$2" value="$3" min="$4"
+  [[ "$value" == *$'\n'* ]] && \
+    error "$command: the $label must be a single line. nothing was changed." 1
+  # the card counts bytes
+  local LC_ALL=C
+  if [ ${#value} -lt "$min" ] || [ ${#value} -gt 127 ]; then
+    error "$command: the $label must be $min to 127 characters long. nothing "\
+"was changed." 1
+  fi
+}
+################################################################################
+# reads gpg's current card, and switches to the one with the given serial if it
+# is another one. returns 1 if it is still another one, with that card's serial
+# in security_key_openpgp_current_serial for the caller's message.
+#
+# parameters
+#   command - the command name the messages start with
+#   serial  - the yubikey serial, as ykman lists it
+security_key_openpgp_select_card() {
+  local command="$1"
+  local serial=$((10#$2))
+  security_key_openpgp_read_card "$command"
+  security_key_openpgp_current_serial=$(security_key_openpgp_card_serial)
+  log_detailed "security_key_openpgp_select_card: gpg's card is "\
+"'$security_key_openpgp_current_serial', wanted '$serial'"
+  [ "$security_key_openpgp_current_serial" = "$serial" ] && return 0
+  command -v gpg-connect-agent >/dev/null 2>&1 || return 1
+  # the application ID: D27600012401, the OpenPGP version (the current card's
+  # first), 0006 for Yubico, the serial in BCD and 0000. SWITCHCARD is GnuPG
+  # 2.3 and later, SERIALNO --demand the fallback for 2.2. the AID field is
+  # looked up by name, as a reader name could hold a colon.
+  local current_version
+  current_version=$(printf '%s\n' "$security_key_openpgp_card_status" | \
+    awk -F: '$1 == "Reader" { for (i = 2; i < NF; i++) if ($i == "AID") { print substr($(i + 1), 13, 4); exit } }')
+  local version aid
+  for version in $current_version 0304 0303 0201; do
+    aid=$(printf 'D27600012401%s0006%08d0000' "$version" "$serial")
+    log_detailed "security_key_openpgp_select_card: switching to '$aid'"
+    gpg-connect-agent "SCD SWITCHCARD $aid" "SCD SERIALNO --demand=$aid" /bye >/dev/null 2>&1
+    security_key_openpgp_read_card "$command"
+    security_key_openpgp_current_serial=$(security_key_openpgp_card_serial)
+    [ "$security_key_openpgp_current_serial" = "$serial" ] && return 0
+  done
+  return 1
+}
+################################################################################
+# prints the serial of the card in security_key_openpgp_card_status, without
+# leading zeros, as ykman lists it
+security_key_openpgp_card_serial() {
+  local serial
+  serial=$(printf '%s\n' "$security_key_openpgp_card_status" | awk -F: '$1 == "serial" { print $2; exit }')
+  if [[ "$serial" =~ ^[0-9]{1,8}$ ]]; then
+    echo $((10#$serial))
+  else
+    printf '%s\n' "$serial"
+  fi
+}
+################################################################################
+# prints the PIN retry counters of the card in security_key_openpgp_card_status:
+# "<user PIN> <reset code> <admin PIN>"
+security_key_openpgp_counters() {
+  printf '%s\n' "$security_key_openpgp_card_status" | \
+    awk -F: '$1 == "pinretry" { print $2, $3, $4; exit }'
+}
+################################################################################
+# judges the output of a gpg PIN dialog (--change-pin, or --card-edit with
+# unblock) run with --status-fd 1. returns 0 when gpg reports success, 2 when
+# the card rejected the current PIN, and 1 otherwise, with gpg's messages in
+# security_key_openpgp_gpg_message. success is judged from the status lines,
+# as gpg exits 0 whatever the outcome. logs the status lines, which name no
+# PIN, and nothing else.
+#
+# parameters
+#   command - the command name the log line starts with
+#   rc      - gpg's exit code
+#   output  - gpg's stdout and stderr
+security_key_openpgp_gpg_pin_result() {
+  local command="$1" rc="$2" output="$3"
+  security_key_openpgp_gpg_message=''
+  log_detailed "$command: rc=$rc, status:"\
+"'$(printf '%s\n' "$output" | grep -E '^\[GNUPG:\] (SC_OP_|BAD_PASSPHRASE)' | tr '\n' ' ')'"
+  if [ "$rc" = 0 ] && printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_SUCCESS' && \
+      ! printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_FAILURE'; then
+    return 0
+  fi
+  security_key_openpgp_gpg_message=$(printf '%s\n' "$output" | \
+    awk '/^gpg: / { sub(/^gpg: /, ""); printf "%s%s", sep, $0; sep = "; " }')
+  printf '%s\n' "$output" | grep -qE '^\[GNUPG:\] (SC_OP_FAILURE 2|BAD_PASSPHRASE)' && return 2
+  return 1
 }

@@ -11,8 +11,9 @@ backup YubiKey and what to do when something goes wrong.
 SCA automates most steps: installing the tools (1), the card PINs (2,
 `openpgp_init`), creating the keys and moving them to the card (3,
 `openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
-Git signing (5.4) and SSH (5.5), and the sections also show the manual way.
-Backup cards and recovery (6, 7) are done by hand. SCA's CA uses the
+Git signing (5.4) and SSH (5.5), a backup card (6, `openpgp_key to_card
+--from-backup`) and a blocked user PIN (7, `openpgp_unblock_pin`), and the
+sections also show the manual way. The rest of recovery is done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
@@ -577,6 +578,25 @@ is *not* on a card is a real secret key.
 
 `gpg --card-status` shows the remaining tries under "PIN retry counter" (user
 PIN, reset code, admin PIN).
+
+#### With sca
+
+```bash
+sca security_key openpgp_unblock_pin                # with the admin PIN
+sca security_key openpgp_unblock_pin --reset-code   # with the reset code instead
+```
+
+It asks for the admin PIN (or the reset code) and a new user PIN, typed twice,
+and prints the retry counters at the end. If the user PIN isn't blocked, or the
+admin PIN has one try left, it asks before going on (`--yes` skips the
+question). With no admin PIN or reset code tries left, it stops and changes
+nothing: see [Blocked admin PIN](#blocked-admin-pin). The YubiKey puts the user
+PIN retry counter back to 3; set it again as in [Retries](#retries) if you use
+another value. For unattended use, `--admin-pin-file`, `--reset-code-file` and
+`--user-pin-file` read the PINs from files, and `--device SERIAL` picks the key;
+see [the command reference](commands/security_key.md#sca-security_key-openpgp_unblock_pin).
+
+#### By hand
 
 With the **admin PIN**:
 

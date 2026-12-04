@@ -34,6 +34,7 @@ The security key command is one of the following:
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
+  openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
@@ -57,6 +58,7 @@ Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git`
 - `get_crt`, `init`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
+- `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
@@ -81,6 +83,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
 - [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
+- [openpgp_unblock_pin](#sca-security_key-openpgp_unblock_pin) - unblock the OpenPGP user PIN with the admin PIN or reset code
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
 - [piv_ssh](#sca-security_key-piv_ssh) - set up SSH with an entity's PIV key, and print its SSH public key
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
@@ -760,6 +763,81 @@ sca security_key openpgp_ssh public_key -o ~/.ssh/id_gpg.pub
 ```
 
 See [SSH with a YubiKey](../ssh-yubikey-options.md#openpgp-gpg-agent-ssh) for when to choose OpenPGP, and [GPG with a YubiKey](../gpg-yubikey.md#3-keys) to put an authentication key on the card.
+
+---
+
+## sca security_key openpgp_unblock_pin
+
+```text
+The security key openpgp_unblock_pin command help
+
+The security key openpgp_unblock_pin command unblocks the user PIN of the
+YubiKey's OpenPGP applet, which three wrong tries block, and sets a new one.
+It needs no sca configuration, and leaves the PIV PIN and PUK alone (sca
+security_key unblock_pin unblocks those).
+
+By default it unblocks with the admin PIN. With --reset-code it uses the
+reset code instead (set by sca security_key openpgp_init --reset-code). The new
+user PIN is typed twice.
+
+It reads the PIN retry counters first. If the user PIN isn't blocked, or the
+admin PIN has one try left, it asks before going on; without a terminal to ask,
+it stops unless --yes is given. If the admin PIN or reset code has no tries
+left, it stops: see Reset the OpenPGP applet in docs/gpg-yubikey.md. It prints
+the retry counters at the end.
+
+No PIN is ever put on a command line, in the log or in a file: gpg gets them on
+its stdin. sca does not store the PINs.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_unblock_pin [<openpgp_unblock_pin_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_unblock_pin_options:
+
+  -h, --help          - print this help
+  -y, --yes           - go on without asking when the user PIN isn't blocked
+                        or the admin PIN has one try left
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --reset-code        - unblock with the reset code instead of the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --admin-pin-file FILE  - the admin PIN. not with --reset-code
+  --reset-code-file FILE - the reset code; implies --reset-code
+  --user-pin-file FILE   - the new user PIN (6 to 127 characters)
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials` (`--device SERIAL` when more than one is attached), and gpg's current OpenPGP card must have that serial, or be switched to it; otherwise it refuses, so another key is never touched
+- Asks for the admin PIN, or the reset code with `--reset-code`, and the new user PIN (twice), or reads them from the `--*-file` options, and checks them before touching the card: the admin PIN and reset code 8 to 127 characters, the new user PIN 6 to 127 and not `123456`, each a single line
+- Reads the PIN retry counters. With no admin PIN (or reset code) tries left, it stops. If the user PIN isn't blocked, or the admin PIN has one try left, it asks before going on; `--yes` skips the question, and without a terminal it stops unless `--yes` is given
+- Unblocks with `gpg --change-pin` (menu 2, the admin PIN) or `gpg --card-edit` (`unblock`, the reset code) under `--pinentry-mode loopback`, the PINs on its stdin
+- Prints the retry counters read back from the card. The YubiKey puts the user PIN counter back to 3 when it is unblocked; the command says so when that is lower than the others
+
+**Example:**
+```bash
+sca security_key openpgp_unblock_pin                # asks for the admin PIN and a new user PIN
+sca security_key openpgp_unblock_pin --reset-code   # with the reset code instead
+gpg --card-status                                   # "PIN retry counter : 3 5 5"
+```
+
+Unattended, with the PINs in files:
+```bash
+sca security_key openpgp_unblock_pin --device 12345678 \
+  --admin-pin-file admin.pin --user-pin-file user.pin
+```
+
+See [GPG with a YubiKey](../gpg-yubikey.md#blocked-user-pin) for the manual steps.
 
 ---
 

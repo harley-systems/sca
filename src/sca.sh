@@ -105,7 +105,8 @@ sca() {
   if [ ! -f ${config_file} ]; then
     # install (the bootstrap command) and completion (only prints a script)
     # need no configuration, whatever their options. nor do security_key
-    # openpgp_ssh, openpgp_git, openpgp_key and openpgp_init, which use gpg
+    # openpgp_ssh, openpgp_git, openpgp_key, openpgp_init and
+    # openpgp_unblock_pin, which use gpg
     # (and git or ykman), and otp_chalresp, which uses ykman, and no CA
     # settings; every other security_key command does.
     case "$verb" in
@@ -115,7 +116,7 @@ sca() {
             ! { [ "$verb" = security_key ] && \
                 { [ "$2" = openpgp_ssh ] || [ "$2" = openpgp_git ] || \
                   [ "$2" = openpgp_key ] || [ "$2" = openpgp_init ] || \
-                  [ "$2" = otp_chalresp ]; }; }; then
+                  [ "$2" = openpgp_unblock_pin ] || [ "$2" = otp_chalresp ]; }; }; then
           error "the sca configuration file ${config_file} doesn't
 exist. if this is the first time run, make sure to run
 
