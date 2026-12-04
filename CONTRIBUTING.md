@@ -297,6 +297,13 @@ key or change its PIN: it is a test key. Nothing can touch the key, so use
 touch policy `never` (the touch fixture, which could, is out of service).
 `make check` does not run `tests/hw/`.
 
+In the test's container `/src` is read-only and `/tmp` is mounted noexec,
+so a test that needs sca calls `build_sca` from `tests/hw/lib.sh` and runs
+`sca` (or `${SCA_BUILD}/build/sca.sh`, where a shell function won't do, as
+with `timeout`). Anything else the test runs, such as a shim or an askpass
+script, goes in a folder from `dir="$(exec_dir NAME)" || exit 1`, under
+`/state`, which the broker deletes after the run.
+
 A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
 (`skip` in `tests/hw/lib.sh`), with the reason. The test image is built by
 `tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the

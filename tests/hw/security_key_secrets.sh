@@ -15,14 +15,11 @@ echo "yubico-piv-tool: $(yubico-piv-tool --version 2>&1 | head -n 1)"
 echo "opensc: $(opensc-tool --info 2>&1 | head -n 1)"
 echo "ykman: $(ykman --version 2>&1 | head -n 1)"
 
-# the source is read-only, so sca is built in a copy (in /tmp, which is
-# mounted noexec: the Makefile runs its scripts with bash, so that's fine)
-work="$(mktemp -d)"
-cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "${work}/sca"
-make -C "${work}/sca" >/dev/null || fail "building sca"
+build_sca
 sca() {
-  bash "${work}/sca/build/sca.sh" -d "$@"
+  bash "${SCA_BUILD}/build/sca.sh" -d "$@"
 }
+work="$(exec_dir secrets)" || exit 1
 
 # every yubico-piv-tool and pkcs11-tool call sca makes is recorded with its
 # argv, then handed to the real tool

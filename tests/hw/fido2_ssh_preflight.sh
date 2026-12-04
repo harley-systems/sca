@@ -18,16 +18,11 @@
 
 echo "ykman: $(ykman --version 2>&1 | head -n 1)"
 
-# the source is read-only, so sca is built in a copy, with its own HOME. the
-# container's /tmp is a noexec tmpfs, where make can't run scripts/*.sh
-work="$(mktemp -d /var/tmp/sca-fido2.XXXXXX)" || fail "making a work folder under /var/tmp"
-cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "${work}/sca"
-make -C "${work}/sca" >/dev/null || fail "building sca"
+# sca, with its own HOME
+build_sca
+work="$(exec_dir fido2)" || exit 1
 export HOME="${work}/home"
 mkdir -p "${HOME}"
-sca() {
-  bash "${work}/sca/build/sca.sh" "$@"
-}
 sca config create all >/dev/null 2>&1 || fail "config create all"
 
 ssh() {
