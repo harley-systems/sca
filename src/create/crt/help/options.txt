@@ -6,9 +6,9 @@ crt_options:
                             up the old one. the old one is backed up only once
                             the new one has been signed, so a failed signing
                             leaves it untouched. if the entity is configured to
-                            use security key, and there is an existing
-                            certificate in a security key slot, it will be
-                            replaced.
+                            use security key, its key is attached, and there is
+                            an existing certificate in a security key slot, it
+                            will be replaced.
   --device SERIAL         - sign with the security key with this serial: the
                             one holding the sign_by_entity's key. it wins over
                             the sign_by_entity's security_key_id. when more

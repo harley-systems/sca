@@ -7,7 +7,9 @@
 #   - approve --device SERIAL user signs a certificate that chains to the ca;
 #   - create crl --device SERIAL subca signs a crl that verifies;
 #   - approve --device 1 user is refused, and no pin is tried: the pin retry
-#     counter is unchanged.
+#     counter is unchanged;
+#   - approve --device SERIAL user, with the user on a security key that is
+#     not attached, succeeds and notes that the upload was skipped (#299).
 # the broker sees one key, so refusing two keys with none chosen is covered
 # offline only (tests/test_sign_device.sh).
 #
@@ -98,6 +100,19 @@ grep -q "no security key with serial '1' is attached" "${work}/out" || \
 tries_after="$(pin_tries)"
 echo "pin tries left: before ${tries_before}, after ${tries_after}"
 [ "${tries_before}" = "${tries_after}" ] || fail "approve --device 1 spent a pin try"
+
+# the user's key is configured but not attached (#299): approve signs on the
+# test key, does not wait for the user's key, and says the upload was skipped
+step "user on security key 1" sca config set user use_security_key true
+step "user security_key_id 1" sca config set user security_key_id 1
+step "approve -f --device ${YUBIKEY_FIXTURE_SERIAL} user (user key not attached)" \
+  sca approve -f --device "${YUBIKEY_FIXTURE_SERIAL}" user
+grep -q "note: user's security key (serial 1) is not attached" "${work}/out" || \
+  fail "approve with the user's key not attached: no note"
+grep -q "detected insertion\|security_key_wait_for" "${work}/out" && \
+  fail "approve with the user's key not attached: waited for the user's key"
+openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${user_crt}" || \
+  fail "the user certificate approved without its key does not chain to the ca"
 
 yk piv reset -f >/dev/null
 echo "PASS"

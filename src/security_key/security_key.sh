@@ -573,6 +573,26 @@ security_key_signing_key() {
   printf '%s\tpkcs11:%sid=%%%s;type=private\n' "$module" "$token" "$entity_pkcs11_id"
 }
 ################################################################################
+# returns 0 when the security key with the given serial is attached now, and 1
+# otherwise. the attached keys are listed once: unlike security_key_wait_for,
+# this never prompts for a key or waits for one.
+#
+# parameters
+#   entity - the entity whose security_key_type the keys are listed with
+#   serial - the serial to look for, matched exactly
+security_key_attached() {
+  local entity="$1"
+  local serial="$2"
+  [ -z "$serial" ] && return 1
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  local type_option=()
+  [ -n "$entity_security_key_type" ] && \
+    type_option=(--security-key-type "$entity_security_key_type")
+  local ids=$(security_key_id "${type_option[@]}")
+  log_detailed "security_key_attached: entity:'$entity' serial:'$serial' attached:'$ids'"
+  printf '%s\n' "$ids" | awk -v want="$serial" '$1 == want { found = 1 } END { exit !found }'
+}
+################################################################################
 # exits, naming the first missing one, unless all the given tools are found.
 # shared by the security_key openpgp_* commands.
 #
