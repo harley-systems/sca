@@ -7,6 +7,8 @@
 # present. the broker only runs pushed commits, so it stops (exit 2) when HEAD
 # is on no remote branch. prints PASS, SKIP or FAIL for each line of the suite,
 # then a summary, and exits 1 if any test failed or the broker refused a run.
+# a failed run's output follows its line, indented. so does probe.sh's, always:
+# it only reports the test key's state, and that is what it is run for.
 #
 # before the first run it checks that the broker's test image was built from a
 # commit that contains the last change to what goes into it (image_paths), as
@@ -125,7 +127,8 @@ while read -r line <&3 || [ -n "${line}" ]; do
       failed=$((failed + 1))
       ;;
   esac
-  if [ "${code}" -ne 0 ] && [ "${code}" -ne 77 ] && [ -n "${output}" ]; then
+  if { [ "${name}" = probe.sh ] || { [ "${code}" -ne 0 ] && [ "${code}" -ne 77 ]; }; } \
+      && [ -n "${output}" ]; then
     while IFS= read -r out; do
       echo "    ${out}"
     done <<<"${output}"

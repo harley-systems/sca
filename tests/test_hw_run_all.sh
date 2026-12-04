@@ -2,7 +2,8 @@
 # tests/hw/run-all.sh (make check-hw): skips cleanly without a broker or test
 # key, stops before any run when HEAD isn't pushed, runs tests/hw/suite in
 # order (a pair line as one run), maps exit codes to PASS, SKIP and FAIL, and
-# warns when the broker's test image is stale or can't be checked.
+# warns when the broker's test image is stale or can't be checked. probe.sh's
+# output is always shown, indented under its PASS line.
 #
 # the broker client is a stub (YUBIKEY_FIXTURE_CLIENT) that logs its argv and
 # answers from files in ${STUB_DIR}: status (its output), status_exit, and for
@@ -69,6 +70,7 @@ echo "FROM debian:stable-slim" > "${repo}/tools/yubikey-touch/broker/Dockerfile"
 cat > "${repo}/tests/hw/suite" <<'SUITE'
 # a comment
 
+probe.sh   # reports
 one.sh
 two.sh   # a comment after a test
 before.sh after.sh
@@ -83,6 +85,7 @@ git -C "${repo}" remote add origin "${HOME}/origin.git"
 git -C "${repo}" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "${repo}" fetch -q origin
 sha="$(git -C "${repo}" rev-parse HEAD)"
+printf '== versions\nykman 5.6.1\n== counters\npiv_pin_tries=3\n' > "${stub}/out/probe.sh"
 
 # run_all [ENV=VALUE...] - run the runner in the throwaway repo; sets status,
 # out and calls (the stub's log)
@@ -131,19 +134,25 @@ present_status 4 ", busy"
 run_all
 assert_eq 0 "${status}" "all passing exits 0"
 assert_eq "status
+run tests/hw/probe.sh ${sha} 4
 run tests/hw/one.sh ${sha} 4
 run tests/hw/two.sh ${sha} 4
 run tests/hw/before.sh ${sha} 4 tests/hw/after.sh
 run tests/hw/three.sh ${sha} 4
 run tests/hw/four.sh ${sha} 4" "${calls}" "runs in suite order, a pair as one run, with the full sha"
 assert_eq 40 "${#sha}" "the sha is the full one"
-assert_eq "PASS  one.sh
+assert_eq "PASS  probe.sh
+    == versions
+    ykman 5.6.1
+    == counters
+    piv_pin_tries=3
+PASS  one.sh
 PASS  two.sh
 PASS  before.sh after.sh
 PASS  three.sh
 PASS  four.sh
 
-5 passed, 0 skipped, 0 failed" "${out}" "all passing output"
+6 passed, 0 skipped, 0 failed" "${out}" "all passing output: the probe's output, indented, and no other"
 
 # --- PASS, SKIP, FAIL and refused
 printf 'checking\nSKIP: no ssh-keygen in the image\n' > "${stub}/out/two.sh"
@@ -155,7 +164,12 @@ echo 125 > "${stub}/code/three.sh"
 present_status 4
 run_all
 assert_eq 1 "${status}" "a failure exits 1"
-assert_eq "PASS  one.sh
+assert_eq "PASS  probe.sh
+    == versions
+    ykman 5.6.1
+    == counters
+    piv_pin_tries=3
+PASS  one.sh
 SKIP  two.sh: no ssh-keygen in the image
 FAIL  before.sh after.sh (exit 1)
     step one
@@ -164,14 +178,14 @@ FAIL  three.sh: refused by the broker: slot 4 is busy
     yubikey-fixture: slot 4 is busy
 PASS  four.sh
 
-2 passed, 1 skipped, 2 failed" "${out}" "mixed output"
-assert_eq 6 "$(wc -l <<<"${calls}")" "keeps going after a failure"
+3 passed, 1 skipped, 2 failed" "${out}" "mixed output"
+assert_eq 7 "$(wc -l <<<"${calls}")" "keeps going after a failure"
 
 # --- a skip alone doesn't fail the run
 rm -f "${stub}/code/before.sh" "${stub}/code/three.sh"
 run_all
 assert_eq 0 "${status}" "skips alone exit 0"
-assert_eq "4 passed, 1 skipped, 0 failed" "$(tail -n 1 <<<"${out}")" "skip summary"
+assert_eq "5 passed, 1 skipped, 0 failed" "$(tail -n 1 <<<"${out}")" "skip summary"
 
 # --- a refused run alone fails it
 echo 125 > "${stub}/code/one.sh"
@@ -183,7 +197,7 @@ rm -f "${stub}/code/"*
 present_status 7
 run_all HW_SLOT=7
 assert_eq 0 "${status}" "HW_SLOT=7 exits 0"
-assert_eq "run tests/hw/one.sh ${sha} 7" "$(sed -n 2p <<<"${calls}")" "HW_SLOT=7 in the runs"
+assert_eq "run tests/hw/probe.sh ${sha} 7" "$(sed -n 2p <<<"${calls}")" "HW_SLOT=7 in the runs"
 run_all HW_SLOT=4
 assert_eq "status" "${calls}" "HW_SLOT=4 skips when only slot 7 is present"
 
@@ -210,18 +224,24 @@ git -C "${repo}" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "${repo}" fetch -q origin
 sha="$(git -C "${repo}" rev-parse HEAD)"
 all_calls="status
+run tests/hw/probe.sh ${sha} 4
 run tests/hw/one.sh ${sha} 4
 run tests/hw/two.sh ${sha} 4
 run tests/hw/before.sh ${sha} 4 tests/hw/after.sh
 run tests/hw/three.sh ${sha} 4
 run tests/hw/four.sh ${sha} 4"
-all_passed="PASS  one.sh
+all_passed="PASS  probe.sh
+    == versions
+    ykman 5.6.1
+    == counters
+    piv_pin_tries=3
+PASS  one.sh
 PASS  two.sh
 PASS  before.sh after.sh
 PASS  three.sh
 PASS  four.sh
 
-5 passed, 0 skipped, 0 failed"
+6 passed, 0 skipped, 0 failed"
 
 # current: built from a commit that has the last image change, but not HEAD
 image="built from ${new}"

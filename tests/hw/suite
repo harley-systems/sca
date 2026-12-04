@@ -3,6 +3,7 @@
 # run, in a fresh container that keeps /state. names are relative to tests/hw/.
 # every tests/hw/*.sh but lib.sh and run-all.sh must be listed here: make check
 # (tests/test_hw_run_all.sh) fails otherwise.
+probe.sh                    # reports the key's state and the tool versions; run-all.sh prints it
 ykman_list.sh
 piv_sign.sh
 steps_before.sh steps_after.sh
