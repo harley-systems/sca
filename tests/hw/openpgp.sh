@@ -3,6 +3,9 @@
 # (section 2), make a key and move its subkeys to the card with sca (3, option
 # B), set the touch policies to off (4), then sign, encrypt, sign git commits
 # and tags (5.2 to 5.4) and use the [A] key for SSH through gpg-agent (5.5).
+# then load a backup card from the backup files with to_card --from-backup and
+# switch gpg to it with use_card (6). there is one test key, so an OpenPGP
+# reset stands in for the second card, which then has the same serial.
 # the scdaemon config comes from sca install's own install_scdaemon_config.
 #
 # only the OpenPGP applet is used: this script runs 'yk openpgp ...', gpg,
@@ -217,5 +220,38 @@ echo "${email} ${ssh_key}" >"${work}/allowed_signers"
 run "ssh" ssh-keygen -Y sign -f "${work}/id.pub" -n file "${work}/file"
 ssh-keygen -Y verify -f "${work}/allowed_signers" -I "${email}" -n file -s "${work}/file.sig" \
   <"${work}/file" >/dev/null 2>&1 || fail "ssh: the agent's signature does not verify with the [A] key"
+
+echo "== 7. a backup card from the backup files (section 6)"
+# the user's keyring and the backup, file by file. gpg-agent may rewrite
+# random_seed, and lock files come and go
+snapshot() {
+  (cd "${GNUPGHOME}" && find . -type f ! -name random_seed ! -name '.#lk*' -exec sha256sum {} + | sort)
+  (cd "${HOME}/.sca/keys/openpgp" && find . -type f -exec sha256sum {} + | sort)
+}
+(umask 077; printf '%s\n' "${user_pin}" >"${HOME}/user-pin")
+run "backup card" ykpgp reset -f
+run "backup card" sca security_key openpgp_init --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --user-pin-file "${HOME}/user-pin" --admin-pin-file "${HOME}/admin-pin"
+[ -z "$(gpg --batch --card-status --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $2 $3 $4 }')" ] \
+  || fail "backup card: the card still holds keys after the reset"
+before="$(snapshot)"
+run "backup card" sca security_key openpgp_key to_card --from-backup --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --passphrase-file "${HOME}/passphrase" --admin-pin-file "${HOME}/admin-pin"
+grep -q "were not changed" "${work}/out" \
+  || { cat "${work}/out" >&2; fail "backup card: to_card --from-backup said nothing about the keyring"; }
+[ "$(snapshot)" = "${before}" ] || fail "backup card: to_card --from-backup changed the keyring or the backup files"
+card_fpr="$(gpg --batch --card-status --with-colons | awk -F: '$1 == "fpr" { print $2 ":" $3 ":" $4; exit }')"
+[ "${card_fpr}" = "${fpr_s}:${fpr_e}:${fpr_a}" ] \
+  || fail "backup card: the card holds ${card_fpr}, not the subkeys ${fpr_s}:${fpr_e}:${fpr_a}"
+run "backup card" sca security_key openpgp_key use_card --device "${YUBIKEY_FIXTURE_SERIAL}"
+grep -q "card ${YUBIKEY_FIXTURE_SERIAL} for the key ${fpr}" "${work}/out" \
+  || { cat "${work}/out" >&2; fail "backup card: use_card does not name the card and the key"; }
+run "backup card sign" gpg --batch --yes --armor --detach-sign -u "${fpr}" -o "${work}/file2.asc" "${work}/file"
+# VALIDSIG <signing subkey> ... <primary key>
+gpg --batch --status-fd 1 --verify "${work}/file2.asc" "${work}/file" 2>/dev/null | grep -q "VALIDSIG ${fpr_s} .* ${fpr}$" \
+  || fail "backup card sign: the signature does not verify under ${fpr}"
+run "backup card encrypt" gpg --batch --yes -e -r "${email}" -o "${work}/file2.gpg" "${work}/file"
+run "backup card decrypt" gpg --batch --yes -o "${work}/file2.out" -d "${work}/file2.gpg"
+cmp -s "${work}/file" "${work}/file2.out" || fail "backup card decrypt: the decrypted file differs"
 
 echo "PASS"

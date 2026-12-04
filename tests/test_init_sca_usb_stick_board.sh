@@ -148,7 +148,8 @@ grep -q "^download_ubuntu_image " "${calls}" && fail "rock64: ubuntu download"
 grep -qx "check_iso_image_tools false rock64" "${calls}" || fail "rock64: tools not checked"
 assert_file_exists "${sca_image}" "rock64: no sca image"
 [ -e "${sca_image}.part" ] && fail "rock64: partial image left"
-assert_eq "$(printf 'yubikey_support=true\ninclude_apt_mirror=false\nexclude_pkcs11_support=false')" \
+assert_eq "$(printf 'yubikey_support=true\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s' \
+  "$(sha256sum "$HOME/bin/sca" | cut -d ' ' -f 1)")" \
   "$(cat "${sca_image}.options" 2>/dev/null)" "rock64: options file"
 assert_eq "not really an armbian image" "$(cat "${sca_image}" 2>/dev/null)" \
   "rock64: the sca image is not the decompressed armbian image"

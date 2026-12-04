@@ -1,12 +1,16 @@
 ################################################################################
 # create an OpenPGP identity (an offline certify-only master key with sign,
 # encrypt and authenticate subkeys) and back it up, then move the subkeys to
-# the OpenPGP applet of a yubikey
+# the OpenPGP applet of a yubikey (from the keyring, or from the backup to a
+# second yubikey), point gpg at the yubikey plugged in now, and set the touch
+# policies of its keys
 #
-# neither mode reads the sca configuration. without --passphrase-file and
-# --admin-pin-file sca handles no secret: gpg's pinentry asks for them. with
-# them, the secrets go to gpg through a file it reads (create) or the
-# --command-fd pipe (to_card), never through argv, the environment or the log.
+# no mode reads the sca configuration. without --passphrase-file and
+# --admin-pin-file, create and to_card handle no secret: gpg's pinentry asks
+# for them. with them, the secrets go to gpg through a file it reads (create)
+# or the --command-fd pipe (to_card), never through argv, the environment or
+# the log. touch sends the admin PIN to ykman on its stdin. use_card needs no
+# secret.
 security_key_openpgp_key() {
   local mode="$1"
   case "$mode" in
@@ -14,14 +18,14 @@ security_key_openpgp_key() {
       security_key_openpgp_key_help
       return
       ;;
-    create|to_card )
+    create|to_card|use_card|touch )
       shift
       log_detailed "security_key_openpgp_key: start (mode=${mode})"
       security_key_openpgp_key_$mode "$@"
       ;;
     * )
       error "security_key_openpgp_key: invalid value '$mode' for the mode. supported "\
-"values are 'create' and 'to_card'. use sca security_key openpgp_key -h for help." 1
+"values are 'create', 'to_card', 'use_card' and 'touch'. use sca security_key openpgp_key -h for help." 1
       ;;
   esac
 }
@@ -195,8 +199,9 @@ created the OpenPGP key $fingerprint
 copy the backup files, together with the admin PIN and reset code, to an
 encrypted USB drive (or two) that stays offline. only public.asc leaves the
 offline machine. the secret key backups are protected by the key's
-passphrase: keep the passphrase with them, or they can't be restored. keep a
-copy of the whole GNUPGHOME too, to load a backup YubiKey, rotate subkeys or
+passphrase: keep the passphrase with them, or they can't be restored. to load
+a backup YubiKey from them later, run 'sca security_key openpgp_key to_card
+--from-backup'. keep a copy of the whole GNUPGHOME too, to rotate subkeys or
 extend their expiry later.
 
 next, move the subkeys to the YubiKey:
@@ -209,9 +214,9 @@ CREATE_DONE
 # sca security_key openpgp_key to_card
 security_key_openpgp_key_to_card() {
   local device='' fingerprint='' backup_dir='' force=false backup_check=true
-  local passphrase_file='' admin_pin_file=''
+  local from_backup=false passphrase_file='' admin_pin_file=''
   local OPTS
-  OPTS=`getopt -o h --long help,device:,fingerprint:,backup-dir:,force,no-backup-check,passphrase-file:,admin-pin-file: -n "sca security_key openpgp_key to_card" -- "$@"`
+  OPTS=`getopt -o h --long help,device:,fingerprint:,backup-dir:,force,no-backup-check,from-backup,passphrase-file:,admin-pin-file: -n "sca security_key openpgp_key to_card" -- "$@"`
   if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
   eval set -- "$OPTS"
   while true; do
@@ -238,6 +243,10 @@ security_key_openpgp_key_to_card() {
       ;;
       --no-backup-check )
         backup_check=false
+        shift
+      ;;
+      --from-backup )
+        from_backup=true
         shift
       ;;
       --passphrase-file )
@@ -277,8 +286,44 @@ security_key_openpgp_key_to_card() {
   fi
   log_detailed "security_key_openpgp_key_to_card: started (device='$device', "\
 "fingerprint='$fingerprint', backup_dir='$backup_dir', force=$force, "\
-"backup_check=$backup_check, passphrase_file='$passphrase_file', "\
-"admin_pin_file='$admin_pin_file')"
+"backup_check=$backup_check, from_backup=$from_backup, "\
+"passphrase_file='$passphrase_file', admin_pin_file='$admin_pin_file')"
+
+  # --from-backup: the subkeys come from the backup, imported into a throwaway
+  # GNUPGHOME where everything below runs, so save deletes them only there.
+  # the user's keyring and the backup files are never written.
+  if [ $from_backup = true ]; then
+    security_key_openpgp_need_tools security_key_openpgp_key gpgconf
+    # found and checked before anything is created or the card is touched
+    security_key_openpgp_key_find_backup "$backup_dir" "$fingerprint"
+    local backup=$security_key_openpgp_key_backup
+    fingerprint=$security_key_openpgp_key_backup_fpr
+    local user_homedir
+    user_homedir=$(gpgconf --list-dirs homedir)
+    security_key_openpgp_key_tmp_home=$(mktemp -d) || error "security_key_openpgp_key "\
+"to_card: could not create a temporary GNUPGHOME. nothing was moved." 1
+    trap security_key_openpgp_key_cleanup EXIT
+    trap 'exit 1' INT TERM HUP
+    chmod 700 "$security_key_openpgp_key_tmp_home" || error "security_key_openpgp_key "\
+"to_card: could not make the temporary GNUPGHOME private. nothing was moved." 1
+    log_detailed "security_key_openpgp_key_to_card: from the backup '$backup', in "\
+"the temporary GNUPGHOME '$security_key_openpgp_key_tmp_home'"
+    # the user's scdaemon would hold the card the throwaway one needs
+    gpgconf --kill scdaemon >/dev/null 2>&1
+    # sca install's reader settings (pcsc-shared, disable-ccid, reader-port)
+    if [ -n "$user_homedir" ] && [ -f "$user_homedir/scdaemon.conf" ]; then
+      cp -- "$user_homedir/scdaemon.conf" "$security_key_openpgp_key_tmp_home/" && \
+        chmod 400 "$security_key_openpgp_key_tmp_home/scdaemon.conf"
+    fi
+    export GNUPGHOME=$security_key_openpgp_key_tmp_home
+    # with loopback, gpg-agent stores the keys protected, as KEYINFO expects
+    local import_opts=()
+    [ -n "$passphrase_file" ] && \
+      import_opts=(--pinentry-mode loopback --passphrase-file "$passphrase_file")
+    gpg --batch "${import_opts[@]}" --import "$backup" || error \
+"security_key_openpgp_key to_card: gpg could not import '$backup' (see its "\
+"message above; a wrong passphrase?). nothing was moved." 1
+  fi
 
   # 1 and 2: the key, and one subkey per card slot
   security_key_openpgp_key_pick "$fingerprint"
@@ -372,9 +417,10 @@ security_key_openpgp_key_to_card() {
     >&2 printf '%s\n' "${filled[@]}"
   fi
 
-  # 6: a backup of this key, since save deletes the subkeys from the disk
+  # 6: a backup of this key, since save deletes the subkeys from the disk.
+  # with --from-backup, the backup is where they came from
   [ -z "$backup_dir" ] && backup_dir="$HOME/.sca/keys/openpgp/$fingerprint"
-  if [ $backup_check = true ]; then
+  if [ $backup_check = true ] && [ $from_backup = false ]; then
     local backup="$backup_dir/master-and-subkeys.asc"
     [ -s "$backup" ] || error "security_key_openpgp_key to_card: no backup "\
 "'$backup' found. moving the subkeys deletes them from this machine, so back "\
@@ -572,12 +618,357 @@ security_key_openpgp_key_to_card() {
 "the backup if needed." 1
   echo "the subkeys of $fingerprint are on the card $card_serial (ssb> below):"
   gpg --batch --list-secret-keys "$fingerprint"
+  if [ $from_backup = true ]; then
+    security_key_openpgp_key_cleanup
+    trap - EXIT INT TERM HUP
+    cat <<TO_CARD_BACKUP_DONE
+they were loaded from the backup '$backup'. your keyring
+and the backup files were not changed, and the temporary GNUPGHOME is deleted.
+
+to use the card $card_serial on a machine, plug it in there and run
+'sca security_key openpgp_key use_card --device $card_serial'. run it again
+each time you swap cards. the touch policy was not changed: see
+'sca security_key openpgp_key touch' (docs/gpg-yubikey.md section 4).
+TO_CARD_BACKUP_DONE
+    log_detailed "security_key_openpgp_key_to_card: finished (fingerprint=$fingerprint, from the backup)"
+    return 0
+  fi
   cat <<'TO_CARD_DONE'
-the touch policy was not changed: to require a touch for each use, see
-'ykman openpgp keys set-touch' (docs/gpg-yubikey.md section 4). then set up
-SSH or Git with 'sca security_key openpgp_ssh' and 'sca security_key openpgp_git'.
+the touch policy was not changed: to require a touch for each use, run
+'sca security_key openpgp_key touch all on' (docs/gpg-yubikey.md section 4).
+then set up SSH or Git with 'sca security_key openpgp_ssh' and
+'sca security_key openpgp_git'.
 TO_CARD_DONE
   log_detailed "security_key_openpgp_key_to_card: finished (fingerprint=$fingerprint)"
+}
+################################################################################
+# sca security_key openpgp_key use_card
+#
+# points the user's gpg stubs at the card plugged in now (scd serialno, then
+# learn --force), as docs/gpg-yubikey.md section 6 does by hand, and says
+# which card and key that is. it asks for no PIN and never changes the card.
+security_key_openpgp_key_use_card() {
+  local command='security_key_openpgp_key use_card'
+  local device=''
+  local OPTS
+  OPTS=`getopt -o h --long help,device: -n "sca security_key openpgp_key use_card" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --device )
+        device=$2
+        shift;shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  [ $# -gt 0 ] && error "$command: unexpected argument '$1'. "\
+"use sca security_key openpgp_key -h for help." 1
+  security_key_openpgp_need_tools security_key_openpgp_key gpg gpg-connect-agent
+  log_detailed "security_key_openpgp_key_use_card: started (device='$device')"
+
+  # scdaemon switches to the card that is plugged in now
+  gpg-connect-agent "scd serialno" /bye >/dev/null 2>&1
+  security_key_openpgp_read_card security_key_openpgp_key use_card
+  local card_status=$security_key_openpgp_card_status
+  local card_serial
+  card_serial=$(printf '%s\n' "$card_status" | awk -F: '$1 == "serial" { sub(/^0+/, "", $2); print $2; exit }')
+  log_detailed "security_key_openpgp_key_use_card: card serial='$card_serial'"
+  if [ -n "$device" ]; then
+    [ "$card_serial" = "$(sed 's/^0*//' <<< "$device")" ] || \
+      error "$command: gpg sees the card with serial '$card_serial', not "\
+"$device. unplug the other keys, so only $device is attached, and retry." 1
+  elif command -v ykman >/dev/null 2>&1; then
+    local serials
+    mapfile -t serials < <(ykman list --serials 2>/dev/null | grep .)
+    log_detailed "security_key_openpgp_key_use_card: attached serials: ${serials[*]}"
+    if [ ${#serials[@]} -gt 1 ]; then
+      {
+        echo "more than one YubiKey is attached:"
+        printf '  %s\n' "${serials[@]}"
+      } >&2
+      error "$command: choose the key with --device SERIAL, and unplug the "\
+"others: gpg uses whichever card it finds first." 1
+    fi
+  fi
+
+  # fpr:<signature>:<encryption>:<authentication>:
+  local card_fpr slot have_keys=false
+  IFS=: read -r -a card_fpr <<< "$(printf '%s\n' "$card_status" | awk -F: '$1 == "fpr" { print toupper($0); exit }')"
+  for slot in 1 2 3; do
+    [ -n "${card_fpr[$slot]}" ] && have_keys=true
+  done
+  [ $have_keys = true ] || error "$command: the card $card_serial holds no "\
+"OpenPGP keys. load them with 'sca security_key openpgp_key to_card', or "\
+"'to_card --from-backup' for a backup card." 1
+
+  # the master key each card key is a subkey of, in the user's keyring
+  local subkeys
+  subkeys=$(gpg --batch --list-keys --with-colons 2>/dev/null | awk -F: '
+    $1 == "pub" { primary = ""; want = "pub"; next }
+    $1 == "sub" { want = "sub"; next }
+    $1 == "fpr" && want == "pub" { primary = toupper($10); want = ""; next }
+    $1 == "fpr" && want == "sub" { print toupper($10), primary; want = "" }')
+  local slot_tags=('' '[S]' '[E]' '[A]') primary='' found lines=()
+  for slot in 1 2 3; do
+    [ -n "${card_fpr[$slot]}" ] || continue
+    found=$(printf '%s\n' "$subkeys" | awk -v fpr="${card_fpr[$slot]}" '$1 == fpr { print $2; exit }')
+    if [ -n "$found" ]; then
+      [ -z "$primary" ] && primary=$found
+      lines+=("  ${slot_tags[$slot]} ${card_fpr[$slot]}")
+    else
+      lines+=("  ${slot_tags[$slot]} ${card_fpr[$slot]} (not in this keyring)")
+    fi
+  done
+  [ -n "$primary" ] || error "$command: none of the keys on the card "\
+"$card_serial is a subkey in this keyring. import the public key first "\
+"(gpg --import public.asc, docs/gpg-yubikey.md section 5.1), and retry." 1
+
+  local output
+  output=$(gpg-connect-agent "learn --force" /bye 2>&1)
+  local rc=$?
+  log_detailed "security_key_openpgp_key_use_card: learn --force rc=$rc"
+  if [ $rc != 0 ] || printf '%s\n' "$output" | grep -q '^ERR'; then
+    error "$command: gpg-agent could not learn the card $card_serial: "\
+"$(printf '%s\n' "$output" | grep -m1 '^ERR' || echo "exit code $rc"). "\
+"check it with 'gpg --card-status'." 1
+  fi
+  echo "gpg now uses the card $card_serial for the key $primary:"
+  printf '%s\n' "${lines[@]}"
+  log_detailed "security_key_openpgp_key_use_card: finished (serial=$card_serial, key=$primary)"
+}
+################################################################################
+# sca security_key openpgp_key touch
+#
+# sets the touch policy of one key of the OpenPGP applet, or of all of them,
+# with ykman openpgp keys set-touch, or shows them (--show). the admin PIN is
+# read once, from --admin-pin-file or the terminal, and written to each
+# ykman's stdin by the printf builtin: never on a command line or in the log.
+# fixed and cached-fixed are not offered, as only an OpenPGP reset undoes them.
+security_key_openpgp_key_touch() {
+  local command='security_key_openpgp_key touch'
+  local device='' admin_pin_file='' show=false
+  local OPTS
+  OPTS=`getopt -o h --long help,device:,admin-pin-file:,show -n "sca security_key openpgp_key touch" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --device )
+        device=$2
+        shift;shift
+      ;;
+      --admin-pin-file )
+        admin_pin_file=$2
+        shift;shift
+      ;;
+      --show )
+        show=true
+        shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  local key='' policy=''
+  if [ $show = true ]; then
+    [ $# -gt 0 ] && error "$command: --show takes no key or policy, but "\
+"'$1' was given. use sca security_key openpgp_key -h for help." 1
+    [ -n "$admin_pin_file" ] && error "$command: --show needs no admin PIN: "\
+"leave out --admin-pin-file. use sca security_key openpgp_key -h for help." 1
+  else
+    [ $# -lt 2 ] && error "$command: give the key (sig, dec, aut, att or all) "\
+"and the policy (on, off or cached), or --show. use sca security_key "\
+"openpgp_key -h for help." 1
+    [ $# -gt 2 ] && error "$command: unexpected argument '$3'. use sca "\
+"security_key openpgp_key -h for help." 1
+    key=$1
+    policy=$2
+    case "$key" in
+      sig|dec|aut|att|all ) ;;
+      * )
+        error "$command: invalid key '$key'. use sig, dec, aut, att or all." 1
+        ;;
+    esac
+    case "$policy" in
+      on|off|cached ) ;;
+      fixed|cached-fixed )
+        error "$command: sca does not set the policy '$policy': only an "\
+"OpenPGP reset, which deletes the keys on the card, undoes it. if you want it, "\
+"run 'ykman openpgp keys set-touch $key $policy' (docs/gpg-yubikey.md section 4)." 1
+        ;;
+      * )
+        error "$command: invalid policy '$policy'. use on, off or cached." 1
+        ;;
+    esac
+  fi
+  security_key_openpgp_need_tools security_key_openpgp_key ykman
+  local admin_pin=''
+  if [ $show = false ]; then
+    if [ -n "$admin_pin_file" ]; then
+      security_key_openpgp_key_read_secret admin_pin "$admin_pin_file" --admin-pin-file
+    elif [ ! -t 0 ]; then
+      error "$command: the admin PIN is needed, but --admin-pin-file was not "\
+"given and stdin is not a terminal to ask for it. nothing was changed." 1
+    fi
+  fi
+  log_detailed "security_key_openpgp_key_touch: started (device='$device', "\
+"show=$show, key='$key', policy='$policy', admin_pin_file='$admin_pin_file')"
+  local serial
+  serial=$(security_key_openpgp_select_device "$command" "$device") || exit $?
+  log_detailed "security_key_openpgp_key_touch: acting on the yubikey with serial '$serial'"
+  # ykman can't reach the card while scdaemon holds it. gpg is not needed here
+  command -v gpgconf >/dev/null 2>&1 && gpgconf --kill scdaemon >/dev/null 2>&1
+
+  local policies
+  policies=$(security_key_openpgp_key_touch_policies "$serial") || exit $?
+  if [ $show = true ]; then
+    printf '%s\n' "$policies"
+    log_detailed "security_key_openpgp_key_touch: finished (show, serial=$serial)"
+    return 0
+  fi
+
+  # the keys to set, each checked against its current policy before any PIN
+  # is sent: a fixed policy can't be changed, and would cost an admin PIN try
+  local targets=() k current
+  if [ "$key" = all ]; then
+    while read -r k current; do
+      targets+=("$k")
+    done <<< "$policies"
+  else
+    printf '%s\n' "$policies" | awk -v k="$key" '$1 == k { found = 1 } END { exit !found }' || \
+      error "$command: 'ykman openpgp info' lists no touch policy for the $key "\
+"key of the YubiKey $serial. ykman 5.6 and later lists only the keys on the "\
+"card, and never the attestation key (att); older ykman lists att from "\
+"firmware 5.2. nothing was changed." 1
+    targets=("$key")
+  fi
+  for k in "${targets[@]}"; do
+    current=$(printf '%s\n' "$policies" | awk -v k="$k" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }')
+    case "$current" in
+      fixed|cached-fixed )
+        error "$command: the touch policy of the $k key is '$current', and only "\
+"an OpenPGP reset, which deletes the keys on the card, changes it. nothing was "\
+"changed." 1
+        ;;
+    esac
+  done
+
+  if [ -z "$admin_pin_file" ]; then
+    IFS= read -r -s -p "Enter the admin PIN: " admin_pin
+    echo >&2
+    [ -n "$admin_pin" ] || error "$command: no admin PIN was given. nothing "\
+"was changed." 1
+  fi
+
+  # the first failure stops the run, so a wrong admin PIN costs one try
+  local changed=() output
+  for k in "${targets[@]}"; do
+    log_detailed "security_key_openpgp_key_touch: ykman --device $serial openpgp "\
+"keys set-touch -f $k $policy, admin PIN (not logged) on stdin"
+    if ! output=$(printf '%s\n' "$admin_pin" | \
+        ykman --device "$serial" openpgp keys set-touch -f "$k" "$policy" 2>&1); then
+      log_detailed "security_key_openpgp_key_touch: set-touch $k failed: '$output'"
+      error "$command: ykman could not set the touch policy of the $k key: "\
+"${output:-no output}. keys already changed: ${changed[*]:-none}." 1
+    fi
+    changed+=("$k")
+  done
+
+  # the new policies, as the card reports them
+  if policies=$(security_key_openpgp_key_touch_policies "$serial" 2>/dev/null); then
+    echo "touch policies of the YubiKey $serial:"
+    for k in "${changed[@]}"; do
+      printf '%s\n' "$policies" | awk -v k="$k" '$1 == k { print; exit }'
+    done
+  else
+    echo "the touch policies were set, but could not be read back: check them"\
+" with 'sca security_key openpgp_key touch --device $serial --show'."
+  fi
+  log_detailed "security_key_openpgp_key_touch: finished (serial=$serial, "\
+"changed=${changed[*]}, policy=$policy)"
+}
+################################################################################
+# prints the touch policies of the OpenPGP applet of a yubikey, one "<key>
+# <policy>" line per key (sig, dec, aut, att), with the policy as ykman
+# openpgp keys set-touch names it (off, on, fixed, cached, cached-fixed), or
+# lower-cased as ykman prints it if unknown. exits if there are none.
+#
+# ykman before 5.6 prints every key's policy in a block after "Touch
+# policies" ("  Signature key:      On (fixed)" in ykman 5, the same without
+# indent or colons in ykman 4); the block ends at the first other line.
+# ykman 5.6 and later prints a block per key that is on the card, never the
+# attestation key, with the encryption key named "Decryption key":
+# "Signature key:", then "  Fingerprint: ..." and "  Touch policy: Off".
+#
+# parameters
+#   serial - the yubikey serial
+security_key_openpgp_key_touch_policies() {
+  local info
+  info=$(ykman --device "$1" openpgp info 2>&1) || \
+    error "security_key_openpgp_key touch: 'ykman --device $1 openpgp info' "\
+"failed: ${info:-no output}. check that the OpenPGP application is enabled "\
+"(ykman --device $1 info)." 1
+  local policies
+  policies=$(printf '%s\n' "$info" | awk '
+    BEGIN { name["Signature"] = "sig"; name["Encryption"] = "dec"
+            name["Decryption"] = "dec"; name["Authentication"] = "aut"
+            name["Attestation"] = "att" }
+    function show(label, value) {
+      value = tolower(value)
+      sub(/[ \t\r]+$/, "", value)
+      if (value == "on (fixed)") value = "fixed"
+      else if (value == "cached (fixed)") value = "cached-fixed"
+      print name[label], value
+    }
+    { sub(/\r$/, "") }
+    /^[ \t]*Touch policies:?[ \t]*$/ { block = 1; key = ""; next }
+    block {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      if (match(line, /^(Signature|Encryption|Authentication|Attestation) key:?[ \t]+/)) {
+        show(substr(line, 1, index(line, " ") - 1), substr(line, RLENGTH + 1))
+        next
+      }
+      block = 0
+    }
+    /^(Signature|Decryption|Authentication|Attestation) key:[ \t]*$/ {
+      key = substr($0, 1, index($0, " ") - 1); next }
+    key && /^[ \t]+Touch policy:?[ \t]+/ {
+      line = $0
+      match(line, /^[ \t]+Touch policy:?[ \t]+/)
+      show(key, substr(line, RLENGTH + 1))
+      key = ""
+      next
+    }
+    /^[^ \t]/ { key = "" }')
+  log_detailed "security_key_openpgp_key_touch_policies: ${policies//$'\n'/; }"
+  [ -n "$policies" ] || error "security_key_openpgp_key touch: 'ykman --device "\
+"$1 openpgp info' lists no touch policies. ykman 5.6 and later lists them only "\
+"for the keys on the card: move keys there first (sca security_key openpgp_key "\
+"to_card). older ykman lists them from firmware 4.2.6; check the ykman version "\
+"(sca install --openpgp)." 1
+  printf '%s\n' "$policies"
 }
 ################################################################################
 # finds the key to move and one movable subkey per card slot, or exits with
@@ -671,6 +1062,87 @@ security_key_openpgp_key_pick() {
     security_key_openpgp_key_grip+=("$grip")
     security_key_openpgp_key_attr+=("$attr")
   done
+}
+################################################################################
+# finds the backup to_card --from-backup loads, or exits with what to do:
+# subkeys.asc, or master-and-subkeys.asc when that is missing or empty, in the
+# folder given, or in ~/.sca/keys/openpgp/<fingerprint>, or in the only folder
+# under ~/.sca/keys/openpgp that holds one. the file must hold exactly one
+# key, and that the one asked for. sets security_key_openpgp_key_backup (the
+# file) and security_key_openpgp_key_backup_fpr (its fingerprint)
+#
+# parameters
+#   backup_dir  - the folder, or empty
+#   fingerprint - the key asked for, or empty
+security_key_openpgp_key_find_backup() {
+  local dir="$1" wanted="${2^^}"
+  local command='security_key_openpgp_key to_card --from-backup'
+  local root="$HOME/.sca/keys/openpgp" file
+  if [ -z "$dir" ] && [ -n "$wanted" ]; then
+    dir="$root/$wanted"
+  elif [ -z "$dir" ]; then
+    local candidates=() d
+    for d in "$root"/*/; do
+      d=${d%/}
+      if [ -s "$d/subkeys.asc" ] || [ -s "$d/master-and-subkeys.asc" ]; then
+        candidates+=("$d")
+      fi
+    done
+    if [ ${#candidates[@]} != 1 ]; then
+      {
+        if [ ${#candidates[@]} = 0 ]; then
+          echo "no backup (subkeys.asc or master-and-subkeys.asc) found under $root."
+        else
+          echo "more than one backup was found:"
+          printf '  %s\n' "${candidates[@]}"
+        fi
+      } >&2
+      error "$command: give the key with --fingerprint FPR, or the backup "\
+"folder with --backup-dir DIR." 1
+    fi
+    dir=${candidates[0]}
+  fi
+  [ -d "$dir" ] || error "$command: the backup folder '$dir' does not exist. "\
+"give the folder of subkeys.asc with --backup-dir DIR. nothing was moved." 1
+  for file in subkeys.asc master-and-subkeys.asc; do
+    [ -s "$dir/$file" ] && break
+    file=''
+  done
+  [ -n "$file" ] || error "$command: neither subkeys.asc nor "\
+"master-and-subkeys.asc is in '$dir'. give the folder of the backup with "\
+"--backup-dir DIR. nothing was moved." 1
+  file="$dir/$file"
+  # only reads the file: --show-keys imports nothing
+  local keys
+  keys=$(gpg --batch --show-keys --with-colons "$file" 2>/dev/null | awk -F: '
+    $1 == "sec" || $1 == "pub" { n++; want = 1; next }
+    $1 == "fpr" && want { fpr = toupper($10); want = 0 }
+    $1 == "ssb" || $1 == "sub" { want = 0 }
+    END { print n + 0, fpr }')
+  local count fpr
+  read -r count fpr <<< "$keys"
+  log_detailed "security_key_openpgp_key_find_backup: '$file' holds $count key(s), '$fpr'"
+  [ "$count" = 1 ] || error "$command: '$file' must hold exactly one key, "\
+"but gpg finds $count in it. nothing was moved." 1
+  if [ -n "$wanted" ] && [[ "$fpr" != *"$wanted" ]]; then
+    error "$command: '$file' is not a backup of the key $wanted, but of $fpr. "\
+"give the right folder with --backup-dir DIR. nothing was moved." 1
+  fi
+  security_key_openpgp_key_backup=$file
+  security_key_openpgp_key_backup_fpr=$fpr
+}
+################################################################################
+# stops the agent and scdaemon of to_card --from-backup's temporary GNUPGHOME
+# and deletes it. its EXIT trap, so it runs on errors too; does nothing if
+# there is none
+security_key_openpgp_key_tmp_home=''
+security_key_openpgp_key_cleanup() {
+  local dir=$security_key_openpgp_key_tmp_home
+  security_key_openpgp_key_tmp_home=''
+  [ -n "$dir" ] && [ -d "$dir" ] || return 0
+  log_detailed "security_key_openpgp_key_cleanup: deleting '$dir'"
+  GNUPGHOME="$dir" gpgconf --kill all >/dev/null 2>&1
+  rm -rf -- "$dir"
 }
 ################################################################################
 # reads a secret file into a variable, or exits: the file must be readable,

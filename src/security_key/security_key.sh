@@ -14,7 +14,7 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|unblock_pin|upload|verify|wait_for )
+    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
@@ -22,8 +22,8 @@ security_key() {
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
 supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
-'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'unblock_pin', 'upload',
-'verify', and 'wait_for'.
+'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'piv_ssh', 'unblock_pin',
+'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -301,6 +301,53 @@ security_key_require_stdin_input() {
   fi
 }
 ################################################################################
+# prints exactly count random decimal digits, with no newline, for a new pin or
+# puk. bytes are read from /dev/urandom with od (coreutils, busybox and BSD all
+# take these flags), and each digit is a byte below 250 taken mod 10: bytes
+# 250-255 are thrown away, so every digit is equally likely. the digits are
+# only ever kept in shell variables and printed by builtins, never put on a
+# command line.
+#
+# on failure (od missing, /dev/urandom unreadable, nothing read) prints nothing
+# and returns 1, leaving the error message to the caller.
+#
+# parameters
+#   count - the number of digits
+security_key_random_digits() {
+  local count="$1"
+  local digits='' bytes byte read_any
+  while [ ${#digits} -lt "$count" ]; do
+    bytes=$(od -An -v -tu1 -N $((2 * count)) /dev/urandom 2>/dev/null) || return 1
+    read_any=false
+    for byte in $bytes; do
+      read_any=true
+      [ "$byte" -lt 250 ] && digits+=$((byte % 10))
+    done
+    # a read that gives nothing would loop forever
+    [ $read_any = true ] || return 1
+  done
+  printf '%s' "${digits:0:count}"
+}
+################################################################################
+# prints exactly count random uppercase hex characters, with no newline, for a
+# new management key. count must be even. read from /dev/urandom with od, as in
+# security_key_random_digits, and like it prints nothing and returns 1 on
+# failure.
+#
+# parameters
+#   count - the number of hex characters
+security_key_random_hex() {
+  local count="$1"
+  local hex='' bytes byte
+  bytes=$(od -An -v -tu1 -N $((count / 2)) /dev/urandom 2>/dev/null) || return 1
+  for byte in $bytes; do
+    printf -v byte '%02X' "$byte"
+    hex+=$byte
+  done
+  [ ${#hex} -eq "$count" ] || return 1
+  printf '%s' "$hex"
+}
+################################################################################
 # pkcs11-tool is given the pin as --pin env:NAME, so that the pin itself is not
 # on its command line. an OpenSC that does not know env: would send the text
 # 'env:NAME' as the pin and spend one of its retries, so the version is checked
@@ -484,14 +531,17 @@ security_key_signing_key() {
   local device_option=()
   [ -n "$device" ] && device_option=(--device "$device")
   log_detailed "security_key_signing_key: entity:'$entity' type:'$entity_security_key_type' device:'$device'"
+  # ykcs11 for a yubikey, opensc otherwise; a missing configured module is
+  # searched for, and named in the error when it is found nowhere
+  local module_setting
+  module_setting=$(signing_pkcs11_module_setting "$entity")
+  resolve_pkcs11_library "$module_setting"
+  local module="${!module_setting}"
   if [ "$entity_security_key_type" != "yubikey" ]; then
-    require_pkcs11_library opensc_pkcs11_module
     security_key_wait_for "${device_option[@]}" "$entity" >/dev/null || exit $?
-    printf '%s\tpkcs11:id=%%%s;type=private\n' "$opensc_pkcs11_module" "$entity_pkcs11_id"
+    printf '%s\tpkcs11:id=%%%s;type=private\n' "$module" "$entity_pkcs11_id"
     return 0
   fi
-  local module
-  module=$(security_key_ykcs11_module) || exit $?
   local serial
   if [ -n "$device" ]; then
     local selected

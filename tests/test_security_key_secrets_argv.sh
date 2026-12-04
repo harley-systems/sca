@@ -112,17 +112,14 @@ pkcs11-tool() {
   echo signature > "$out"
 }
 export -f opensc-tool ykman yubico-piv-tool pkcs11-tool
-# init and unblock_pin generate their values with hexdump, which minimal
-# systems may lack. this stand-in covers only the two formats they use.
-if ! command -v hexdump >/dev/null; then
-  hexdump() {
-    case "$*" in
-      *%02X* ) od -An -v -tx1 | tr -d ' \n' | tr 'a-f' 'A-F' ;;
-      *%u* ) od -An -v -tu1 | tr -d ' \n' ;;
-    esac
-  }
-  export -f hexdump
-fi
+# init and unblock_pin generate their values with od from /dev/urandom, not
+# hexdump, which minimal systems may lack. this hexdump shadows any real one
+# and leaves a mark if it is ever called.
+hexdump() {
+  touch "$HOME/hexdump-called"
+  return 1
+}
+export -f hexdump
 
 default_key=010203040506070801020304050607080102030405060708
 default_pin=123456

@@ -62,8 +62,9 @@ step "create csr ca" sca create csr ca
 step "create crt ca" sca create crt ca
 step "security_key init subca" sca security_key init subca
 step "create key subca (uploads the key to 9c)" sca create key subca
-# the key file stays on disk after the upload; the security key is used, as
-# subca is configured to use one
+# move the key file away, so that only the security key can sign
+mv "${keys}/ops/private/test-ops-subca-key.pem" "${work}/subca-key.pem" || \
+  fail "moving the subca key file away"
 step "create csr subca (on the key, by security_key_id)" sca create csr subca
 openssl req -verify -noout -in "${keys}/ops/test-ops-subca-csr.pem" || \
   fail "the subca csr signed on the key does not verify"

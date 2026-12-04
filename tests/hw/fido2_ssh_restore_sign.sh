@@ -6,9 +6,11 @@
 #
 # it needs a credential nothing here can make, because creating one takes a
 # touch: the one-time step in CONTRIBUTING.md ("YubiKey tests through the
-# fixture broker"). without it, or without ssh-keygen in the test image, it
-# skips (exit 77). it never creates, deletes or resets FIDO2 credentials and
-# never changes the FIDO2 PIN.
+# fixture broker"). it asks the key for it first, with ykman fido credentials
+# list (the PIN, but no touch), and skips (exit 77) when it is missing, as it
+# does without ssh-keygen in the test image. once the credential is there, any
+# restore failure is a failure. it never creates, deletes or resets FIDO2
+# credentials and never changes the FIDO2 PIN.
 #
 #   yubikey-fixture run tests/hw/fido2_ssh_restore_sign.sh "$(git rev-parse HEAD)" 4
 
@@ -43,6 +45,15 @@ retries_before="$(retries)"
 [ "${retries_before}" -ge 4 ] || \
   skip "only ${retries_before} FIDO2 PIN retries are left (at least 4 needed): check the PIN" \
     "by hand before a lockout, which needs a touch to reset"
+# after every use of the PIN: a right PIN puts the counter back to 8, so it may
+# go up but never down
+check_retries() {
+  local retries_after
+  retries_after="$(retries)"
+  [ "${retries_after:-0}" -ge "${retries_before}" ] || \
+    fail "the FIDO2 PIN retries went from ${retries_before} to ${retries_after}: fido2_pin in" \
+      "tests/hw/lib.sh is not the test key's PIN"
+}
 
 # --- sca, with its own HOME, and a work folder for the PIN file, the askpass
 # script and the restored keys, removed as soon as the test ends
@@ -68,6 +79,24 @@ esac
 EOF
 chmod 700 "${work}/askpass"
 
+# --- is the credential there? ask the key, rather than read ssh-keygen's
+# failure, whose wording changes between OpenSSH versions. without --pin,
+# ykman prompts for the PIN with getpass, which reads stdin when there is no
+# terminal: the PIN comes from the file, never on a command line, and is not
+# echoed. ykman, not yk: timeout can't run a shell function
+echo "== ykman fido credentials list"
+creds="$(timeout 30 ykman --device "${YUBIKEY_FIXTURE_SERIAL}" fido credentials list \
+  <"${work}/pin" 2>&1)"
+rc=$?
+echo "${creds}"
+check_retries
+[ ${rc} -ne 124 ] || fail "ykman waited for the PIN on a terminal"
+[ ${rc} -eq 0 ] || fail "ykman fido credentials list exited ${rc}"
+# a whole field, so ssh:sca-hwtest2 is not ssh:sca-hwtest
+printf '%s\n' "${creds}" | awk -v rp="ssh:${application}" \
+  '{ for (i = 1; i <= NF; i++) if ($i == rp) found = 1 } END { exit !found }' || \
+  skip "no ssh:${application} credential on the test key: run the one-time step in CONTRIBUTING.md"
+
 # --- restore
 echo "== sca security_key fido2_ssh restore"
 restored="${work}/restored"
@@ -76,21 +105,12 @@ out="$(SSH_ASKPASS="${work}/askpass" SSH_ASKPASS_REQUIRE=force \
   --output-dir "${restored}" </dev/null 2>&1)"
 rc=$?
 echo "${out}"
-retries_after="$(retries)"
-# a right PIN puts the counter back to 8, so it may go up but never down
-[ "${retries_after:-0}" -ge "${retries_before}" ] || \
-  fail "the FIDO2 PIN retries went from ${retries_before} to ${retries_after}: fido2_pin in" \
-    "tests/hw/lib.sh is not the test key's PIN"
+check_retries
 [ ${rc} -ne 124 ] || skip "restore waited for a touch on this firmware"
-key="$(find "${restored}" -maxdepth 1 -name "id_*_sk_rk_${application}" 2>/dev/null | head -n 1)"
-# with no resident keys at all, ssh-keygen -K may succeed with nothing or fail
-# saying so
-if [ -z "${key}" ]; then
-  [ ${rc} -eq 0 ] || printf '%s\n' "${out}" | grep -qiE 'no (resident )?keys|no.credentials' || \
-    fail "restore exited ${rc}"
-  skip "no ssh:${application} credential on the test key: run the one-time step in CONTRIBUTING.md"
-fi
+# the credential is on the key, so ssh-keygen's message above is the bug
 [ ${rc} -eq 0 ] || fail "restore exited ${rc}"
+key="$(find "${restored}" -maxdepth 1 -name "id_*_sk_rk_${application}" 2>/dev/null | head -n 1)"
+[ -n "${key}" ] || fail "restore wrote no id_*_sk_rk_${application}"
 echo "restored: ${key##*/}"
 [ -f "${key}.pub" ] || fail "restore wrote ${key##*/} but no ${key##*/}.pub"
 grep -q "ssh:${application}" "${key}.pub" || fail "${key##*/}.pub does not mention ssh:${application}"
