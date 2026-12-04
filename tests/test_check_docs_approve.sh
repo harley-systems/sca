@@ -3,7 +3,9 @@
 # tree must name each 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) that
 # follows 'sca approve X' in a shell fence of the same '#'/'##' section, unless
 # it has -f/--force, and each 'sca security_key upload X key' that follows
-# 'sca create key X', unless it has -f/--force or --device.
+# 'sca create key X', unless it has -f/--force or --device. It must also name
+# each 'sca import' with an argument and each 'sca export X' with X not
+# crt_pub_ssh, csr or p12.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -264,5 +266,65 @@ sca security_key upload subca key
 ```
 EOF
 expect_pass "upload without create key"
+
+# --- 'sca import' with an argument, 'sca export' with an unknown type (#314)
+
+# expect_form_finding NAME LOCATION MESSAGE - the check failed with exactly
+# MESSAGE at LOCATION (file:line)
+expect_form_finding() {
+  assert_eq 1 "${rc}" "$1: exit status"
+  grep -qxF "$2: $3" <<<"${output}" || fail "$1: no finding '$2: $3': ${output}"
+}
+
+run_check docs/a.md <<'EOF'
+```bash
+sca import csr subca x.tgz
+```
+EOF
+expect_form_finding "import with arguments" docs/a.md:2 \
+  "'sca import csr': import takes no arguments, it imports every *.tgz in ~/.sca/transfer/"
+
+run_check docs/a.md <<'EOF'
+```console
+$ sca -v export crt subca
+```
+EOF
+expect_form_finding "export crt" docs/a.md:2 \
+  "'sca export crt': export has no 'crt' subcommand, only crt_pub_ssh, csr and p12"
+
+run_check README.md <<'EOF'
+```bash
+sca export crt_pub ssh
+sca -c x.config import subca
+```
+EOF
+expect_form_finding "export, a near miss" README.md:2 \
+  "'sca export crt_pub': export has no 'crt_pub' subcommand, only crt_pub_ssh, csr and p12"
+expect_form_finding "import after a global option" README.md:3 \
+  "'sca import subca': import takes no arguments, it imports every *.tgz in ~/.sca/transfer/"
+
+run_check docs/a.md <<'EOF'
+```bash
+sca import
+sca import -h
+sca -v import
+sca import    # unpacks every .tgz
+sca export p12 -p x user
+sca export crt_pub_ssh service
+sca export csr subca
+sca export -h
+```
+EOF
+expect_pass "import with no argument, the real export types"
+
+run_check docs/a.md <<'EOF'
+Run sca import foo to see the error.
+
+```text
+sca import foo
+sca export crt subca
+```
+EOF
+expect_pass "prose and a non-shell fence: import and export"
 
 test_done

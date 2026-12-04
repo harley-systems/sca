@@ -568,13 +568,20 @@ scp ~/.sca/keys/<ca>/<subca>/<subca>-crl.pem root@router:/etc/ipsec.d/crls/
 
 ## Add New Administrator
 
-Create a new sub-CA for another person.
+Create a new sub-CA for another person. The new admin's machine and the
+offline root swap the request and the certificate on a transfer USB stick (here
+mounted at `/mnt/transfer`), as `.tgz` archives in `~/.sca/transfer/`. Both
+must use the same `ca` name and organisation (`sca config set ca <ca>
+"<organisation>"`): the name is part of the archive paths, and the root signs
+only requests from its own organisation. The root needs no `config set subca`:
+`sca approve subca <subca>` picks the sub-CA for that one command. The root's
+side is the same as in [Sign Sub-CA Certificate](air-gapped-operations.md#sign-sub-ca-certificate).
 
 ### Prepare New YubiKey
 
 ```bash
 # On new admin's machine
-sca config set subca newadmin
+sca config set subca <subca>
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
 # ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
@@ -590,26 +597,48 @@ cp -r ~/.sca/keys /mnt/secret/
 shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 sca create csr subca
 
-# Export CSR for signing
+# Export the CSR for signing: writes
+# ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz. Copy it to the transfer USB
 sca export csr subca
+cp ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz /mnt/transfer/
 ```
 
 ### Sign Sub-CA (Root CA Required)
 
 ```bash
-# On machine with root CA access
-sca import csr subca newadmin-csr.tar.gz
-sca approve subca
-sca export crt_pub_ssh subca
+# On the offline root, with the transfer USB mounted. import unpacks every
+# .tgz in ~/.sca/transfer/ into ~/.sca/keys/, and moves the archives to
+# ~/.sca/transfer/imported/
+mkdir -p ~/.sca/transfer
+cp /mnt/transfer/*.tgz ~/.sca/transfer/
+sca import
+
+# Review the request, then sign it. approve prints a note that the
+# certificate was not uploaded: that's expected, the new admin's YubiKey isn't
+# here. It writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz, with the
+# sub-CA certificate and the root CA certificate
+sca display csr subca <subca>
+sca approve subca <subca>
+
+# Copy that archive only: ~/.sca/transfer/ also holds a <ca>/ folder and
+# imported/
+cp ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz /mnt/transfer/
 ```
 
 ### Complete Setup
 
 ```bash
-# On new admin's machine: create key already put the key in the YubiKey, but
-# approve ran where it isn't attached, so only the certificate goes up, here
-sca import crt subca signed-subca.tar.gz
+# On new admin's machine, with the transfer USB mounted. import puts
+# ~/.sca/keys/<ca>/<ca>-ca-crt.pem and
+# ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem in place, and moves the
+# archives (the request's too) to ~/.sca/transfer/imported/
+cp /mnt/transfer/<ca>-<subca>-subca-crt.pem.tgz ~/.sca/transfer/
+sca import
+
+# create key already put the key in the YubiKey, but approve ran where it
+# isn't attached, so only the certificate goes up, here. Then check it
 sca security_key upload subca crt
+sca security_key verify subca
 ```
 
 ---

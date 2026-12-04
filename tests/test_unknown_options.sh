@@ -48,7 +48,20 @@ assert_rejected install --dry-run --bogus
 [ -e "${HOME}/.sca/keys" ] && [ -n "$(find "${HOME}/.sca/keys" -type f)" ] \
   && fail "a rejected command created files under ~/.sca/keys"
 
+# import takes no arguments (#314): it imports every archive in the transfer
+# folder, so 'sca import foo' must not run as plain 'sca import' would
+transfer="${HOME}/.sca/transfer"
+mkdir -p "${transfer}"
+tar czf "${transfer}/x.tgz" -C "${HOME}" .sca/config
+assert_rejected import foo
+output="$(sca import csr subca x.tgz 2>&1)" && fail "sca import csr subca x.tgz exited 0"
+[[ "${output}" == *"import takes no arguments: it imports every *.tgz in ${transfer}/"* ]] \
+  || fail "sca import csr subca x.tgz: message: ${output}"
+assert_file_exists "${transfer}/x.tgz" "a rejected import moved the archive"
+[ -e "${transfer}/imported" ] && fail "a rejected import made ${transfer}/imported"
+
 # valid options still parse
 assert_succeeds sca create key --help
+assert_succeeds sca import --help
 
 test_done

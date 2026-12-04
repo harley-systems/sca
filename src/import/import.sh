@@ -21,6 +21,7 @@ import() {
         ;;
     esac
   done
+  [ $# -eq 0 ] || error "import takes no arguments: it imports every *.tgz in ${transfer_folder}. use sca import -h for help." 1
 
   log_detailed "import: start (transfer_folder ${transfer_folder} key_folder ${key_folder})"
   pushd . > /dev/null

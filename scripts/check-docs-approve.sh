@@ -1,6 +1,7 @@
 #!/bin/bash
 # Check that no doc re-creates, after 'sca approve X', what approve wrote, or
-# re-uploads, after 'sca create key X', the key create key uploaded
+# re-uploads, after 'sca create key X', the key create key uploaded, or runs
+# an 'sca import' or 'sca export' form the dispatchers reject
 #
 # Usage: check-docs-approve.sh [REPO_ROOT]
 #
@@ -10,7 +11,10 @@
 # already uploads the key when X is on a security key, so a following
 # 'sca security_key upload X key' imports it a second time. Fails, naming file
 # and line, for each such 'create' without -f/--force, and each such 'upload'
-# without -f/--force or --device (replacing a slot, or a second key), in:
+# without -f/--force or --device (replacing a slot, or a second key). It also
+# fails for each 'sca import' with an argument (import takes none: it imports
+# every *.tgz in ~/.sca/transfer/), and each 'sca export X' where X isn't
+# crt_pub_ssh, csr or p12. It reads:
 #   README.md
 #   docs/**/*.md     - except the generated docs/commands.md and docs/commands/
 #   src/**/help/reference.md - the sources of the generated pages
@@ -64,6 +68,23 @@ awk '
         # skip sca global options; -c/--config-file takes a value
         for (i++; i <= n && w[i] ~ /^-/; i++)
             if (w[i] == "-c" || w[i] == "--config-file") i++
+        if (w[i] == "import") {
+            for (j = i + 1; j <= n && w[j] ~ /^-/; j++) ;
+            if (j > n) next
+            printf "%s:%d: '\''sca import %s'\'': import takes no arguments, it imports every *.tgz in ~/.sca/transfer/\n", \
+                FILENAME, FNR, w[j] > "/dev/stderr"
+            found = 1
+            next
+        }
+        if (w[i] == "export") {
+            for (j = i + 1; j <= n && w[j] ~ /^-/; j++) ;
+            if (j > n || w[j] == "crt_pub_ssh" || w[j] == "csr" \
+                || w[j] == "p12") next
+            printf "%s:%d: '\''sca export %s'\'': export has no '\''%s'\'' subcommand, only crt_pub_ssh, csr and p12\n", \
+                FILENAME, FNR, w[j], w[j] > "/dev/stderr"
+            found = 1
+            next
+        }
         if (w[i] == "approve") {
             for (i++; i <= n && w[i] ~ /^-/; i++)
                 if (w[i] == "-s" || w[i] == "--sign-by") i++

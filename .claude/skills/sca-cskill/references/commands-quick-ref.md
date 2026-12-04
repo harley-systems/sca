@@ -52,7 +52,7 @@ sca export csr <entity>          # Export CSR
 sca export p12 <entity>          # Export PKCS#12
 
 # Import
-sca import <entity>              # Import from external source
+sca import                       # Import every .tgz in ~/.sca/transfer/
 
 # Request (for remote signing)
 sca request <entity>             # Create signing request package
