@@ -20,7 +20,7 @@
 ca_pkcs11_id_default="05"              # Maps to slot 82
 ca_use_security_key_default=true
 ca_security_key_type_default=yubikey
-ca_security_key_id_default="5414483"   # YubiKey serial
+ca_security_key_id_default=""          # YubiKey serial; empty: the only key attached
 ca_yubikey_pin_policy_default=always
 ca_yubikey_touch_policy_default=always
 

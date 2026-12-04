@@ -42,8 +42,10 @@ export -f opensc-tool ykman
 unset security_key_wait_timeout
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
-# the serial the default config expects for subca
+# the default config sets no serial, so one is configured for subca here
 right_serial=5414483
+sca config set subca security_key_id "$right_serial" >/dev/null 2>&1 || \
+  fail "config set subca security_key_id"
 
 # run_wait ARGS... - run wait_for with stdin closed; sets status, out, err and
 # elapsed (whole seconds)
@@ -98,10 +100,17 @@ run_wait --timeout 1 subca
 [ "$status" -ne 0 ] || fail "wrong serial: expected failure"
 assert_within 1 3 "wrong serial"
 assert_contains "$err" "attached: 12345678." "wrong serial: names the attached serial"
+assert_contains "$err" "sca config set subca security_key_id" "wrong serial: timeout points to config set"
+assert_contains "$err" "detected insertion of a security key with serial 12345678," \
+  "wrong serial: the insertion message names the attached serial"
+assert_contains "$err" "($right_serial)" "wrong serial: the insertion message names the configured serial"
 
 # --- --device names the awaited serial in the message
 run_wait --timeout 1 --device 87654321 subca
 assert_contains "$err" "serial 87654321" "--device: names the asked-for serial"
+assert_contains "$err" "asked for with --device (87654321)" "--device: the insertion message names it"
+[[ "$err" == *"use an attached key from now on"* ]] && \
+  fail "--device: timeout points to config set: '$err'"
 
 # --- a card whose serial can not be read is mentioned
 export STUB_SERIAL=-
@@ -179,6 +188,7 @@ export STUB_SERIALS="12345678 1234567"
 run_wait --timeout 1 subca
 [ "$status" -ne 0 ] || fail "none configured, two keys: expected failure"
 assert_contains "$err" "more than one security key" "none configured, two keys: refused"
+assert_contains "$err" "sca config set subca security_key_id SERIAL" "none configured, two keys: points to config set"
 cp "$HOME/sca.conventions.saved" "$HOME/.sca/config/sca.conventions"
 
 # --- a configured id that is not a serial fails at once and says how to fix it

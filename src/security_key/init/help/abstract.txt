@@ -6,6 +6,11 @@ A security key initialization consists of setting the three security key access
 keys: pin, puk and the management key. The passwords are randomly generated and
 saved to the keys file-system.
 
+When no <entity>_security_key_id is configured, init records the serial of the
+key it initialised as the entity's security_key_id once it has succeeded, as
+'sca config set <entity> security_key_id SERIAL' would. A configured id is
+never changed.
+
 You should write down the pin and remember the pin. It's 6 digits that you will
 need to use to access the keys stored on the token device.
 
