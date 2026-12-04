@@ -24,8 +24,18 @@ opensc-tool() {
     * ) return 1 ;;
   esac
 }
+# answers piv keys info/export from the key imported into $HOME/device, and
+# anything else with the serial
 ykman() {
   echo "ykman $*" >> "$HOME/argv"
+  if [ "$1 $3 $4" = "--device piv keys" ]; then
+    [ -f "$HOME/device/key-$6" ] || { echo "ERROR: No key stored in slot $6." >&2; return 1; }
+    case "$5" in
+      info ) echo "Algorithm:              RSA2048" ;;
+      export ) openssl pkey -in "$HOME/device/key-$6" -pubout ;;
+    esac
+    return
+  fi
   echo "Serial number: 5414483"
 }
 # a minimal PIV device kept in $HOME/device. it reads the values that are not
@@ -232,6 +242,9 @@ import-certificate key $mgm_key
 delete-certificate key $mgm_key
 import-certificate key $mgm_key"
 assert_eq "$expected" "$(cat "$HOME/received")" "upload: management key received on stdin"
+grep -q "warning: could not check" "$HOME/output" && \
+  fail "upload: the slot was not checked: $(grep "warning:" "$HOME/output")"
+grep -q "^ykman --device 5414483 piv keys info 9c$" "$HOME/argv" || fail "upload: the slot was not read with ykman"
 assert_no_secrets_leaked "upload"
 
 # --- a yubico-piv-tool without --stdin-input: refused before anything changes

@@ -289,8 +289,8 @@ sca security_key info            # Show all PIV slot contents
 sca security_key verify ca       # Test CA key on YubiKey
 sca security_key verify subca    # Test SubCA key
 sca security_key id              # Get YubiKey serial number
-sca security_key upload subca crt  # Upload SubCA certificate to YubiKey
-sca security_key upload subca key  # Upload SubCA private key to YubiKey
+sca security_key upload subca key  # Upload SubCA private key to YubiKey (refused if the slot has one, unless --force)
+sca security_key upload subca crt  # Then its certificate (refused unless it is for the slot's key)
 ```
 
 #### `sca init` - Initialize environments
@@ -403,11 +403,9 @@ sca create csr subca
 # 4. Approve (signs CSR with Root CA, creates crt + pub + ssh, exports)
 sca approve subca                # Requires CA key access
 
-# 5. Upload to YubiKey (certificate and private key are separate calls)
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key has put the key in the YubiKey, and approve its certificate
 
-# 6. Verify
+# 5. Verify
 sca security_key verify subca
 ```
 

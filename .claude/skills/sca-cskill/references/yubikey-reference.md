@@ -94,9 +94,11 @@ sca security_key id
 sca config set subca admin
 sca security_key init subca
 
-# Upload a certificate and a private key to YubiKey (two separate calls)
-sca security_key upload subca crt
+# Upload a private key, then its certificate, to YubiKey (two separate calls).
+# a key in the slot is replaced only with --force; a certificate goes only into
+# the slot that holds its key
 sca security_key upload subca key
+sca security_key upload subca crt
 
 # Retrieve a cert from YubiKey
 sca security_key get_crt subca
@@ -117,6 +119,6 @@ sca security_key wait_for
 | `PKCS#11 engine error` | `sudo apt install libengine-pkcs11-openssl` |
 | `PIN incorrect` | The PIN file no longer matches the key (e.g. PIN changed with `ykman`): write the current PIN into the PIN file. Stop retrying first, each attempt uses a PIN retry |
 | `YubiKey not detected` | Unplug/replug, try `sca security_key wait_for` |
-| `Slot empty` | Upload first: `sca security_key upload <entity> crt`, then `sca security_key upload <entity> key` |
+| `Slot empty` | Upload first: `sca security_key upload <entity> key`, then `sca security_key upload <entity> crt` |
 | `Touch timeout` | Touch the YubiKey when it blinks during signing |
 | `Wrong slot` | Check `sca config get` for correct `pkcs11_id` mapping |

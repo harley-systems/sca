@@ -134,9 +134,10 @@ sca security_key info
 ### Using SCA
 
 ```bash
-# After creating sub-CA certificate
-sca security_key upload subca crt
+# For a key and certificate made elsewhere: the key first, then its certificate
+# (sca create key and sca approve already upload them for a sub-CA on a YubiKey)
 sca security_key upload subca key
+sca security_key upload subca crt
 ```
 
 ### Manual Upload

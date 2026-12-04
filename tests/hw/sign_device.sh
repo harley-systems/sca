@@ -10,6 +10,11 @@
 #     counter is unchanged;
 #   - approve --device SERIAL user, with the user on a security key that is
 #     not attached, succeeds and notes that the upload was skipped (#299).
+#   - upload checks what the slot holds (#306): a second subca key is refused
+#     without --force, and 9c keeps its key; with 9a holding another key than
+#     the user's, approve --device SERIAL user succeeds, notes that the
+#     certificate was not uploaded and leaves 9a without one, and upload
+#     --force user crt is refused.
 # the broker sees one key, so refusing two keys with none chosen is covered
 # offline only (tests/test_sign_device.sh).
 #
@@ -64,13 +69,31 @@ step "create csr ca" sca create csr ca
 step "create crt ca" sca create crt ca
 step "security_key init subca" sca security_key init subca
 step "create key subca (uploads the key to 9c)" sca create key subca
+# 9c was empty, and ykman says so: no warning that it could not be checked
+grep -q "warning: could not check" "${work}/out" && fail "create key subca did not check 9c"
 # move the key file away, so that only the security key can sign
 mv "${keys}/ops/private/test-ops-subca-key.pem" "${work}/subca-key.pem" || \
   fail "moving the subca key file away"
+
+# another key at the subca key path: uploading it over 9c is refused (#306)
+subca_9c_pub="$(yk piv keys export 9c -)" || fail "exporting the 9c public key"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+  -out "${keys}/ops/private/test-ops-subca-key.pem" 2>/dev/null || fail "making another subca key"
+echo "== security_key upload subca key, 9c holds a key (must be refused)"
+if sca security_key upload subca key > "${work}/out" 2>&1; then
+  cat "${work}/out"
+  fail "upload subca key over the key in 9c was not refused"
+fi
+cat "${work}/out"
+grep -q "slot 9c of the security key ${YUBIKEY_FIXTURE_SERIAL} already holds a private key (ECCP256)" "${work}/out" || \
+  fail "upload subca key over 9c: not the expected message"
+[ "$(yk piv keys export 9c -)" = "${subca_9c_pub}" ] || fail "upload subca key changed the key in 9c"
+rm -f "${keys}/ops/private/test-ops-subca-key.pem"
 step "create csr subca (on the key, by security_key_id)" sca create csr subca
 openssl req -verify -noout -in "${keys}/ops/test-ops-subca-csr.pem" || \
   fail "the subca csr signed on the key does not verify"
 step "approve subca (signed by the ca on disk)" sca approve subca
+grep -q "warning: could not check" "${work}/out" && fail "approve subca did not check 9c"
 
 step "create key user" sca create key user
 step "create csr user" sca create csr user
@@ -113,6 +136,34 @@ grep -q "detected insertion\|security_key_wait_for" "${work}/out" && \
   fail "approve with the user's key not attached: waited for the user's key"
 openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${user_crt}" || \
   fail "the user certificate approved without its key does not chain to the ca"
+
+# the user's security_key_id names the test key, whose 9a holds another key
+# than the user's (#306): approve signs on 9c, does not upload the user's
+# certificate into 9a, and says why
+subca_mgmt_key="$(cat "${keys}/ops/private/test-ops-subca-yubikey-key.txt")" || \
+  fail "reading the subca management key"
+yk piv keys generate -m "${subca_mgmt_key}" -a ECCP256 --pin-policy once --touch-policy never \
+  9a "${work}/9a-pub.pem" >/dev/null || fail "generating a key in 9a"
+step "user security_key_id ${YUBIKEY_FIXTURE_SERIAL}" \
+  sca config set user security_key_id "${YUBIKEY_FIXTURE_SERIAL}"
+step "approve -f --device ${YUBIKEY_FIXTURE_SERIAL} user (9a holds another key)" \
+  sca approve -f --device "${YUBIKEY_FIXTURE_SERIAL}" user
+grep -q "note: user's security key (serial ${YUBIKEY_FIXTURE_SERIAL}) holds a different key in slot 9a, so the certificate was not uploaded" "${work}/out" || \
+  fail "approve with another key in 9a: no note"
+openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${user_crt}" || \
+  fail "the user certificate approved with another key in 9a does not chain to the ca"
+yk piv certificates export 9a - >/dev/null 2>&1 && \
+  fail "approve with another key in 9a put a certificate in 9a"
+echo "== security_key upload --force user crt, 9a holds another key (must be refused)"
+if sca security_key upload --force user crt > "${work}/out" 2>&1; then
+  cat "${work}/out"
+  fail "upload --force user crt for another key than 9a's was not refused"
+fi
+cat "${work}/out"
+grep -q "is not for the key in slot 9a of the security key ${YUBIKEY_FIXTURE_SERIAL}" "${work}/out" || \
+  fail "upload --force user crt: not the expected message"
+yk piv certificates export 9a - >/dev/null 2>&1 && \
+  fail "upload --force user crt put a certificate in 9a"
 
 yk piv reset -f >/dev/null
 echo "PASS"

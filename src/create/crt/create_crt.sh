@@ -203,7 +203,19 @@ create_crt() {
 "the certificate was not uploaded. on the machine with that key, run: sca "\
 "security_key upload $entity crt")
       elif security_key_attached "$entity" "$entity_security_key_id"; then
-        security_key_upload $use_force $entity crt
+        # user, host and service settings are per entity type, not per
+        # person: the key attached may be the signer's own, with its own key
+        # in the slot. a certificate for another key is not uploaded.
+        local mismatch_reason
+        if mismatch_reason=$(security_key_upload_crt_mismatch "$entity" \
+            "$entity_security_key_id"); then
+          (>&2 echo "note: $entity's security key (serial "\
+"$entity_security_key_id) $mismatch_reason, so the certificate was not "\
+"uploaded. check the security_key_id and the pkcs11_id configured for "\
+"$entity: the certificate goes only into the slot that holds its key.")
+        else
+          security_key_upload $use_force $entity crt
+        fi
       else
         (>&2 echo "note: $entity's security key (serial $entity_security_key_id) "\
 "is not attached, so the certificate was not uploaded. on the machine with "\
