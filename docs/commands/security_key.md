@@ -25,6 +25,7 @@ security_key_options:
 
 The security key command is one of the following:
 
+  fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
   info      - show the status of every PIV slot on the security key
@@ -32,6 +33,7 @@ The security key command is one of the following:
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_key - create and back up OpenPGP keys, and move them to the YubiKey
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
+  otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign
@@ -47,12 +49,13 @@ security key related commands.
 
 ### Choosing a key: `--device SERIAL`
 
-Every `security_key` subcommand except `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
+Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
 
 - `info` and `verify`: with one key attached, `--device` is optional and nothing changes. With more than one attached and no `--device`, the command prints the attached serials and exits non-zero rather than pick one.
 - `get_crt`, `init`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
+- `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
 
 ```bash
 sca security_key id                         # 12345678 0
@@ -65,6 +68,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 **Subcommands**
 
+- [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
 - [info](#sca-security_key-info) - show the status of every PIV slot on the security key
@@ -72,10 +76,92 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_key](#sca-security_key-openpgp_key) - create and back up OpenPGP keys, and move them to the YubiKey
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
+- [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
 - [wait_for](#sca-security_key-wait_for) - awaits for specific security key connection
+
+---
+
+## sca security_key fido2_ssh
+
+```text
+The security key fido2_ssh command help
+
+The security key fido2_ssh command creates an SSH key on the FIDO2 applet of a
+YubiKey (ed25519-sk or ecdsa-sk), or restores the resident ones on a new
+machine. It wraps ssh-keygen and checks first what ssh-keygen needs.
+
+create makes a resident key with verify-required and application ssh:sca by
+default: the key is stored on the YubiKey, and every use asks for touch and the
+FIDO2 PIN. ed25519-sk is used on firmware 5.2.3 or later, ecdsa-sk otherwise.
+The key goes to ~/.ssh/id_<type>_rk_<NAME> (resident) or ~/.ssh/id_<type>
+(non-resident), the names ssh-keygen -K and ssh use. An existing file is never
+overwritten.
+
+restore runs ssh-keygen -K and writes the resident keys of the YubiKey to
+--output-dir. A file that already exists there is kept, and restore then exits
+non-zero.
+
+Before ssh-keygen runs, the command checks that OpenSSH is 8.2 or later (8.3
+for verify-required), that exactly one YubiKey is plugged in, and, for resident
+keys, verify-required and restore, that a FIDO2 PIN is set. sca does not set,
+store or log the FIDO2 PIN; set it with 'ykman fido access change-pin'. Only
+YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_ssh create [<create_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_ssh restore [<restore_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+create_options:
+
+  -h, --help          - print this help
+  --non-resident      - keep the key on this machine only: the key file is a
+                        handle that works with this YubiKey, and can not be
+                        restored elsewhere. needs no FIDO2 PIN with --no-verify
+  --no-verify         - ask for touch only, not the FIDO2 PIN, on each use
+  --application NAME  - the FIDO2 application, NAME or ssh:NAME (default
+                        ssh:sca). keeps several resident keys apart on one
+                        YubiKey
+  --comment TEXT      - the comment of the public key (default: ssh-keygen's,
+                        user@host)
+  --output FILE       - the private key file (the public key goes to
+                        FILE.pub). default ~/.ssh/id_<type>_rk_<NAME>, or
+                        ~/.ssh/id_<type> with --non-resident
+
+restore_options:
+
+  -h, --help          - print this help
+  --output-dir DIR    - the folder the restored keys are written to (default
+                        ~/.ssh)
+```
+
+**What it does:**
+- `create`: runs `ssh-keygen -t ed25519-sk` (firmware 5.2.3+) or `-t ecdsa-sk` with `-O application=ssh:sca -O resident -O verify-required`, then prints the public key and what to do with it
+- `--non-resident` and `--no-verify` drop `-O resident` and `-O verify-required`; `--application NAME` sets `-O application=ssh:NAME`
+- The key goes to `~/.ssh/id_<type>_rk_<NAME>` (resident) or `~/.ssh/id_<type>` (non-resident). If the file or its `.pub` exists, `create` stops before ssh-keygen runs
+- `restore`: runs `ssh-keygen -K` and moves the keys to `--output-dir` (default `~/.ssh`); existing files are kept, and it then exits non-zero
+- Checks first: OpenSSH 8.2+ (8.3+ for verify-required), exactly one YubiKey plugged in, and a FIDO2 PIN set when one is needed. sca never sets or stores the FIDO2 PIN: set it with `ykman fido access change-pin`
+- `--device` is not supported: ssh-keygen can not choose between keys, so leave only one plugged in
+
+**Example:**
+```bash
+ykman fido access change-pin           # once, if no FIDO2 PIN is set yet
+sca security_key fido2_ssh create      # ~/.ssh/id_ed25519_sk_rk_sca
+# on another machine:
+sca security_key fido2_ssh restore     # ~/.ssh/id_ed25519_sk_rk_sca
+ssh -i ~/.ssh/id_ed25519_sk_rk_sca user@server
+```
+
+See [SSH with a YubiKey](../ssh-yubikey-options.md#fido2-ssh--sk-keys) for when to choose FIDO2.
 
 ---
 
@@ -517,6 +603,103 @@ sca security_key openpgp_ssh public_key -o ~/.ssh/id_gpg.pub
 ```
 
 See [SSH with a YubiKey](../ssh-yubikey-options.md#openpgp-gpg-agent-ssh) for when to choose OpenPGP, and [GPG with a YubiKey](../gpg-yubikey.md#3-keys) to put an authentication key on the card.
+
+---
+
+## sca security_key otp_chalresp
+
+```text
+The security key otp_chalresp command help
+
+The security key otp_chalresp command programs HMAC-SHA1 challenge-response
+into OTP slot 2 of a YubiKey, the credential KeePassXC, pam_yubico and some
+disk unlock scripts use, programs the same secret into a backup key, and tests
+that both keys answer alike. It needs no sca configuration, only ykman (sca
+install --yubikey-support). Slot 1 is left alone: it holds Yubico OTP by
+default.
+
+setup generates a random 20-byte secret (openssl rand), writes it as hex to the
+secret file (by default ~/.sca/private/yubikey-<serial>-chalresp.txt, mode 600,
+in a folder created mode 700), and then programs it into slot 2. An existing
+secret file is never overwritten. If programming fails, the file is removed.
+Keep the file offline until the backup key is programmed, then delete it or
+move it to the air-gapped stick.
+
+backup programs the secret from --secret-file into another key's slot 2, so it
+gives the same responses. Pass the same --touch choice as on the original.
+
+Both refuse a slot 2 that is already programmed unless -f is given. Replacing
+it loses the old secret for good: whatever relies on it stops working.
+
+test sends a fixed challenge to slot 2 (ykman otp calculate) and prints the
+response. Run it on both keys and compare. If slot 2 requires a touch, ykman
+waits for it.
+
+With more than one YubiKey attached, choose one with --device SERIAL. The
+secret is passed to ykman on stdin: it never appears on a command line, in the
+sca log or in the output.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] otp_chalresp setup [<setup_options>]
+sca [<sca_options>] security_key [<security_key_options>] otp_chalresp backup [<backup_options>]
+sca [<sca_options>] security_key [<security_key_options>] otp_chalresp test [<test_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+setup_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to program, required when more than one
+                        is attached
+  --touch             - require a touch for every response. without it, no
+                        touch is required
+  --secret-file FILE  - write the secret to FILE rather than
+                        ~/.sca/private/yubikey-<serial>-chalresp.txt. an
+                        existing FILE is never overwritten, not even with -f
+  -f, --force         - replace a programmed slot 2. its old secret is lost,
+                        and whatever relies on it (a KeePassXC database, a
+                        pam_yubico login) stops working
+
+backup_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the backup YubiKey, required when more than one is
+                        attached
+  --secret-file FILE  - the file setup wrote (required). it is only read
+  --touch             - require a touch for every response. pass the same
+                        choice as on the original key
+  -f, --force         - replace a programmed slot 2, as for setup
+
+test_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to test, required when more than one is
+                        attached
+```
+
+**What it does:**
+- `setup`: generates a 20-byte secret with `openssl rand -hex 20`, writes it as 40 hex characters to the secret file (default `~/.sca/private/yubikey-<serial>-chalresp.txt`, mode 600, folder mode 700), then programs it into OTP slot 2 with `ykman otp chalresp`. An existing secret file is never overwritten, and the file is removed again if programming fails
+- `backup`: programs the secret from `--secret-file` into another key's slot 2. It never writes or deletes the file, and warns if other users can read it
+- `setup` and `backup` refuse a programmed slot 2 unless `-f` is given; `--touch` requires a touch for every response
+- `test`: runs `ykman otp calculate 2` with a fixed challenge and prints the response, so two keys can be compared
+- The secret reaches ykman on stdin only: never on a command line, in `~/.sca/log` (even with `-d`) or in the output. No mode needs `sca config`
+
+**Example:**
+```bash
+sca install --yubikey-support
+sca security_key otp_chalresp setup --device 12345678
+sca security_key otp_chalresp backup --device 87654321 \
+  --secret-file ~/.sca/private/yubikey-12345678-chalresp.txt
+sca security_key otp_chalresp test --device 12345678
+sca security_key otp_chalresp test --device 87654321   # same response
+```
+
+See [Challenge-response](../yubikey.md#challenge-response) for what it is used for.
 
 ---
 
