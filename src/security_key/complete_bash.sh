@@ -9,9 +9,12 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
+      fido2_init )
+        _sca_security_key_fido2_init_complete $subcommand_index
+      ;;
       fido2_ssh )
         _sca_security_key_fido2_ssh_complete $subcommand_index
       ;;
@@ -61,10 +64,24 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
+}
+_sca_security_key_fido2_init_complete() {
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+    ;;
+    --new-pin-file|--current-pin-file )
+      suggestions=($(compgen -f -- "$current_word"))
+    ;;
+    * )
+      suggestions=($(compgen -W "-h --help --device --change --new-pin-file --current-pin-file" -- "$current_word"))
+    ;;
+  esac
 }
 _sca_security_key_fido2_ssh_complete() {
   local fido2_ssh_index=$1

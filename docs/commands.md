@@ -127,8 +127,8 @@ sca security_key upload subca key
 ### SSH Key on a YubiKey (FIDO2)
 
 ```bash
-# 1. Set a FIDO2 PIN once, if none is set yet (sca does not set it)
-ykman fido access change-pin
+# 1. Set a FIDO2 PIN once, if none is set yet (does nothing if one is set)
+sca security_key fido2_init
 
 # 2. Create a resident ed25519-sk (or ecdsa-sk) key: ~/.ssh/id_ed25519_sk_rk_sca
 sca security_key fido2_ssh create
