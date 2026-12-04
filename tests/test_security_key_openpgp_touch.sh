@@ -11,7 +11,9 @@
 # ykman shim logs the lines set-touch reads on stdin to $HOME/device/stdin.log.
 # a card is a folder $HOME/device/<serial> holding its admin PIN, its tries
 # left and one file per key with its policy; $HOME/device/style is the ykman
-# major version whose openpgp info layout the shim prints.
+# version whose openpgp info layout the shim prints: 4, 5 (5.0 to 5.5, every
+# policy after "Touch policies:") or 56 (5.6 and later, a block per key on the
+# card, never att; here every key with a policy file but att is "on the card").
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -40,7 +42,21 @@ label() {
 if [ "$*" = "openpgp info" ]; then
   [ -n "${SHIM_INFO_FAILS:-}" ] && { echo "Error: Failed to connect" >&2; exit 1; }
   names=(sig "Signature key" dec "Encryption key" aut "Authentication key" att "Attestation key")
-  if [ "$(cat "$D/style")" = 4 ]; then
+  if [ "$(cat "$D/style")" = 56 ]; then
+    # ykman's pretty_print: values aligned after the longest top-level name,
+    # a block per key with its name padded the same, and a blank line after it
+    printf '%-27s %s\n' 'OpenPGP version:' 3.4 'Application version:' 5.4.3 \
+      'PIN tries remaining:' 3 'Reset code tries remaining:' 0 \
+      'Admin PIN tries remaining:' "$(cat "$C/tries")" 'Require PIN for signature:' Once \
+      'KDF enabled:' False
+    names[3]="Decryption key"
+    for i in 0 2 4; do
+      [ -f "$C/${names[$i]}" ] || continue
+      printf '%-27s\n' "${names[$((i+1))]}:"
+      printf '  Fingerprint:  0123 4567 89AB CDEF 0123  4567 89AB CDEF 0123 4567\n'
+      printf '  Touch policy: %s\n\n' "$(label "$(cat "$C/${names[$i]}")")"
+    done
+  elif [ "$(cat "$D/style")" = 4 ]; then
     printf 'OpenPGP version: 3.4\nApplication version: 5.4.3\n\n'
     printf 'PIN tries remaining: 3\nReset code tries remaining: 0\nAdmin PIN tries remaining: %s\n\n' "$(cat "$C/tries")"
     echo "Touch policies"
@@ -149,8 +165,10 @@ output="$(sca security_key openpgp_key touch -h 2>&1)" || fail "touch -h fails: 
 [[ "$output" == *"touch_options:"*"--show"* ]] || fail "touch -h prints no touch options: $output"
 
 # --- each key and each policy, with the exact argv, the PIN on stdin
-for style in 4 5; do
+for style in 4 5 56; do
   for key in sig dec aut att; do
+    # ykman 5.6 lists no att policy, so att is refused (below)
+    [ $style = 56 ] && [ $key = att ] && continue
     for pol in on cached off; do
       reset_state $style
       [ "$pol" = off ] && echo on > "$D/$serial/$key"
@@ -192,11 +210,37 @@ $serial dec cached
 $serial aut cached" "$(cat "$D/order")" "touch all without att: changes"
 : > "$D/order"; : > "$D/argv.log"; : > "$D/stdin.log"
 output="$(touch_cmd "${pin_file[@]}" att on 2>&1)" && fail "touch att without att exits 0"
-[[ "$output" == *"no 'att' key"*"firmware 5.2"* ]] || fail "touch att without att message: $output"
+[[ "$output" == *"lists no touch policy for the att key"*"firmware 5.2"*"nothing was changed"* ]] || \
+  fail "touch att without att message: $output"
 assert_no_set_touch "touch att without att"
 
-# --- --show, from both ykman layouts, with and without att, every policy
-for style in 4 5; do
+# --- ykman 5.6 lists only the keys on the card, and never att: all sets those,
+# and any other key is refused
+reset_state 56
+output="$(touch_cmd "${pin_file[@]}" all on 2>&1)"
+assert_eq 0 "$?" "touch all (ykman 5.6): $output"
+assert_eq "$serial sig on
+$serial dec on
+$serial aut on" "$(cat "$D/order")" "touch all (ykman 5.6): changes"
+assert_eq "touch policies of the YubiKey $serial:
+sig on
+dec on
+aut on" "$output" "touch all (ykman 5.6) output"
+reset_state 56
+rm "$D/$serial"/{dec,aut}
+output="$(touch_cmd "${pin_file[@]}" all cached 2>&1)"
+assert_eq 0 "$?" "touch all, sig only (ykman 5.6): $output"
+assert_eq "$serial sig cached" "$(cat "$D/order")" "touch all, sig only (ykman 5.6): changes"
+for key in dec att; do
+  : > "$D/order"; : > "$D/argv.log"; : > "$D/stdin.log"
+  output="$(touch_cmd "${pin_file[@]}" $key on 2>&1)" && fail "touch $key not listed (ykman 5.6) exits 0"
+  [[ "$output" == *"lists no touch policy for the $key key"*"only the keys on the card"* ]] || \
+    fail "touch $key not listed (ykman 5.6) message: $output"
+  assert_no_set_touch "touch $key not listed (ykman 5.6)"
+done
+
+# --- --show, from every ykman layout, with and without att, every policy
+for style in 4 5 56; do
   reset_state $style
   echo fixed > "$D/$serial/sig"
   echo cached > "$D/$serial/dec"
@@ -204,10 +248,11 @@ for style in 4 5; do
   echo on > "$D/$serial/att"
   output="$(touch_cmd --show 2>&1)"
   assert_eq 0 "$?" "--show (ykman $style): $output"
+  att=$'\natt on'
+  [ $style = 56 ] && att=''
   assert_eq "sig fixed
 dec cached
-aut cached-fixed
-att on" "$output" "--show (ykman $style)"
+aut cached-fixed${att}" "$output" "--show (ykman $style)"
   NO_ATT=1 reset_state $style
   assert_eq "sig off
 dec off
@@ -227,6 +272,17 @@ exec "${shim_dir}/ykman.real" "\$@"
 EOF
 chmod +x "${shim_dir}/ykman"
 assert_eq "sig something new" "$(touch_cmd --show 2>&1)" "--show of an unknown value"
+# the same in the ykman 5.6 layout: a policy belongs to the key block it is in
+cat > "${shim_dir}/ykman" <<EOF
+#!/bin/bash
+if [ "\$*" = "--device $serial openpgp info" ]; then
+  printf 'KDF enabled:                False\nSignature key:              \n  Touch policy: Something New\n\n'
+  printf 'Decryption key:\n  Fingerprint:  00\nFIPS approved: False\n  Touch policy: On\n'
+  exit 0
+fi
+exec "${shim_dir}/ykman.real" "\$@"
+EOF
+assert_eq "sig something new" "$(touch_cmd --show 2>&1)" "--show of an unknown value (ykman 5.6)"
 mv "${shim_dir}/ykman.real" "${shim_dir}/ykman"
 # openpgp info failing, or listing no touch policies, is an error
 export SHIM_INFO_FAILS=1
@@ -238,7 +294,8 @@ assert_no_set_touch "openpgp info failing"
 reset_state
 rm "$D/$serial"/{sig,dec,aut,att}
 output="$(touch_cmd --show 2>&1)" && fail "--show exits 0 without touch policies"
-[[ "$output" == *"lists no touch policies"* ]] || fail "no touch policies message: $output"
+[[ "$output" == *"lists no touch policies"*"ykman 5.6 and later"*"to_card"* ]] || \
+  fail "no touch policies message: $output"
 
 # --- fixed and cached-fixed are refused before ykman runs
 for pol in fixed cached-fixed; do

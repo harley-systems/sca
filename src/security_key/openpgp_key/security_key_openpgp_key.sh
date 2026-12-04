@@ -690,9 +690,10 @@ security_key_openpgp_key_touch() {
     done <<< "$policies"
   else
     printf '%s\n' "$policies" | awk -v k="$key" '$1 == k { found = 1 } END { exit !found }' || \
-      error "$command: the YubiKey $serial has no '$key' key touch policy "\
-"(ykman openpgp info). the attestation key (att) needs firmware 5.2 or later. "\
-"nothing was changed." 1
+      error "$command: 'ykman openpgp info' lists no touch policy for the $key "\
+"key of the YubiKey $serial. ykman 5.6 and later lists only the keys on the "\
+"card, and never the attestation key (att); older ykman lists att from "\
+"firmware 5.2. nothing was changed." 1
     targets=("$key")
   fi
   for k in "${targets[@]}"; do
@@ -746,9 +747,12 @@ security_key_openpgp_key_touch() {
 # openpgp keys set-touch names it (off, on, fixed, cached, cached-fixed), or
 # lower-cased as ykman prints it if unknown. exits if there are none.
 #
-# ykman 5 prints an indented block after "Touch policies:", with a colon after
-# each key ("  Signature key:      On (fixed)"); ykman 4 the same lines without
-# indent or colons. the block ends at the first other line.
+# ykman before 5.6 prints every key's policy in a block after "Touch
+# policies" ("  Signature key:      On (fixed)" in ykman 5, the same without
+# indent or colons in ykman 4); the block ends at the first other line.
+# ykman 5.6 and later prints a block per key that is on the card, never the
+# attestation key, with the encryption key named "Decryption key":
+# "Signature key:", then "  Fingerprint: ..." and "  Touch policy: Off".
 #
 # parameters
 #   serial - the yubikey serial
@@ -761,26 +765,42 @@ security_key_openpgp_key_touch_policies() {
   local policies
   policies=$(printf '%s\n' "$info" | awk '
     BEGIN { name["Signature"] = "sig"; name["Encryption"] = "dec"
-            name["Authentication"] = "aut"; name["Attestation"] = "att" }
-    /^[ \t]*Touch policies:?[ \t]*$/ { block = 1; next }
+            name["Decryption"] = "dec"; name["Authentication"] = "aut"
+            name["Attestation"] = "att" }
+    function show(label, value) {
+      value = tolower(value)
+      sub(/[ \t\r]+$/, "", value)
+      if (value == "on (fixed)") value = "fixed"
+      else if (value == "cached (fixed)") value = "cached-fixed"
+      print name[label], value
+    }
+    { sub(/\r$/, "") }
+    /^[ \t]*Touch policies:?[ \t]*$/ { block = 1; key = ""; next }
     block {
       line = $0
       sub(/^[ \t]+/, "", line)
       if (match(line, /^(Signature|Encryption|Authentication|Attestation) key:?[ \t]+/)) {
-        label = substr(line, 1, index(line, " ") - 1)
-        value = tolower(substr(line, RLENGTH + 1))
-        sub(/[ \t\r]+$/, "", value)
-        if (value == "on (fixed)") value = "fixed"
-        else if (value == "cached (fixed)") value = "cached-fixed"
-        print name[label], value
+        show(substr(line, 1, index(line, " ") - 1), substr(line, RLENGTH + 1))
         next
       }
       block = 0
-    }')
+    }
+    /^(Signature|Decryption|Authentication|Attestation) key:[ \t]*$/ {
+      key = substr($0, 1, index($0, " ") - 1); next }
+    key && /^[ \t]+Touch policy:?[ \t]+/ {
+      line = $0
+      match(line, /^[ \t]+Touch policy:?[ \t]+/)
+      show(key, substr(line, RLENGTH + 1))
+      key = ""
+      next
+    }
+    /^[^ \t]/ { key = "" }')
   log_detailed "security_key_openpgp_key_touch_policies: ${policies//$'\n'/; }"
   [ -n "$policies" ] || error "security_key_openpgp_key touch: 'ykman --device "\
-"$1 openpgp info' lists no touch policies. YubiKeys have them from firmware "\
-"4.2.6; check the ykman version (sca install --openpgp)." 1
+"$1 openpgp info' lists no touch policies. ykman 5.6 and later lists them only "\
+"for the keys on the card: move keys there first (sca security_key openpgp_key "\
+"to_card). older ykman lists them from firmware 4.2.6; check the ykman version "\
+"(sca install --openpgp)." 1
   printf '%s\n' "$policies"
 }
 ################################################################################

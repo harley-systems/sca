@@ -23,8 +23,10 @@ touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for
 each use: on, off, or cached (a touch is good for 15 seconds). It needs the
 admin PIN and ykman, and refuses a key whose policy is fixed. --show prints
-each key's policy. sca does not set fixed or cached-fixed, which only an
-OpenPGP reset undoes: use ykman openpgp keys set-touch for them.
+each key's policy. ykman 5.6 and later shows policies only for the keys on the
+card, and never att, so with it touch only sets those: run to_card first.
+sca does not set fixed or cached-fixed, which only an OpenPGP reset undoes:
+use ykman openpgp keys set-touch for them.
 
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends

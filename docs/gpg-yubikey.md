@@ -328,7 +328,10 @@ configuration. It asks for the admin PIN once, or reads it from
 `--admin-pin-file FILE`, and sends it to `ykman` on its stdin, so it never
 appears on a command line or in `~/.sca/log`. It stops at the first key that
 fails, so a wrong admin PIN costs one try. A key whose policy is already
-`fixed` or `cached-fixed` is refused before the PIN is asked for. With more
+`fixed` or `cached-fixed` is refused before the PIN is asked for. `ykman` 5.6
+and later shows a touch policy only for a key on the card, and never for the
+attestation key (`att`), so move your keys to the card (section 3) first; `touch`
+sets and shows only the keys `ykman openpgp info` lists. With more
 than one YubiKey attached, pick one with `--device SERIAL`. See
 [the command reference](commands/security_key.md#sca-security_key-openpgp_key).
 
