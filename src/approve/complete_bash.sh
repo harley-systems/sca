@@ -10,12 +10,23 @@ _sca_approve_complete() {
     # in case the cursor is at the current $sca_verb_index word, return
     # sca options as completion suggestions
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h --help -f --force -s --sign-by" -- "$current_word"))
+      suggestions=($(compgen -W "-h --help -f --force -s --sign-by --device" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
 
     # the cursor is not on the current $sca_verb_index
+
+    # --device takes a serial: complete it, or skip over it
+    if [ "${COMP_WORDS[$entity_index]}" == --device ]; then
+      if [ $((entity_index+1)) == $COMP_CWORD ]; then
+        _sca_security_key_device_complete
+        COMPREPLY=("${suggestions[@]}")
+        return
+      fi
+      entity_index=$((entity_index+2))
+      continue
+    fi
 
     # check if current option at $sca_verb_index is the configuration file option
     if [ ${COMP_WORDS[$entity_index]} == --sign-by ] || [ ${COMP_WORDS[$entity_index]} == -s ]; then

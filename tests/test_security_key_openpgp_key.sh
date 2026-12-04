@@ -60,6 +60,15 @@ for args in "--email a@example.org" "--name A" "--name A<b --email a@example.org
   output="$(sca security_key openpgp_key create $args 2>&1)" && fail "create $args exits 0"
   [[ "$output" == *"openpgp_key create"* ]] || fail "create $args: $output"
 done
+sca security_key openpgp_key extend -h >/dev/null 2>&1 || fail "extend -h fails"
+assert_fails sca security_key openpgp_key extend extra
+assert_fails sca security_key openpgp_key extend --fingerprint
+for args in "--expire soon" "--expire 0" "--show --expire 1y" "--show --passphrase-file x" \
+    "--show --backup-dir x"; do
+  # shellcheck disable=SC2086 # split into options on purpose
+  output="$(sca security_key openpgp_key extend $args 2>&1)" && fail "extend $args exits 0"
+  [[ "$output" == *"openpgp_key extend"* ]] || fail "extend $args: $output"
+done
 
 ################################################################################
 # create, with the real gpg
@@ -136,7 +145,132 @@ else
       --backup-dir "$HOME/backup3" --passphrase-file "$file"
   done
   assert_eq 2 "$(count_keys)" "keys after bad passphrase files"
+  [[ "$(sca security_key openpgp_key create --name "Fifth User" --email fifth@example.org \
+    --backup-dir "$HOME/backup4" --passphrase-file "$HOME/secrets/passphrase" 2>&1)" == \
+    *"run 'sca security_key openpgp_key extend' there"* ]] || fail "create does not point to extend"
+  other_fpr="$(gpg --batch --list-keys --with-colons other@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+
+  ##############################################################################
+  # extend, with the real gpg
+  # expiries KEY - "<type>:<expiry>" of the key and each subkey
+  expiries() {
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "pub" || $1 == "sub" { printf "%s%s:%s", sep, $1, $7; sep = " " }'
+  }
+  # sub_expires_in KEY DAYS - every subkey of KEY expires DAYS days from now,
+  # give or take two
+  sub_expires_in() {
+    local want=$(( $(date -u +%s) + $2 * 86400 ))
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: -v want="$want" '
+      $1 == "sub" { n++; d = $7 - want; if ($7 == "" || d > 172800 || d < -172800) bad++ }
+      END { exit (n == 0 || bad) }'
+  }
+
+  # --- several keys and no --fingerprint: refused, naming them
+  output="$(sca security_key openpgp_key extend --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+    && fail "extend with three keys exits 0"
+  [[ "$output" == *"$fpr"* && "$output" == *"$other_fpr"* && "$output" == *"--fingerprint"* ]] \
+    || fail "extend with three keys does not list them: $output"
+
+  # --- --show changes nothing
+  before="$(md5sum "$GNUPGHOME/pubring.kbx" "$GNUPGHOME/trustdb.gpg" "$backup_dir"/*)"
+  output="$(sca security_key openpgp_key extend --fingerprint "$fpr" --show 2>&1)"
+  assert_eq 0 "$?" "extend --show exit code: $output"
+  assert_eq 3 "$(printf '%s\n' "$output" | grep -cE '^  \[[SEA]\] [0-9A-F]{40} expires [0-9]{4}-[0-9]{2}-[0-9]{2} \([0-9]+ days left\)$')" \
+    "subkey lines of extend --show: $output"
+  assert_eq "$before" "$(md5sum "$GNUPGHOME/pubring.kbx" "$GNUPGHOME/trustdb.gpg" "$backup_dir"/*)" "keyring and backup after --show"
+
+  # --- extend: the three subkeys, 3 years out; the master and other keys
+  # unchanged; a new public-*.asc, and public.asc as it was
+  cp "$backup_dir/public.asc" "$HOME/public.asc.before"
+  master_before="$(expiries "$fpr" | cut -d' ' -f1)"
+  other_before="$(expiries "$other_fpr")"
+  output="$(sca -d security_key openpgp_key extend --fingerprint "$fpr" --expire 3y \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)"
+  assert_eq 0 "$?" "extend exit code: $output"
+  sub_expires_in "$fpr" $((3 * 365)) || fail "the subkeys do not expire in 3 years: $(expiries "$fpr")"
+  assert_eq 3 "$(expiries "$fpr" | tr ' ' '\n' | grep -c '^sub:')" "subkeys after extend"
+  assert_eq "pub:" "$master_before" "the master key expires"
+  assert_eq "$master_before" "$(expiries "$fpr" | cut -d' ' -f1)" "the master key after extend"
+  assert_eq "$other_before" "$(expiries "$other_fpr")" "another key after extend"
+  new_files=("$backup_dir"/public-*.asc)
+  assert_eq 1 "${#new_files[@]}" "public-*.asc files after extend"
+  [[ "${new_files[0]}" =~ /public-[0-9]{8}T[0-9]{6}Z\.asc$ ]] || fail "the exported file's name: ${new_files[0]}"
+  assert_eq 600 "$(stat -c %a "${new_files[0]}" 2>/dev/null)" "mode of the exported public key"
+  cmp -s "$HOME/public.asc.before" "$backup_dir/public.asc" || fail "extend changed public.asc"
+  gpg --batch --show-keys --with-colons "${new_files[0]}" 2>/dev/null | grep -q "^fpr:::::::::$fpr:" \
+    || fail "the exported file is not the public key of $fpr"
+  [ "$(gpg --batch --show-keys --with-colons "${new_files[0]}" 2>/dev/null | grep -c '^sec\|^ssb')" = 0 ] \
+    || fail "the exported file holds a secret key"
+  [[ "$output" == *"${new_files[0]}"* && "$output" == *"gpg --import"* && "$output" == *"no to_card is needed"* \
+    && "$output" == *"master-and-subkeys.asc and subkeys.asc"*"old"* ]] || fail "extend's next steps: $output"
+  assert_eq 3 "$(printf '%s\n' "$output" | grep -c 'days left')" "subkey lines after extend: $output"
+  [[ "$output" == *"$passphrase"* ]] && fail "extend prints the passphrase"
+  assert_no_secrets "extend"
+
+  # --- a refused date changes nothing and exports nothing
+  before="$(expiries "$fpr")"
+  output="$(sca security_key openpgp_key extend --fingerprint "$fpr" --expire 2001-01-01 \
+    --backup-dir "$HOME/refused" --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+    && fail "extend to a past date exits 0"
+  [[ "$output" == *"nothing was exported"* ]] || fail "extend to a past date: $output"
+  assert_eq "$before" "$(expiries "$fpr")" "expiry after a refused date"
+  assert_eq 0 "$(find "$HOME/refused" -name 'public-*.asc' | wc -l)" "public-*.asc files after a refused date"
+
+  # --- --backup-dir, and an expired subkey: gpg's '*' would skip it
+  # made_past ARGS... - gpg, two years ago
+  made_past() {
+    gpg --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+      --faked-system-time "$(( $(date -u +%s) - 2 * 365 * 86400 ))!" "$@" >/dev/null 2>&1 \
+      || fail "making the expired key: $1"
+  }
+  made_past --quick-generate-key "Expired <expired@example.org>" ed25519 cert never
+  expired_fpr="$(gpg --batch --list-keys --with-colons expired@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  made_past --quick-add-key "$expired_fpr" ed25519 sign 1y
+  made_past --quick-add-key "$expired_fpr" cv25519 encr 1y
+  output="$(sca security_key openpgp_key extend --fingerprint "$expired_fpr" --show 2>&1)"
+  assert_eq 2 "$(printf '%s\n' "$output" | grep -c 'expired .* days ago')" "--show of expired subkeys: $output"
+  output="$(sca security_key openpgp_key extend --fingerprint "$expired_fpr" --expire 1y \
+    --backup-dir "$HOME/extended" --passphrase-file "$HOME/secrets/passphrase" 2>&1)"
+  assert_eq 0 "$?" "extend of expired subkeys exit code: $output"
+  sub_expires_in "$expired_fpr" 365 || fail "the expired subkeys were not extended: $(expiries "$expired_fpr")"
+  assert_eq 700 "$(stat -c %a "$HOME/extended" 2>/dev/null)" "mode of a new --backup-dir"
+  assert_eq 1 "$(find "$HOME/extended" -name 'public-*.asc' | wc -l)" "public-*.asc in --backup-dir"
+
+  # --- only the public key: extend is refused, --show works
+  main_home=$GNUPGHOME
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  gpg --homedir "$main_home" --batch --armor --export "$fpr" | gpg --batch --import 2>/dev/null
+  output="$(sca security_key openpgp_key extend --fingerprint "$fpr" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)" && fail "extend with only the public key exits 0"
+  [[ "$output" == *"secret"*"is not in this GNUPGHOME"*"nothing was changed"* ]] \
+    || fail "extend with only the public key: $output"
+  output="$(sca security_key openpgp_key extend --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+    && fail "extend with only a public key and no --fingerprint exits 0"
+  [[ "$output" == *"is not in this GNUPGHOME"* ]] || fail "extend with only a public key, no --fingerprint: $output"
+  output="$(sca security_key openpgp_key extend --show 2>&1)"
+  assert_eq 0 "$?" "extend --show with only the public key: $output"
+  assert_eq 3 "$(printf '%s\n' "$output" | grep -c 'days left')" "--show with only the public key: $output"
   gpgconf --kill gpg-agent 2>/dev/null
+
+  # --- a stub master key, as on a machine with only the subkeys
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  gpg --homedir "$main_home" --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+    --armor --export-secret-subkeys "$fpr" | gpg --batch --pinentry-mode loopback \
+    --passphrase-file "$HOME/secrets/passphrase" --import 2>/dev/null
+  gpg --batch --list-secret-keys --with-colons "$fpr" 2>/dev/null | grep -q '^sec:.*:#:' \
+    || fail "the stub test has no stub master key"
+  before="$(expiries "$fpr")"
+  output="$(sca security_key openpgp_key extend --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+    && fail "extend with a stub master key exits 0"
+  [[ "$output" == *"only stubs"*"$fpr"*"is not in this GNUPGHOME"* ]] || fail "extend with a stub master key: $output"
+  assert_fails sca security_key openpgp_key extend --fingerprint "$fpr" --passphrase-file "$HOME/secrets/passphrase"
+  assert_eq "$before" "$(expiries "$fpr")" "expiry after a refused stub extend"
+  sca security_key openpgp_key extend --show >/dev/null 2>&1 || fail "extend --show with a stub master key"
+  assert_no_secrets "extend refusals"
+  gpgconf --kill gpg-agent 2>/dev/null
+  GNUPGHOME=$main_home
   unset GNUPGHOME
 fi
 

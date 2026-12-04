@@ -49,7 +49,7 @@ config_command.
 | `service` | Current service name | `gitlab` |
 | `host` | Current host name | `server1` |
 | `user` | Current user name | `john` |
-| `domain` | Domain suffix | `.mycompany.com` |
+| `domain` | Domain suffix (CA domain is name + suffix) | `.com` |
 
 **Additional keys:**
 
@@ -361,11 +361,11 @@ for entity ca entity info is as follows:
 
 for entity subca entity info is as follows:
 
-  <subca> <subca_name> <subca first name> <subca last name> <subca given name> <subca initials>
+  <subca> <name> <surname> <given_name> <initials>
 
 for entity user entity info is as follows:
 
-  <user> <user_name> <user first name> <user last name> <user given name> <user initials>
+  <user> <name> <surname> <given_name> <initials>
 
 for entity host entity info is as follows:
 
@@ -374,6 +374,15 @@ for entity host entity info is as follows:
 for entity service entity info is as follows:
 
   <service name>
+
+when the ca, subca or user id changes, the previous one's name fields are not
+kept: those left out are read from the new id's own certificate, or its csr.
+when it has neither, config set stops, names the missing fields and changes
+nothing. for example 'sca config set user bob "Bob Smith" Smith Bob B.S.'
+selects a new user bob, and 'sca config set ca newco "New Co"' a new ca. with
+the current id, fields left out keep their values. the key-value form
+('sca config set user user bob', 'sca config set ca name newco') changes only
+the id and keeps every other field.
 
 single settings are set with the key-value form:
 
@@ -391,11 +400,11 @@ ec-p256 or ec-p384, because a YubiKey (PIV) holds no other key type.
 **Examples:**
 
 ```bash
-# Set CA name
-sca config set ca mycompany
+# Set CA name, and the name shown in certificates
+sca config set ca mycompany "My Company"
 
-# Set domain
-sca config set domain .mycompany.com
+# Set the domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
 # Set current service
 sca config set service webapp

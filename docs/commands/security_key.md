@@ -25,6 +25,7 @@ security_key_options:
 
 The security key command is one of the following:
 
+  fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
@@ -33,9 +34,12 @@ The security key command is one of the following:
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
+  openpgp_reset - reset the OpenPGP applet and start over (deletes its keys)
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
+  openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
+  reset     - reset the PIV application of a key and start over (destroys its PIV keys)
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign
@@ -54,9 +58,12 @@ security key related commands.
 Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
 
 - `info` and `verify`: with one key attached, `--device` is optional and nothing changes. With more than one attached and no `--device`, the command prints the attached serials and exits non-zero rather than pick one.
-- `get_crt`, `init`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
+- `get_crt`, `init`, `reset`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
+- `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
+- `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
+- `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
@@ -72,6 +79,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 **Subcommands**
 
+- [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
@@ -80,13 +88,90 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
 - [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
+- [openpgp_reset](#sca-security_key-openpgp_reset) - reset the OpenPGP applet and start over (deletes its keys)
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
+- [openpgp_unblock_pin](#sca-security_key-openpgp_unblock_pin) - unblock the OpenPGP user PIN with the admin PIN or reset code
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
 - [piv_ssh](#sca-security_key-piv_ssh) - set up SSH with an entity's PIV key, and print its SSH public key
+- [reset](#sca-security_key-reset) - reset the PIV application of a key and start over (destroys its PIV keys)
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
 - [wait_for](#sca-security_key-wait_for) - awaits for specific security key connection
+
+---
+
+## sca security_key fido2_init
+
+```text
+The security key fido2_init command help
+
+The security key fido2_init command sets the FIDO2 PIN of a YubiKey, or
+changes it with --change. Passkeys (WebAuthn) and resident or verify-required
+FIDO2 SSH keys (sca security_key fido2_ssh) need it. It is separate from the
+PIV and OpenPGP PINs, and the command needs no sca configuration.
+
+With no FIDO2 PIN set, it asks for a new one (typed twice) and sets it. With
+one set and no --change, it says so and exits 0, changing nothing, so it is
+safe to rerun. --change asks for the current PIN and a new one.
+
+The new PIN is 4 to 63 bytes long (the key may ask for a longer minimum), on
+one line. Every PIN is checked before the YubiKey sees it, and with --change
+nothing is tried when the PIN is blocked or has only one try left: 8 wrong
+tries block FIDO2, and only 'ykman fido reset' unblocks it, which deletes every
+passkey and resident SSH key on the key.
+
+No PIN is ever put on a command line, in the log or in a file: ykman gets them
+on its stdin. sca does not store the FIDO2 PIN.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_init [<fido2_init_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+fido2_init_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --change            - a FIDO2 PIN is set: ask for it and change it
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --new-pin-file FILE     - the new FIDO2 PIN (4 to 63 bytes)
+  --current-pin-file FILE - the current FIDO2 PIN, with --change only
+```
+
+**What it does:**
+- Picks the YubiKey with `ykman list --serials` (`--device SERIAL` when more than one is attached). A key without a serial (Security Key series) is used when it is the only one plugged in
+- Reads `ykman fido info`: whether a FIDO2 PIN is set, the tries left and the minimum PIN length
+- With a PIN set and no `--change`: says so and exits 0, without asking for a PIN or reading `--new-pin-file`
+- Asks for the new PIN twice, or reads it from `--new-pin-file`, and with `--change` the current one once (or `--current-pin-file`). It checks them before the key sees them: one line, at least the key's minimum length (4 by default), at most 63 bytes, and the new PIN not the current one
+- With `--change`, nothing is tried when the PIN is blocked or has one try left, or when the key must be unplugged after 3 wrong tries in a row
+- Runs `ykman fido access change-pin` with the PINs on its stdin, never on its command line. A wrong current PIN is reported with the tries left
+- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `ykman fido reset` unblocks it, which deletes every passkey and resident SSH key on the key
+
+**Example:**
+```bash
+sca install --fido2                          # ykman, libfido2, OpenSSH
+sca security_key fido2_init                  # asks for the new PIN twice
+sca security_key fido2_init --change         # later: the current PIN, then a new one
+sca security_key fido2_ssh create            # a resident, verify-required SSH key
+```
+
+Unattended, with the PIN in a file:
+```bash
+sca security_key fido2_init --device 12345678 --new-pin-file fido2.pin
+```
+
+See [YubiKey Setup](../yubikey.md#fido2-and-passkeys) for passkeys, and listing or deleting them.
 
 ---
 
@@ -112,9 +197,9 @@ non-zero.
 
 Before ssh-keygen runs, the command checks that OpenSSH is 8.2 or later (8.3
 for verify-required), that exactly one YubiKey is plugged in, and, for resident
-keys, verify-required and restore, that a FIDO2 PIN is set. sca does not set,
-store or log the FIDO2 PIN; set it with 'ykman fido access change-pin'. Only
-YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
+keys, verify-required and restore, that a FIDO2 PIN is set. This command does
+not set, store or log the FIDO2 PIN; set it with 'sca security_key fido2_init'.
+Only YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
 ```
 
 **Syntax**
@@ -155,12 +240,12 @@ restore_options:
 - `--non-resident` and `--no-verify` drop `-O resident` and `-O verify-required`; `--application NAME` sets `-O application=ssh:NAME`
 - The key goes to `~/.ssh/id_<type>_rk_<NAME>` (resident) or `~/.ssh/id_<type>` (non-resident). If the file or its `.pub` exists, `create` stops before ssh-keygen runs
 - `restore`: runs `ssh-keygen -K` and moves the keys to `--output-dir` (default `~/.ssh`); existing files are kept, and it then exits non-zero
-- Checks first: OpenSSH 8.2+ (8.3+ for verify-required), exactly one YubiKey plugged in, and a FIDO2 PIN set when one is needed. sca never sets or stores the FIDO2 PIN: set it with `ykman fido access change-pin`
+- Checks first: OpenSSH 8.2+ (8.3+ for verify-required), exactly one YubiKey plugged in, and a FIDO2 PIN set when one is needed. `fido2_ssh` never sets or stores the FIDO2 PIN: set it with `sca security_key fido2_init`
 - `--device` is not supported: ssh-keygen can not choose between keys, so leave only one plugged in
 
 **Example:**
 ```bash
-ykman fido access change-pin           # once, if no FIDO2 PIN is set yet
+sca security_key fido2_init            # once, if no FIDO2 PIN is set yet
 sca security_key fido2_ssh create      # ~/.ssh/id_ed25519_sk_rk_sca
 # on another machine:
 sca security_key fido2_ssh restore     # ~/.ssh/id_ed25519_sk_rk_sca
@@ -311,6 +396,11 @@ A security key initialization consists of setting the three security key access
 keys: pin, puk and the management key. The passwords are randomly generated and
 saved to the keys file-system.
 
+When no <entity>_security_key_id is configured, init records the serial of the
+key it initialised as the entity's security_key_id once it has succeeded, as
+'sca config set <entity> security_key_id SERIAL' would. A configured id is
+never changed.
+
 You should write down the pin and remember the pin. It's 6 digits that you will
 need to use to access the keys stored on the token device.
 
@@ -359,9 +449,17 @@ storage device (a security key) to each of the declared default entity types
 - Stores them in `~/.sca/keys/<ca>/<subca>/private/` (created if missing,
   mode 0700) as `<prefix>yubikey-{key,pin,puk}.txt`, mode 0600. With
   `--roll-keys` the previous files are kept as `*.bak`
+- If any of the files already exists (and `--roll-keys` is not given), stops
+  before the key is touched and names the files. If they are all empty
+  (leftovers from an older sca), delete them and run init again. If they hold
+  values the key still has, roll them with `--roll-keys`. If the key was reset
+  or replaced, run `sca security_key reset <entity>` (it erases the PIV keys and
+  moves the files aside), or move the files aside by hand, then run init again
 - If setting a value fails, the files still match what is on the key: when
   nothing changed they are left as they were; when only part changed, they
   record the new values for what changed, and the error says which ones
+- If `<entity>_security_key_id` is empty, records the serial of the key it
+  initialised there (the `--device` serial, if given) once init has succeeded
 
 **Important:** Save the generated credentials! You'll need the PUK if you forget your PIN.
 
@@ -578,6 +676,15 @@ card, and never att, so with it touch only sets those: run to_card first.
 sca does not set fixed or cached-fixed, which only an OpenPGP reset undoes:
 use ykman openpgp keys set-touch for them.
 
+extend sets a new expiry (default 2 years from now) on every subkey of the
+key that isn't revoked, expired ones included, and leaves the master key's
+alone. It needs the master key's secret, so run it on the offline machine. It
+writes the updated public key to a new public-<time>.asc in the backup folder,
+and says how to import it on your other machines: the keys on the card don't
+change, so there is no to_card to redo. master-and-subkeys.asc and
+subkeys.asc keep the old dates. extend --show prints each subkey's expiry and
+the days left on any machine with the public key, and changes nothing.
+
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
 them to gpg through a pipe, never on a command line or to the log. touch asks
@@ -594,6 +701,8 @@ sca [<sca_options>] security_key [<security_key_options>] openpgp_key to_card [<
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<touch_options>] <sig|dec|aut|att|all> <on|off|cached>
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [<extend_options>]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [--fingerprint FPR] --show
 
 security_key_options:
 
@@ -650,6 +759,23 @@ touch_options:
   --admin-pin-file FILE   - read the card's admin PIN from FILE (one line),
                             rather than asking for it
   --show                  - print each key's touch policy, and change nothing
+
+extend_options:
+
+  -h, --help              - print this help
+  --fingerprint FPR       - the key whose subkeys to extend. by default, the
+                            only key whose master key secret is in GNUPGHOME
+                            (with --show: the only key with a secret or stub,
+                            else the only key)
+  --expire WHEN           - the subkeys' new expiry: never, a number of days,
+                            or Nd, Nw, Nm, Ny, or YYYY-MM-DD (default 2y),
+                            counted from now. the master key's is not changed
+  --backup-dir DIR        - write public-<time>.asc to DIR, rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --passphrase-file FILE  - read the key's passphrase from FILE (one line),
+                            rather than asking with pinentry
+  --show                  - print each subkey's expiry and the days left, and
+                            change nothing. needs only the public key
 ```
 
 **What it does:**
@@ -666,6 +792,9 @@ touch_options:
 - `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
 - `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
 - `touch --show` prints one `<key> <policy>` line per key, e.g. `sig on`
+- `extend` picks the key (`--fingerprint`, or the only one in `gpg --list-secret-keys` whose master key secret is on disk, `+` in field 15) and refuses one whose master key is only a stub or on a card, or that this GNUPGHOME holds only the public key of. It refuses an existing `public-<time>.asc` before changing anything
+- `extend` then runs `gpg --quick-set-expire <FPR> <expire> <SUBFPR>...` (with `--pinentry-mode loopback --passphrase-file` when `--passphrase-file` is given) with the fingerprint of every subkey that isn't revoked. It names them rather than using `'*'`, which gpg applies only to subkeys that haven't expired yet. It reads the new expiry back from gpg, checks it, and writes `gpg --armor --export <FPR>` to `public-<YYYYMMDDTHHMMSSZ>.asc` (mode 600, never overwritten) in `~/.sca/keys/openpgp/<FPR>/` or `--backup-dir`. `public.asc` and the other backup files are not changed
+- `extend --show` reads `gpg --list-keys --with-colons` and prints one line per subkey, e.g. `[S] <FPR> expires 2028-12-04 (730 days left)`, `expired ... (N days ago)`, `never expires` or `revoked`. It asks for no passphrase and writes nothing
 - No mode needs `sca config`
 
 **Example:**
@@ -686,9 +815,83 @@ sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \
 sca security_key openpgp_key to_card --from-backup --device 87654321
 # after swapping YubiKeys, on any machine
 sca security_key openpgp_key use_card --device 87654321
+# before the subkeys expire: check them anywhere, extend them offline
+sca security_key openpgp_key extend --show
+sca security_key openpgp_key extend --expire 2y   # then gpg --import public-<time>.asc on each machine
 ```
 
-See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies) and [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey).
+See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies), [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey) and [rotate or extend subkeys](../gpg-yubikey.md#rotate-or-extend-subkeys).
+
+---
+
+## sca security_key openpgp_reset
+
+```text
+The security key openpgp_reset command help
+
+The security key openpgp_reset command resets the OpenPGP applet of a YubiKey,
+the way back when the admin PIN is blocked or forgotten, or the card is in an
+unknown state. It needs no sca configuration and no PIN.
+
+It DELETES EVERY OPENPGP KEY on the YubiKey, and puts the user PIN (123456),
+the admin PIN (12345678), the reset code (none), the retry counters (3) and the
+touch policies back to their factory defaults; it is the only way to clear a
+fixed touch policy. The PIV, FIDO2 and OTP applications are not touched, so the
+sca keys and certificates stay. It is not 'ykman piv reset', which would delete
+those.
+
+Before the reset it shows the key's serial, 'ykman openpgp info' and the
+fingerprints of the signature, encryption and authentication keys, and asks for
+the serial to be typed. At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+Then it prints the steps that fit:
+- 'sca security_key openpgp_init' to set new PINs.
+- when a backup of the keys that were on the card is found under
+  ~/.sca/keys/openpgp/<FPR>/, 'sca security_key openpgp_key to_card
+  --from-backup --fingerprint <FPR>' to load them again. Without one, keys
+  generated on the card are lost; a backup kept elsewhere is loaded with
+  --backup-dir DIR.
+- 'sca security_key openpgp_key use_card' to point gpg's key stubs at the card.
+- 'sca security_key openpgp_key touch' for each touch policy that was not off
+  ('ykman openpgp keys set-touch' for a fixed one).
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_reset [<openpgp_reset_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the YubiKey with this serial. needed when more than
+                    one is attached
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials`, and `--device SERIAL` when more than one is attached. Every `ykman` call names it with `--device <serial>`
+- Reads what is on the card before anything changes: the fingerprints from `gpg --card-status --with-colons` (switching gpg to that card if needed), then `gpgconf --kill scdaemon` and `ykman --device <serial> openpgp info` for the touch policies and the rest. If a read fails, it shows less and goes on
+- Asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
+- Runs `gpgconf --kill scdaemon` and `ykman --device <serial> openpgp reset --force`, then `gpgconf --kill scdaemon` again. **This deletes every OpenPGP key on the card.** PIV, FIDO2 and OTP are not touched. No PIN is needed, asked for or logged
+- Looks for a backup of the card's keys with `gpg --batch --show-keys --with-colons` on `public.asc`, `subkeys.asc` and `master-and-subkeys.asc` in each `~/.sca/keys/openpgp/<FPR>/` that holds `subkeys.asc` or `master-and-subkeys.asc`. This only reads: nothing is imported or written
+- Prints the next steps: `openpgp_init`, `openpgp_key to_card --from-backup` with the backup found (or the "keys generated on the card are lost" note), `openpgp_key use_card`, and `openpgp_key touch` for each touch policy that was not `off` (`ykman openpgp keys set-touch` for `fixed` and `cached-fixed`)
+
+**Example:**
+```bash
+sca security_key openpgp_reset --device 12345678     # type the serial to confirm
+sca security_key openpgp_init --device 12345678 --reset-code
+sca security_key openpgp_key to_card --from-backup --fingerprint <FPR> --device 12345678
+sca security_key openpgp_key use_card --device 12345678
+```
+
+By hand: `ykman --device 12345678 openpgp reset`. See [GPG with a YubiKey](../gpg-yubikey.md#reset-the-openpgp-applet).
 
 ---
 
@@ -760,6 +963,81 @@ sca security_key openpgp_ssh public_key -o ~/.ssh/id_gpg.pub
 ```
 
 See [SSH with a YubiKey](../ssh-yubikey-options.md#openpgp-gpg-agent-ssh) for when to choose OpenPGP, and [GPG with a YubiKey](../gpg-yubikey.md#3-keys) to put an authentication key on the card.
+
+---
+
+## sca security_key openpgp_unblock_pin
+
+```text
+The security key openpgp_unblock_pin command help
+
+The security key openpgp_unblock_pin command unblocks the user PIN of the
+YubiKey's OpenPGP applet, which three wrong tries block, and sets a new one.
+It needs no sca configuration, and leaves the PIV PIN and PUK alone (sca
+security_key unblock_pin unblocks those).
+
+By default it unblocks with the admin PIN. With --reset-code it uses the
+reset code instead (set by sca security_key openpgp_init --reset-code). The new
+user PIN is typed twice.
+
+It reads the PIN retry counters first. If the user PIN isn't blocked, or the
+admin PIN has one try left, it asks before going on; without a terminal to ask,
+it stops unless --yes is given. If the admin PIN or reset code has no tries
+left, it stops: see Reset the OpenPGP applet in docs/gpg-yubikey.md. It prints
+the retry counters at the end.
+
+No PIN is ever put on a command line, in the log or in a file: gpg gets them on
+its stdin. sca does not store the PINs.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_unblock_pin [<openpgp_unblock_pin_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_unblock_pin_options:
+
+  -h, --help          - print this help
+  -y, --yes           - go on without asking when the user PIN isn't blocked
+                        or the admin PIN has one try left
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --reset-code        - unblock with the reset code instead of the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --admin-pin-file FILE  - the admin PIN. not with --reset-code
+  --reset-code-file FILE - the reset code; implies --reset-code
+  --user-pin-file FILE   - the new user PIN (6 to 127 characters)
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials` (`--device SERIAL` when more than one is attached), and gpg's current OpenPGP card must have that serial, or be switched to it; otherwise it refuses, so another key is never touched
+- Asks for the admin PIN, or the reset code with `--reset-code`, and the new user PIN (twice), or reads them from the `--*-file` options, and checks them before touching the card: the admin PIN and reset code 8 to 127 characters, the new user PIN 6 to 127 and not `123456`, each a single line
+- Reads the PIN retry counters. With no admin PIN (or reset code) tries left, it stops. If the user PIN isn't blocked, or the admin PIN has one try left, it asks before going on; `--yes` skips the question, and without a terminal it stops unless `--yes` is given
+- Unblocks with `gpg --change-pin` (menu 2, the admin PIN) or `gpg --card-edit` (`unblock`, the reset code) under `--pinentry-mode loopback`, the PINs on its stdin
+- Prints the retry counters read back from the card. The YubiKey puts the user PIN counter back to 3 when it is unblocked; the command says so when that is lower than the others
+
+**Example:**
+```bash
+sca security_key openpgp_unblock_pin                # asks for the admin PIN and a new user PIN
+sca security_key openpgp_unblock_pin --reset-code   # with the reset code instead
+gpg --card-status                                   # "PIN retry counter : 3 5 5"
+```
+
+Unattended, with the PINs in files:
+```bash
+sca security_key openpgp_unblock_pin --device 12345678 \
+  --admin-pin-file admin.pin --user-pin-file user.pin
+```
+
+See [GPG with a YubiKey](../gpg-yubikey.md#blocked-user-pin) for the manual steps.
 
 ---
 
@@ -942,6 +1220,92 @@ Don't forward an agent that holds the card (`ForwardAgent no`), above all when t
 
 ---
 
+## sca security_key reset
+
+```text
+The security key reset command help
+
+The security key reset command resets the PIV application of the entity's
+YubiKey to its factory pin, puk and management key, from any state: it works
+whether or not the pin and puk are blocked, and when the management key is
+lost. It is the way to start over on a key.
+
+It DESTROYS EVERY PIV KEY AND CERTIFICATE on that YubiKey, including those of
+other entities that use the same key; the ones configured with its serial are
+listed before anything is done. The OpenPGP, FIDO2 and OTP applications are not
+touched.
+
+Before the reset it shows the key's serial and its PIV contents, and asks for
+the serial to be typed. At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+Once the key is reset, the entity's management key, pin and puk files are
+renamed to <file>.reset-<UTC timestamp>.bak (mode 0600), never deleted, so
+that 'sca security_key init <entity>' can set new ones. Other entities' files
+are left as they are. Then:
+- when the entity's private key file (<entity>-key.pem, which 'sca create key'
+  keeps) is still there, put the same key back with
+  'sca security_key upload <entity> key', and its certificate with
+  'sca security_key upload <entity> crt'. The certificate stays valid: no new
+  csr or revoke is needed.
+- otherwise, restore the key file from your offline backup first ('sca create
+  key' tells to back it up and delete it), then upload the key and certificate
+  as above, and delete the key file again.
+- without a backup, or to start with a new key, run
+  'sca create key [--force] <entity>' and 'sca create csr --force <entity>',
+  and have the new csr approved with 'sca approve --force'. For a ca or subca,
+  --force on create key moves its newcerts folder, the copies of the
+  certificates it issued, aside to newcerts.<UTC timestamp>.bak. For a subca,
+  revoke the old certificate on the root CA with 'sca revoke subca' before
+  approving the new csr there: revoke acts on the certificate file the root CA
+  holds, which approving replaces.
+The command prints the steps that fit.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] reset [<reset_options>] <entity>
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the security key with this serial instead of the one
+                    configured for the entity
+
+entity is one of: ca, subca, user, service, host
+```
+
+**What it does:**
+- Picks the key as `init` does (`--device`, else `<entity>_security_key_id`, else the only key attached), and runs `ykman --device <serial> piv reset --force` on it. This works whatever the state of the PIN and PUK, unlike `yubico-piv-tool -a reset`, which needs both blocked
+- **Destroys every PIV key and certificate on that YubiKey**, including other entities' keys on it; those configured with the same serial are listed first. OpenPGP, FIDO2 and OTP are not touched
+- Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
+- Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
+
+- Prints the next steps: when the entity's private key file is on disk (kept by `sca create key`, or restored from your offline backup), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
+
+**Example:**
+```bash
+# first restore <prefix>subca-key.pem from the offline backup, mode 0600, e.g.
+install -m 0600 /mnt/secret/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem \
+  ~/.sca/keys/<ca>/<subca>/private/
+sca security_key reset subca          # type the serial to confirm
+sca security_key init subca
+sca security_key upload subca key     # the same key, from the restored key file
+sca security_key upload subca crt     # its certificate stays valid
+sca security_key verify subca
+# then delete the key file again (rm on macOS, which has no shred)
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+```
+
+---
+
 ## sca security_key unblock_pin
 
 ```text
@@ -986,7 +1350,7 @@ entity is one of: ca, subca, user, service, host
 - Reads the PUK from `<prefix>yubikey-puk.txt` and runs `yubico-piv-tool -a unblock-pin` on the entity's key
 - By default sets a new random PIN and, once the key has taken it, writes it to `<prefix>yubikey-pin.txt` (mode 0600)
 - `-k`, `--keep-pin`: set the PIN already in the PIN file again; the file is not changed
-- The PUK is tried once only. If the PUK file is missing, or the key refuses the PUK, it stops with the PIN file unchanged and says how many PUK retries remain. A blocked PUK leaves only a [PIV reset](../yubikey.md#reset-piv-emergency), which destroys the keys on it
+- The PUK is tried once only. If the PUK file is missing, or the key refuses the PUK, it stops with the PIN file unchanged and says how many PUK retries remain. A blocked PUK leaves only a PIV reset with [`sca security_key reset`](#sca-security_key-reset), which destroys the keys on it
 
 **Example:**
 ```bash
@@ -1009,9 +1373,25 @@ The security documents that are stored in security keys include private keys and
 certificates. Each security key device can hold one or more private key - certificate
 pairs. For example, yubikey 4 can keep 25 such pairs.
 
-Unless the force flag had been specified, the upload will fail in case the
-target security key storage slot has been already occupied by certificate/key.
-Forcing replacing the current values in the security key storage slot.
+On a YubiKey, the upload first reads what the target slot holds (the slot
+metadata, from firmware 5.3), and never needs the PIN for it:
+
+- A private key is refused when the slot already holds one, unless the force
+  flag is given. The key now in the slot is then replaced for good, which
+  can't be undone.
+- A certificate is refused when the slot holds no private key (upload the key
+  first), or when the certificate is not for the slot's key: their public keys
+  differ. This is refused with the force flag too. A certificate for the
+  slot's key is refused when the slot already holds a certificate, unless the
+  force flag is given.
+- On a YubiKey older than firmware 5.3 (or with no ykman), the slot can't be
+  checked: the upload says so in a warning, and goes on.
+
+After a certificate upload to a YubiKey, the slot's key is usable through
+PKCS#11, for example for TLS client authentication. The command then prints,
+on stderr, the PKCS#11 module to load on this host and the URI of the key
+(such as pkcs11:id=%01;type=private for slot 9a). The URI holds no PIN: the
+program using it asks for the PIN.
 ```
 
 **Syntax**
@@ -1026,8 +1406,9 @@ security_key_options:
 upload_options:
 
   -h, --help      - print this help
-  -f, --force     - force will replace any existing key or certificate in the
-                    target security key storage slot.
+  -f, --force     - replace the key in the target slot (for good), or the
+                    certificate in it with one for the same key. A
+                    certificate for another key is refused even so.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
                     (backup) key of the same entity.
@@ -1040,14 +1421,22 @@ Each call uploads one document, so uploading both the certificate and the privat
 
 The target slot is derived from the entity's `pkcs11_id` setting (e.g. `02` → slot 9c for the sub-CA default, `05` → slot 82 for the CA default). See [PIV Slots](../yubikey.md#piv-slots).
 
+`sca create key` already uploads a new key, and `sca approve` (through `sca create crt`) uploads the certificate when the entity's key is attached. Run `upload` by hand for a certificate signed on another machine, for a second (backup) YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds.
+
 **Example:**
 ```bash
-# Upload sub-CA certificate and private key to YubiKey
+# Upload a sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-sca security_key upload subca key
+# Upload the sub-CA key, then its certificate, to a second (backup) YubiKey
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
+# Re-upload the sub-CA key, replacing the one in the slot
+sca security_key upload --force subca key
 ```
 
-After upload, the private key on disk can be securely deleted - all signing operations will use the YubiKey.
+The key goes first: a certificate goes only into a slot that holds its key.
+
+After upload, back up the private key on disk offline, then securely delete it - all signing operations will use the YubiKey.
 
 ---
 

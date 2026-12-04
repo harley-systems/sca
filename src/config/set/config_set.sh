@@ -114,6 +114,93 @@ config_set_temporarily() {
   config_set "$@"
 }
 ################################################################################
+# set an entity's id and name fields from the positional form of config set
+# (config set ca <name> <caps_name>, config set subca|user <id> <name>
+# <surname> <given_name> <initials>), for ca, subca and user.
+#
+# on the same id (or none), a field not given keeps its current value. on a
+# new id, the current entity's names are never kept: a field given (even as
+# '') is used as given, and the others are read from the new id's own
+# certificate or csr. without either, it stops with an error before anything
+# is exported or saved.
+#
+# callers that switch to another id only to find its files (display) set
+# config_set_missing_names=empty: missing fields are then cleared instead.
+# config_set_command names the command in the error (default 'config set').
+#
+# parameters
+#   entity - 'ca' 'subca' or 'user'
+#   the positional values
+#
+config_set_positional() {
+  local entity=$1
+  shift
+  local id_var
+  local -a field_vars field_labels
+  case "$entity" in
+    ca)
+      id_var=name
+      field_vars=(caps_name)
+      field_labels=(caps_name)
+      ;;
+    subca|user)
+      id_var=$entity
+      field_vars=("${entity}_name" "${entity}_surname" "${entity}_given_name" "${entity}_initials")
+      field_labels=(name surname given_name initials)
+      ;;
+  esac
+  local new_id="${1:-${!id_var}}"
+  local -a values=() missing=()
+  local i
+  if [ "$new_id" = "${!id_var}" ]; then
+    for i in "${!field_vars[@]}"; do
+      local position=$((i + 2))
+      local current_var="${field_vars[$i]}"
+      values[i]="${!position:-${!current_var}}"
+    done
+  else
+    for i in "${!field_vars[@]}"; do
+      if [ $# -gt $((i + 1)) ]; then
+        local position=$((i + 2))
+        values[i]="${!position}"
+      else
+        missing+=("$i")
+      fi
+    done
+    if [ ${#missing[@]} -gt 0 ]; then
+      local -a own=()
+      if [ "${config_set_missing_names:-error}" != empty ]; then
+        # find the new id's files, without exporting any name field yet
+        export "$id_var"="$new_id"
+        config resolve
+        mapfile -d '' -t own < <(config_get_own_values "$entity")
+        if [ ${#own[@]} -eq 0 ]; then
+          local command="${config_set_command:-config set}"
+          local missing_labels='' label
+          for i in "${missing[@]}"; do
+            missing_labels+="${missing_labels:+ }${field_labels[$i]}"
+          done
+          local syntax=''
+          for label in "${field_labels[@]}"; do
+            syntax+=" <${label}>"
+          done
+          error "${command}: no name given for new ${entity} '${new_id}' (missing: ${missing_labels}). use: sca ${command} ${entity} ${new_id}${syntax} (see sca ${command} -h)" 1
+        fi
+      fi
+      for i in "${missing[@]}"; do
+        values[i]="${own[$i]:-}"
+      done
+    fi
+  fi
+  export "$id_var"="$new_id"
+  config_set_persist "$id_var" "$new_id"
+  for i in "${!field_vars[@]}"; do
+    export "${field_vars[$i]}"="${values[$i]}"
+    config_set_persist "${field_vars[$i]}" "${values[$i]}"
+  done
+  log_detailed "config_set_positional: ${entity} ${id_var}:${new_id} ${field_vars[*]}:${values[*]@Q}"
+}
+################################################################################
 # set a ca configuration settings
 #
 # parameters
@@ -140,11 +227,7 @@ config_set_ca() {
     log_detailed "config_set_ca: set ${key}=${value}"
   else
     # legacy positional mode: config set ca <name> <caps_name>
-    export name="${1:-$name}"
-    export caps_name="${2:-$caps_name}"
-    log_detailed "config_set_ca: name:${1} caps_name:${2}"
-    config_set_persist "name" "$name"
-    config_set_persist "caps_name" "$caps_name"
+    config_set_positional ca "$@"
   fi
   config resolve
 }
@@ -172,17 +255,7 @@ config_set_subca() {
     log_detailed "config_set_subca: set ${key}=${value}"
   else
     # legacy positional mode
-    export subca="${1:-$subca}"
-    export subca_name="${2:-$subca_name}"
-    export subca_surname="${3:-$subca_surname}"
-    export subca_given_name="${4:-$subca_given_name}"
-    export subca_initials="${5:-$subca_initials}"
-    log_detailed "config_set_subca: subca:$1 subca_name:$2 subca_surname:$3 subca_given_name:$4 subca_initials:$5"
-    config_set_persist "subca" "$subca"
-    config_set_persist "subca_name" "$subca_name"
-    config_set_persist "subca_surname" "$subca_surname"
-    config_set_persist "subca_given_name" "$subca_given_name"
-    config_set_persist "subca_initials" "$subca_initials"
+    config_set_positional subca "$@"
   fi
   config resolve
 }
@@ -210,17 +283,7 @@ config_set_user() {
     log_detailed "config_set_user: set ${key}=${value}"
   else
     # legacy positional mode
-    export user="${1:-$user}"
-    export user_name="${2:-$user_name}"
-    export user_surname="${3:-$user_surname}"
-    export user_given_name="${4:-$user_given_name}"
-    export user_initials="${5:-$user_initials}"
-    log_detailed "config_set_user: user:$1 user_name:$2 user_surname:$3 user_given_name:$4 user_initials:$5"
-    config_set_persist "user" "$user"
-    config_set_persist "user_name" "$user_name"
-    config_set_persist "user_surname" "$user_surname"
-    config_set_persist "user_given_name" "$user_given_name"
-    config_set_persist "user_initials" "$user_initials"
+    config_set_positional user "$@"
   fi
   config resolve
 }

@@ -18,8 +18,7 @@ SCA provides a simple interface to do PKI properly:
 sca config set service myapp
 sca create key service
 sca create csr service
-sca approve service    # Signs with YubiKey
-sca create crt service
+sca approve service    # Signs with YubiKey, writes the certificate
 ```
 
 ## Features
@@ -118,34 +117,67 @@ tables give the models, firmware and OS versions
 ### 1. Initialize Your CA
 
 ```bash
-# Set your organization name
-sca config set ca mycompany
-sca config set domain .mycompany.com
+# Your organization: a short name (used in file names, and with the domain
+# suffix for the CA's DNS domain) and the name shown in certificates
+sca config set ca mycompany "My Company"
+# Domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
-# Create root CA (do this offline for security)
+# The root CA key goes on its own YubiKey, not the sub-CA's: keep it offline.
+# init sets a random PIN, PUK and management key, saved to
+# ~/.sca/keys/<ca>/private/ (back them up offline), and records this key's
+# serial as ca security_key_id, if none is set yet
+sca security_key init ca
+
+# Create the root CA key. create key also puts it on the YubiKey (slot 82), and
+# leaves a copy in ~/.sca/keys/<ca>/private/<ca>-ca-key.pem: back it up to your
+# offline storage (here a USB stick mounted at /mnt/secret) first, then delete
+# it (rm on macOS, which has no shred)
 sca create key ca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/private/<ca>-ca-key.pem
+
+# Create the self-signed root certificate. create crt also puts it on the
+# YubiKey: check it
+sca create csr ca
 sca create crt ca
+sca security_key verify ca
 ```
+
+For a root CA kept in a file on an offline machine instead, run
+`sca config set ca use_security_key false` before `sca create key ca`, and skip
+`security_key init ca`, the `shred` and `security_key verify ca`. The key file
+then *is* the root key: keep it on the offline storage. Either way, step 2's
+`sca approve subca` signs with the root CA, so its YubiKey (or its key file)
+must be at hand then.
 
 ### 2. Setup Sub-CA on YubiKey
 
 ```bash
 # Select the sub-CA first: init writes its credentials to this sub-CA's files
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
-# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
+# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
+# this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA
+# Create the sub-CA key. create key also puts it on the YubiKey, and leaves a
+# copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem: back it
+# up to your offline storage (here a USB stick mounted at /mnt/secret) first,
+# then delete it (rm on macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+
+# Create the request and sign it with the root CA. approve also puts the
+# certificate on the YubiKey; if it prints that it didn't, run the command it
+# names
 sca create csr subca
 sca approve subca
-sca create crt subca
 
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ### 3. Issue Certificates
@@ -158,11 +190,13 @@ sca config set service webapp
 sca create key service
 sca create csr service
 sca approve service    # Prompts for YubiKey PIN
-sca create crt service
 
 # Export for deployment
 sca export crt_pub_ssh service
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ## Commands
 
@@ -171,14 +205,19 @@ sca export crt_pub_ssh service
 | `create` | Create keys, CSRs, certificates |
 | `request` | Create signing request |
 | `approve` | Approve/sign a CSR |
+| `revoke` | Revoke a certificate and regenerate the CRL |
 | `display` | Display certificate details |
 | `export` | Export certificate bundles |
 | `import` | Import certificates |
 | `list` | List CAs, certificates, configs |
 | `config` | Manage configuration |
-| `security_key` | YubiKey management |
+| `security_key` | Hardware security keys: YubiKey or any PKCS#11 token |
+| `init` | Set up a demo CA, or build the bootable sca USB stick |
+| `appliance` | Check the air-gapped appliance's platform (boot, clock) |
 | `install` | Install prerequisites |
 | `completion` | Shell completion scripts |
+| `scrub_log` | Redact PINs and keys from logs written by older versions |
+| `test` | Check that sca and its tools work, on the host and air-gapped |
 
 Run `sca <command> --help` for detailed usage.
 
@@ -265,7 +304,7 @@ sca create crt_pub_ssh service
 # Make a resident FIDO2 key on the YubiKey (~/.ssh/id_ed25519_sk_rk_sca)
 sca security_key fido2_ssh create
 # Sign it with your CA as an OpenSSH certificate for the user
-sca config set user developer
+sca config set user developer "Dana Developer" Developer Dana D.D.
 sca create ssh_crt --pub ~/.ssh/id_ed25519_sk_rk_sca.pub user
 ```
 

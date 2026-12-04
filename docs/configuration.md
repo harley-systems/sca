@@ -60,8 +60,8 @@ export name_default=mycompany
 # Capitalized name (for certificate subjects)
 export caps_name_default=MyCompany
 
-# Domain suffix
-export domain_default=.mycompany.com
+# Domain suffix: the CA domain is name + suffix (mycompany.com)
+export domain_default=.com
 
 # RSA key sizes (bits), used only when *_algo is rsa
 export ca_bits_default=2048
@@ -104,9 +104,9 @@ export sca_conf_folder_default=~/.sca/config/
 Use `sca config set` to modify values:
 
 ```bash
-sca config set ca mycompany
-sca config set domain .mycompany.com
-sca config set subca admin
+sca config set ca mycompany "My Company"
+sca config set ca domain .com
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 ```
 
 Or edit the file directly:

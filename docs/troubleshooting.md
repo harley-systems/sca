@@ -56,20 +56,31 @@ sca security_key verify subca
 If the PUK is refused, the command stops after that one attempt, leaves the PIN
 file unchanged, and says how many PUK retries remain.
 
-If PUK is also blocked (3 wrong PUK attempts), the PIV applet must be reset:
+If PUK is also blocked (3 wrong PUK attempts), the PIV applet must be reset,
+and set up again (see [Start over on a YubiKey](yubikey.md#start-over-on-a-yubikey)):
 
 ```bash
-# WARNING: This destroys all keys on the YubiKey!
-yubico-piv-tool -a reset
+# WARNING: This destroys every PIV key on the YubiKey!
+sca security_key reset subca
+sca security_key init subca
 ```
 
 ### PKCS#11 Module Not Found
 
-**Symptom:** Error about missing `opensc-pkcs11.so`.
+**Symptom:** Error such as `ykcs11 PKCS#11 module not found at ...` or
+`opensc PKCS#11 module not found at ...`.
 
-**Solution:** Find and use correct path:
+SCA signs with a YubiKey's key through ykcs11 (`ykcs11_module`, from
+yubico-piv-tool) and with other PKCS#11 tokens through OpenSC
+(`opensc_pkcs11_module`). If the configured file is missing, SCA searches this
+host's library folders (see [Library Paths](configuration.md#library-paths))
+and fails only when the module is in none of them.
+
+**Solution:** Find the library and set the setting the error names to its full
+path in `~/.sca/config/sca.config`:
 
 ```bash
+find /usr -name "libykcs11.so*" 2>/dev/null
 find /usr -name "opensc-pkcs11.so" 2>/dev/null
 ```
 
@@ -136,9 +147,8 @@ openssl x509 -in cert.pem -noout -dates
 **Solution:** Renew the certificate:
 
 ```bash
-sca create csr service
-sca approve service
-sca create crt service
+sca create csr --force service
+sca approve --force service
 ```
 
 ### Wrong Subject/SAN in Certificate

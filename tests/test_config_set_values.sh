@@ -136,7 +136,7 @@ step config set ca caps_name "Test Inc"
 step config set user surname "Smith Jones"
 before_config="$(cat "${config}")"
 before_get="$(run_sca config get user)"
-step request user bob
+step request user bob "Bob B" B Bob BB
 step display csr user bob
 step display key user bob
 assert_eq "${before_get}" "$(run_sca config get user)" "config get user after switching"
@@ -165,12 +165,12 @@ switch_fails display crt user carol
 switch_fails display csr user carol
 switch_fails display pub user carol
 switch_fails display key user carol
-switch_fails approve user carol
+switch_fails approve user carol "Carol C" C Carol CC
 # request has nothing missing to fail on, so fail its openssl
 # shellcheck disable=SC2317 # called by sca
 openssl() { return 1; }
 export -f openssl
-switch_fails request user carol
+switch_fails request user carol "Carol C" C Carol CC
 unset -f openssl
 
 test_done

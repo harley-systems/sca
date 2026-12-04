@@ -168,10 +168,13 @@ from inside the box. For that, the `rtc time` and `power cut` rows of
 [`sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify) are
 the loud warning, and setting the clock at commissioning is the control.
 
-Today `sca appliance verify` detects the first two cases and fails its
-`rtc time` row. Making the signing commands themselves refuse (`create crt`,
-`create crl`, `revoke`, `approve`) is a follow-up: until then, run
-`sca appliance verify` before every ceremony and do not sign if it fails.
+Today the signing commands (`create crt`, `create crl`, `revoke`, `approve`)
+refuse in the third case: when the clock is earlier than the signing CA's newest
+certificate or CRL. `sca appliance verify` detects the first two cases and fails
+its `rtc time` row. Making the signing commands refuse in those two cases as
+well is a follow-up: until then, run `sca appliance verify` before every
+ceremony and do not sign if it fails. A clock that is only a little behind can
+pass all of these checks, so look at it every time.
 
 ### 2.5 Off, not asleep
 

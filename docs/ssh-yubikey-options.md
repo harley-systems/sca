@@ -245,15 +245,16 @@ Match host * exec "gpg-connect-agent updatestartuptty /bye"
 ### 1. Set a FIDO2 PIN
 
 Required for resident keys and `verify-required`. If no PIN is set yet, this
-sets one; otherwise it changes it:
+sets one; if one is set, it says so and changes nothing:
 
 ```bash
-ykman fido access change-pin
-ykman fido info       # shows whether a PIN is set
+sca security_key fido2_init
+sca security_key fido2_init --change   # change it later
+ykman fido info                        # shows whether a PIN is set
 ```
 
-The FIDO2 PIN is separate from the PIV and OpenPGP PINs. SCA does not set or
-store it.
+The FIDO2 PIN is separate from the PIV and OpenPGP PINs. SCA does not store
+it. See [FIDO2 and passkeys](yubikey.md#fido2-and-passkeys).
 
 ### 2. Generate the key
 

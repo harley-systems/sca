@@ -49,3 +49,20 @@ touch_options:
   --admin-pin-file FILE   - read the card's admin PIN from FILE (one line),
                             rather than asking for it
   --show                  - print each key's touch policy, and change nothing
+
+extend_options:
+
+  -h, --help              - print this help
+  --fingerprint FPR       - the key whose subkeys to extend. by default, the
+                            only key whose master key secret is in GNUPGHOME
+                            (with --show: the only key with a secret or stub,
+                            else the only key)
+  --expire WHEN           - the subkeys' new expiry: never, a number of days,
+                            or Nd, Nw, Nm, Ny, or YYYY-MM-DD (default 2y),
+                            counted from now. the master key's is not changed
+  --backup-dir DIR        - write public-<time>.asc to DIR, rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --passphrase-file FILE  - read the key's passphrase from FILE (one line),
+                            rather than asking with pinentry
+  --show                  - print each subkey's expiry and the days left, and
+                            change nothing. needs only the public key

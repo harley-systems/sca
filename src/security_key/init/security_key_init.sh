@@ -51,29 +51,18 @@ security_key_init() {
       error "security_key_init: unsupported security_key_type "\
 "'$entity_security_key_type' for '$entity'. nothing was changed." 1 ;;
   esac
-  # checked before anything is written or the key is touched
-  security_key_require_stdin_input security_key_init
-  # the key is waited for once, and then named on every yubico-piv-tool call:
-  # left to itself, yubico-piv-tool uses the first reader it finds, which with
-  # more than one key attached need not be the one just waited for.
-  local device_option=()
-  [ -n "$device" ] && device_option=(--device "$device")
-  local reader_slot_number
-  reader_slot_number=$(security_key_wait_for "${device_option[@]}" "$entity") || exit $?
-  local reader_name
-  reader_name=$(security_key_reader_name "$reader_slot_number") || exit $?
   local default_management_key='010203040506070801020304050607080102030405060708'
   local default_pin='123456'
   local default_puk='12345678'
-  local entity_private_folder=$(eval echo \$${entity}_private_folder)
-  # check if the management key file already exists on the disk
+  # check if the management key file already exists on the disk. this only
+  # looks at the files, so it is done before the key is touched.
   local old_management_key
   local old_pin
   local old_puk
   if [ -f "$entity_management_key_file" ] || [ -f "$entity_pin_file" ] || [ -f "$entity_puk_file" ] ; then
     if [ $roll_keys = false ]; then
-      error "security_key_init: management file, pin and/or puk file already exist."\
-"In case you want to roll existing keys use the --roll-keys parameter." 1
+      security_key_init_files_exist "$entity" "$entity_management_key_file" \
+        "$entity_pin_file" "$entity_puk_file"
     else
       if [ -f "$entity_management_key_file" ] && [ -f "$entity_pin_file" ] && [ -f "$entity_puk_file" ]; then
         old_management_key=$(cat "$entity_management_key_file")
@@ -94,6 +83,24 @@ security_key_init() {
       old_puk="$default_puk"
     fi
   fi
+  # checked before anything is written or the key is touched
+  security_key_require_stdin_input security_key_init
+  # the key is waited for once, and then named on every yubico-piv-tool call:
+  # left to itself, yubico-piv-tool uses the first reader it finds, which with
+  # more than one key attached need not be the one just waited for.
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  # read before the wait: --device does not count as a configured id
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  local reader_slot_number
+  reader_slot_number=$(security_key_wait_for "${device_option[@]}" "$entity") || exit $?
+  # the serial of the key waited for, recorded at the end if none is configured
+  local serial="$device"
+  [ -z "$serial" ] && serial=$(security_key_id --security-key-type yubikey | \
+    awk -v nr="$reader_slot_number" '$2 == nr { print $1; exit }')
+  local reader_name
+  reader_name=$(security_key_reader_name "$reader_slot_number") || exit $?
+  local entity_private_folder=$(eval echo \$${entity}_private_folder)
   # init may run before create key, so the private folder may not exist yet.
   # it holds the pin, puk and management key, so it is kept to its owner.
   [ -z "$entity_private_folder" ] && \
@@ -200,7 +207,61 @@ security_key_init() {
 "their old values. The files record what is on the key now. For further "\
 "information type 'sca security_key init --help'." 1
   fi
+  # with no id configured, the key just initialised becomes the entity's key.
+  # only a yubikey serial (digits) is recorded: without ykman security_key_id
+  # gives the opensc hex serial, which wait_for would refuse for a yubikey.
+  if [ -z "$configured_id" ]; then
+    if [[ $serial =~ ^[0-9]+$ ]]; then
+      config_set "$entity" security_key_id "$serial"
+      (>&2 echo "note: recorded this key's serial for $entity: "\
+"${entity}_security_key_id=$serial (change it with 'sca config set $entity "\
+"security_key_id SERIAL')")
+    else
+      (>&2 echo "note: could not read this key's YubiKey serial (is ykman "\
+"installed?), so none was recorded for $entity. set it with 'sca config set "\
+"$entity security_key_id SERIAL'.")
+    fi
+  fi
   log_detailed "security_key_init: finished (roll_keys=$roll_keys, entity=$entity)"
+}
+# security_key_init_files_exist ENTITY KEY_FILE PIN_FILE PUK_FILE - stops
+# init, which found some of the files, with the next step to take. it names
+# the files, never what is in them.
+security_key_init_files_exist() {
+  local entity="$1"
+  shift
+  local files=() file non_empty=false
+  for file in "$@"; do
+    [ -f "$file" ] || continue
+    files+=("$file")
+    [ -s "$file" ] && non_empty=true
+  done
+  local nl=$'\n'
+  local msg list='' rm_list=''
+  for file in "${files[@]}"; do
+    list+="  '$file'$nl"
+    rm_list+=" '$file'"
+  done
+  if [ $non_empty = false ]; then
+    msg="security_key_init: these pin, puk or management key files for '$entity' "\
+"exist but are empty, left by an older sca:$nl$list"\
+"they hold nothing and can be deleted:$nl"\
+"  rm$rm_list$nl"\
+"  sca security_key init $entity$nl"\
+"nothing was changed."
+  else
+    msg="security_key_init: '$entity' already has these pin, puk or management "\
+"key files:$nl$list"
+    [ ${#files[@]} -eq $# ] && msg+="if the security key still has these values, "\
+"roll them:$nl  sca security_key init --roll-keys $entity$nl"
+    msg+="if the key was reset or replaced, the files no longer match it. reset "\
+"its PIV application (this erases every PIV key and certificate on it) and the "\
+"files are moved aside:$nl  sca security_key reset $entity$nl"\
+"or move the files aside by hand (keep them as a backup), then:$nl"\
+"  sca security_key init $entity$nl"\
+"nothing was changed."
+  fi
+  error "$msg" 1
 }
 security_key_init_help() {
   cat <<'SCA_HELP'

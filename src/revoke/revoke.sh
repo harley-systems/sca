@@ -10,13 +10,18 @@
 #     optional. specified under option -s or --sign-by .
 #     if not set, default resolves to subca unless entity is 'subca'. in that
 #     case the default value for sign_by_entity parameter is 'ca'.
+#   device
+#     the serial of the security key the sign_by_entity's key is on, in place
+#     of the one configured for it. it signs the regenerated crl too.
+#     optional. specified under option --device .
 #
 revoke() {
 
   # read the options
   local sign_by_entity
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hs: --long help,sign-by: -n 'revoke' -- "$@") || error "failed parsing options. use sca revoke -h for help." 1
+  OPTS=$(getopt -o hs: --long help,sign-by:,device: -n 'revoke' -- "$@") || error "failed parsing options. use sca revoke -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -26,6 +31,10 @@ revoke() {
         ;;
       -s | --sign-by)
         sign_by_entity=$2
+        shift;shift
+        ;;
+      --device )
+        device=$2
         shift;shift
         ;;
       -- )
@@ -48,7 +57,7 @@ revoke() {
   if [ -z "$sign_by_entity" ]; then
     [[ $entity == subca ]] && sign_by_entity=ca || sign_by_entity=subca
   fi
-  log_detailed "revoke: start (entity=${entity}, sign_by_entity=${sign_by_entity})"
+  log_detailed "revoke: start (entity=${entity}, sign_by_entity=${sign_by_entity}, device=${device})"
 
   export OPENSSL_CONF="${sca_conf_folder}${sign_by_entity}.ini"
   local sign_by_entity_key_file=$(eval echo \$${sign_by_entity}_key_file)
@@ -62,6 +71,8 @@ revoke() {
     error "revoke: certificate file ($entity_crt_file) for entity "\
 "'$entity' not found." 1
   fi
+  # before any key is waited for or a pin asked
+  check_signing_clock "revoke" "$sign_by_entity"
 
   # check if the sign_by_entity_key_file exists in the filesystem
   # a configured security key wins over a key file. the file used to win
@@ -83,25 +94,18 @@ revoke() {
     # check if the signing entity is configured to use a hardware security key
     if [ $sign_by_entity_use_security_key = true ]; then
       log_detailed "revoke: signing with the security key configured for '$sign_by_entity'"
-      require_pkcs11_library opensc_pkcs11_module
-      local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
-      local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
-      # local on its own line: on the same line it would mask wait_for's exit
-      # status, and a timeout would run on with an empty reader number.
-      local security_key_opensc_reader_slot_number
-      security_key_opensc_reader_slot_number=$(security_key_wait_for "$sign_by_entity") || exit $?
-      readarray slot_map < <( p11tool --list-tokens | grep -oP "(?<=URL: ).*" )
-      log_detailed "revoke: slot_map retrieved. there are ${#slot_map[@]} items."
-      log_detailed "revoke: opensc reader slot number '${security_key_opensc_reader_slot_number}' mapped to pkcs11 id is '${slot_map[${security_key_opensc_reader_slot_number}]::-1}'."
-      local mapped_slot_id="${slot_map[${security_key_opensc_reader_slot_number}]::-1}"
+      # the key --device names, else the one configured for the signer. this
+      # stops before any pin is used when the key can't be chosen.
+      local signing_key
+      signing_key=$(security_key_signing_key "$sign_by_entity" "$device") || exit $?
       local entity_pin=$(get_yubikey_pin_parameter $sign_by_entity)
       # pin-source hands openssl a file to read the PIN from; pin-value would
       # put the PIN itself on the command line, where ps can read it.
       local entity_pin_file=$(get_yubikey_pin_file_parameter $sign_by_entity)
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
-      local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
-      export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
+      local pkcs11_keyfile="${signing_key#*$'\t'}${pin_uri_fragment}"
+      export PKCS11_MODULE_PATH="${signing_key%%$'\t'*}"
       warn_yubikey_touch_expected $sign_by_entity
       openssl_command="openssl ca \
         -name $sign_by_entity \
@@ -123,7 +127,10 @@ revoke() {
 
   # regenerate the CRL
   echo "Regenerating CRL for $sign_by_entity..."
-  create_crl $sign_by_entity
+  # on the same key as the revocation, rather than choosing one again
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  create_crl "${device_option[@]}" $sign_by_entity
 
   log_detailed "revoke: finish (entity=${entity}, sign_by_entity=${sign_by_entity})"
 }

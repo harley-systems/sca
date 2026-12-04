@@ -99,14 +99,14 @@ common_key_algo_genkey_command() {
   local bits="$3"
   case "${algo}" in
     rsa )
-      printf '%s' "openssl genrsa -out ${key_file} ${bits}"
+      printf '%s' "openssl genrsa -out $(printf '%q' "${key_file}") ${bits}"
     ;;
     ec-p256|ec-p384 )
       printf '%s' "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-${algo#ec-p} "\
-"-pkeyopt ec_param_enc:named_curve -out ${key_file}"
+"-pkeyopt ec_param_enc:named_curve -out $(printf '%q' "${key_file}")"
     ;;
     ed25519|ml-dsa-44|ml-dsa-65|ml-dsa-87 )
-      printf '%s' "openssl genpkey -algorithm ${algo^^} -out ${key_file}"
+      printf '%s' "openssl genpkey -algorithm ${algo^^} -out $(printf '%q' "${key_file}")"
     ;;
     * )
       error "unsupported key algorithm '$1'." 1

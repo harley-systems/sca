@@ -66,6 +66,9 @@ display() {
       log_detailed "display: entity=${entity}, entity_id=${entity_id}"
       local current_entity_id=$(get_current_entity_id $entity)
       local -a old_entity=()
+      # switch to entity_id only to find its files: clear the name fields not
+      # given rather than stop for them (see config_set_positional)
+      local config_set_missing_names=empty
       if ! [ -z "$entity_id" ] && [[ "$entity_id" != "$current_entity_id" ]]; then
         mapfile -d '' -t old_entity < <(config_get_values "$entity")
         log_detailed "display: old_entity saved ${old_entity[*]@Q}"

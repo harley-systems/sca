@@ -11,8 +11,9 @@ backup YubiKey and what to do when something goes wrong.
 SCA automates most steps: installing the tools (1), the card PINs (2,
 `openpgp_init`), creating the keys and moving them to the card (3,
 `openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
-Git signing (5.4) and SSH (5.5), and the sections also show the manual way.
-Backup cards and recovery (6, 7) are done by hand. SCA's CA uses the
+Git signing (5.4) and SSH (5.5), a backup card (6, `openpgp_key to_card
+--from-backup`) and a blocked user PIN (7, `openpgp_unblock_pin`), and the
+sections also show the manual way. The rest of recovery is done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
@@ -278,8 +279,9 @@ code, to an encrypted USB drive (or two) that stays offline. Only `public.asc`
 leaves the offline machine.
 
 Keep a copy of the whole `$GNUPGHOME` too: you will need it to rotate subkeys
-or extend expiry dates. A backup YubiKey can be loaded from the `.asc` files
-alone ([section 6](#6-backup-yubikey)).
+or extend expiry dates (`sca security_key openpgp_key extend`, see
+[Rotate or extend subkeys](#rotate-or-extend-subkeys)). A backup YubiKey can be
+loaded from the `.asc` files alone ([section 6](#6-backup-yubikey)).
 
 #### 3.4 Move the subkeys to the card
 
@@ -578,6 +580,25 @@ is *not* on a card is a real secret key.
 `gpg --card-status` shows the remaining tries under "PIN retry counter" (user
 PIN, reset code, admin PIN).
 
+#### With sca
+
+```bash
+sca security_key openpgp_unblock_pin                # with the admin PIN
+sca security_key openpgp_unblock_pin --reset-code   # with the reset code instead
+```
+
+It asks for the admin PIN (or the reset code) and a new user PIN, typed twice,
+and prints the retry counters at the end. If the user PIN isn't blocked, or the
+admin PIN has one try left, it asks before going on (`--yes` skips the
+question). With no admin PIN or reset code tries left, it stops and changes
+nothing: see [Blocked admin PIN](#blocked-admin-pin). The YubiKey puts the user
+PIN retry counter back to 3; set it again as in [Retries](#retries) if you use
+another value. For unattended use, `--admin-pin-file`, `--reset-code-file` and
+`--user-pin-file` read the PINs from files, and `--device SERIAL` picks the key;
+see [the command reference](commands/security_key.md#sca-security_key-openpgp_unblock_pin).
+
+#### By hand
+
 With the **admin PIN**:
 
 ```bash
@@ -599,9 +620,9 @@ gpg --card-edit
 ### Blocked admin PIN
 
 The admin PIN can't be unblocked. [Reset the applet](#reset-the-openpgp-applet)
-and load the subkeys again from your offline backup (as in
-[section 6](#6-backup-yubikey)). With keys generated on the card (option A),
-they are lost.
+with `sca security_key openpgp_reset` and load the subkeys again from your
+offline backup (as in [section 6](#6-backup-yubikey)); the command prints the
+steps. With keys generated on the card (option A), they are lost.
 
 ### Lost or stolen card
 
@@ -641,27 +662,73 @@ gpg --armor --export <FPR>    # publish this
 
 ### Rotate or extend subkeys
 
-To extend all subkeys by another two years (on the offline machine, with the
-master key):
+To see when the subkeys expire, on any machine with the public key:
 
 ```bash
-gpg --quick-set-expire <FPR> 2y '*'
+sca security_key openpgp_key extend --show
+#   [S] <SUBFPR> expires 2028-12-04 (730 days left)
+```
+
+To extend all subkeys to two years from now, run this on the offline machine,
+with the master key (the `$GNUPGHOME` you kept in section 3.3):
+
+```bash
+sca security_key openpgp_key extend --expire 2y
+```
+
+It extends every subkey that isn't revoked, including ones that have already
+expired, and leaves the master key alone. It writes the updated public key to a
+new `public-<time>.asc` in the backup folder (`~/.sca/keys/openpgp/<FPR>/`);
+`public.asc` is not changed. Copy that file off the offline machine, run
+`gpg --import public-<time>.asc` on each machine you use, and update the key on
+your Git host. The keys on the card don't change, so there is no need to run
+`keytocard` (or `to_card`) again.
+
+`master-and-subkeys.asc` and `subkeys.asc` still hold the old expiry dates: a
+keyring or backup YubiKey loaded from them needs `extend` again.
+
+By hand, name the subkeys: `'*'` only changes subkeys that haven't expired
+yet.
+
+```bash
+gpg --list-keys --with-subkey-fingerprints <FPR>   # the subkey fingerprints
+gpg --quick-set-expire <FPR> 2y <SUBFPR> <SUBFPR> <SUBFPR>
 gpg --armor --export <FPR> > public.asc     # publish the updated key
 ```
 
-The keys on the card don't change, so there is no need to run `keytocard`
-again. Import the new `public.asc` on each machine you use.
-
 ### Reset the OpenPGP applet
 
-The last resort, when the admin PIN is blocked or the card is in an unknown
-state:
+The last resort, when the admin PIN is blocked or forgotten, or the card is in
+an unknown state:
+
+```bash
+sca security_key openpgp_reset [--device SERIAL]
+```
+
+It shows the key's serial, `ykman openpgp info` and the fingerprints of the
+keys on the card, and asks for the serial to be typed (without a terminal it
+needs `--yes`). Then it resets the applet and prints the next steps:
+
+```bash
+sca security_key openpgp_init --device SERIAL       # new PINs
+sca security_key openpgp_key to_card --from-backup --fingerprint <FPR> --device SERIAL
+sca security_key openpgp_key use_card --device SERIAL
+sca security_key openpgp_key touch --device SERIAL sig on   # only if it was set
+```
+
+`to_card` is offered when a backup of the card's keys is found under
+`~/.sca/keys/openpgp/<FPR>/`; otherwise keys generated on the card are lost,
+and a backup kept elsewhere is loaded with `--backup-dir DIR`. It needs no sca
+configuration; see
+[the command reference](commands/security_key.md#sca-security_key-openpgp_reset).
+
+By hand:
 
 ```bash
 ykman openpgp reset
 ```
 
-This deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
+Either way, this deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
 retries and touch policies back to their defaults. It is the only way to clear
 a `fixed` or `cached-fixed` touch policy. It does
 **not** touch the PIV applet, so your SCA keys and certificates stay. Do not
@@ -683,7 +750,8 @@ Other things to keep in mind:
 
 - The OpenPGP PINs and the PIV PIN are separate. Blocking one does not block
   the other.
-- `ykman openpgp reset` and `ykman piv reset` each reset only their own applet.
+- `ykman openpgp reset` (`sca security_key openpgp_reset`) and `ykman piv reset`
+  (`sca security_key reset`) each reset only their own applet.
 - Touch policies are set separately: `sca security_key openpgp_key touch`
   (or `ykman openpgp keys set-touch`) for OpenPGP, the slot's policy for PIV (see
   [YubiKey Setup](yubikey.md)).
