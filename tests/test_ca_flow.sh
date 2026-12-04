@@ -94,6 +94,26 @@ assert_succeeds openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" \
 assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
 
+# with the defaults of a new config, the root and sub-ca keys are ec p-384 and
+# the service key ec p-256, and display crt shows it
+for crt in "${ca_crt}" "${subca_crt}"; do
+  grep -q "NIST CURVE: P-384" <<< "$(openssl x509 -in "${crt}" -noout -text)" \
+    || fail "$(basename "${crt}") is not on P-384"
+done
+grep -q "NIST CURVE: P-256" <<< "$(openssl x509 -in "${service_crt}" -noout -text)" \
+  || fail "service certificate is not on P-256"
+step create key host
+step create key user
+for key in "${keys}"/ops/hosts/*/private/*-key.pem "${keys}"/ops/users/*/private/*-key.pem; do
+  grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${key}" -noout -text)" \
+    || fail "$(basename "${key}") is not on P-256"
+done
+ca_display="$(run_sca display crt ca 2>&1)"
+grep -q "Public Key Algorithm: id-ecPublicKey" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show an EC public key"
+grep -q "NIST CURVE: P-384" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show the P-384 curve"
+
 # the service certificate has the configured name
 subject="$(openssl x509 -in "${service_crt}" -noout -subject -nameopt multiline)"
 cn="$(sed -n 's/^ *commonName *= //p' <<< "${subject}")"
@@ -167,6 +187,33 @@ step request user bob Bob Builder Robert B.B.
 step approve user bob
 assert_eq '"bob" "Bob" "Builder" "Robert" "B.B."' \
   "$(run_sca config get user bob)" "config get user bob"
+
+# config get for every other entity reads its own subject too
+assert_eq '"api"' "$(run_sca config get service api)" "config get service api"
+step request host db
+step approve host db
+assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
+step config set subca subca other
+assert_eq '"ops" "Aharon" "Haravon" "Aharon" "A.H."' \
+  "$(run_sca config get subca ops)" "config get subca ops"
+step config set subca subca ops
+step config set ca name other
+assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca test"
+step config set ca name test
+
+# list -o wide users shows what config get user shows. list runs sca from
+# PATH, so put the built one there
+sca_bin="${HOME}/bin"
+mkdir -p "${sca_bin}"
+printf '#!/bin/bash\nexec bash "%s" "$@"\n' "${SCA}" > "${sca_bin}/sca"
+chmod +x "${sca_bin}/sca"
+if "${sca_bin}/sca" --help > /dev/null 2>&1; then
+  bob_row="$(PATH="${sca_bin}:${PATH}" run_sca list -o wide users 2> /dev/null | grep '^bob')"
+  assert_eq "$(printf 'bob\t\tBob\t\tBuilder\t\tRobert\t\tB.B.')" "${bob_row}" \
+    "list -o wide users row for bob"
+else
+  echo "  skip: can't run ${sca_bin}/sca (noexec?), list -o wide users not checked"
+fi
 
 # nothing tried to reach a security key
 assert_eq "" "$(cat "${key_tools_log}")" "security key tools were called"

@@ -12,6 +12,8 @@ export domain=${domain:-$domain_default}
 #
 export ca_bits=${ca_bits:-$ca_bits_default}
 #
+export ca_algo=${ca_algo:-$ca_algo_default}
+#
 export ca_use_security_key=${ca_use_security_key:-$ca_use_security_key_default}
 #
 export ca_security_key_type=${ca_security_key_type:-$ca_security_key_type_default}
@@ -36,6 +38,8 @@ export subca_initials=${subca_initials:-$subca_initials_default}
 #
 export subca_bits=${subca_bits:-$subca_bits_default}
 #
+export subca_algo=${subca_algo:-$subca_algo_default}
+#
 export subca_use_security_key=${subca_use_security_key:-$subca_use_security_key_default}
 #
 export subca_security_key_type=${subca_security_key_type:-$subca_security_key_type_default}
@@ -51,6 +55,8 @@ export subca_yubikey_touch_policy=${subca_yubikey_touch_policy:-$subca_yubikey_t
 export service=${service:-$service_default}
 #
 export service_bits=${service_bits:-$service_bits_default}
+#
+export service_algo=${service_algo:-$service_algo_default}
 #
 export service_use_security_key=${service_use_security_key:-$service_use_security_key_default}
 #
@@ -69,6 +75,8 @@ export service_yubikey_touch_policy=${service_yubikey_touch_policy:-$service_yub
 export host=${host:-$host_default}
 #
 export host_bits=${host_bits:-$host_bits_default}
+#
+export host_algo=${host_algo:-$host_algo_default}
 #
 export host_use_security_key=${host_use_security_key:-$host_use_security_key_default}
 #
@@ -93,6 +101,8 @@ export user_given_name=${user_given_name:-$user_given_name_default}
 export user_initials=${user_initials:-$user_initials_default}
 #
 export user_bits=${user_bits:-$user_bits_default}
+#
+export user_algo=${user_algo:-$user_algo_default}
 #
 export user_use_security_key=${user_use_security_key:-$user_use_security_key_default}
 #
@@ -129,6 +139,9 @@ export pkcs11_engine=${pkcs11_engine:-$pkcs11_engine_default}
 export opensc_pkcs11_module=${opensc_pkcs11_module:-$opensc_pkcs11_module_default}
 
 export ykcs11_module=${ykcs11_module:-$ykcs11_module_default}
+# validity of the OpenSSH certificates sca create ssh_crt signs, in the form
+# ssh-keygen -V takes (for example +52w)
+export ssh_crt_validity=${ssh_crt_validity:-$ssh_crt_validity_default}
 
 #################################################
 # derived settings
@@ -138,6 +151,8 @@ export ykcs11_module=${ykcs11_module:-$ykcs11_module_default}
 export full_domain=${name}${domain}
 # the service full dns name
 export service_dns_name=${service}.${fulldomain}
+# the host full dns name
+export host_dns_name=${host}.${full_domain}
 # prefix to use in certificates for generated common names
 export common_name_prefix="${caps_name} ${caps_suffix} "
 #################################################
@@ -375,6 +390,10 @@ export host_pub_filename=$(basename "${host_pub_file}")
 export host_pub_ssh_file=${host_filename_prefix}pub.ssh
 #
 export host_pub_ssh_filename=$(basename "${host_pub_ssh_file}")
+# name of the selected host OpenSSH certificate, signed by sca create ssh_crt
+export host_pub_ssh_cert_file=${host_filename_prefix}pub-ssh-cert.pub
+#
+export host_pub_ssh_cert_filename=$(basename "${host_pub_ssh_cert_file}")
 #
 export host_csr_file=${host_filename_prefix}csr.pem
 #
@@ -430,6 +449,10 @@ export user_pub_ssh_file=${user_filename_prefix}pub.ssh
 export user_transfer_files_folder=${transfer_folder}${user_files_folder_suffix}
 #
 export user_pub_ssh_filename=$(basename "${user_pub_ssh_file}")
+# name of the selected user OpenSSH certificate, signed by sca create ssh_crt
+export user_pub_ssh_cert_file=${user_filename_prefix}pub-ssh-cert.pub
+#
+export user_pub_ssh_cert_filename=$(basename "${user_pub_ssh_cert_file}")
 #
 export user_csr_file=${user_filename_prefix}csr.pem
 #

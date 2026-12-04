@@ -75,7 +75,7 @@ revoke() {
   fi
   if [ -f "$sign_by_entity_key_file" ] && [ "$sign_by_entity_use_security_key" != true ]; then
     log_detailed "revoke: signing with the key file $sign_by_entity_key_file"
-    openssl_command="$redirect_err openssl ca \
+    openssl_command="openssl ca \
       -name $sign_by_entity \
       -revoke $entity_crt_file \
       -keyfile $sign_by_entity_key_file"
@@ -103,7 +103,7 @@ revoke() {
       local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
       export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
       warn_yubikey_touch_expected $sign_by_entity
-      openssl_command="$redirect_err openssl ca \
+      openssl_command="openssl ca \
         -name $sign_by_entity \
         -revoke $entity_crt_file \
         -engine pkcs11 \
@@ -116,12 +116,8 @@ revoke() {
   fi
 
   log_verbose "$openssl_command"
-  if [ -n "$entity_pin" ]; then
-    eval "$openssl_command" <<< "$entity_pin"
-  else
-    eval "$openssl_command"
-  fi
-  [ ! "$?" = "0" ] && error "revoke: error while running the openssl revoke command." 1
+  run_openssl_command "$openssl_command" "$entity_pin" || \
+    openssl_command_error "revoke: error while running the openssl revoke command."
 
   echo "Certificate revoked: $entity_crt_file"
 
