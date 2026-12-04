@@ -13,6 +13,7 @@ import sys
 import threading
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True     # no __pycache__ next to the broker
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +248,9 @@ class BrokerCases:
     def make(self, on_send=None, config=CONFIG):
         cache = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, cache)
+        patcher = mock.patch.object(broker, "image_commit", return_value=SHA)   # no docker
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return broker.Broker(config, self.devices, FakeFixture(on_send), cache_dir=cache)
 
     def test_key_is_looked_up_every_time(self):
@@ -272,7 +276,9 @@ class BrokerCases:
             with self.assertRaises(broker.BrokerError) as e:
                 b.handle(req, run_slot=4)
             self.assertIn(message, str(e.exception))
-        self.assertEqual({"4"}, set(b.handle({"op": "status"}, run_slot=4)["slots"]))
+        status = b.handle({"op": "status"}, run_slot=4)
+        self.assertEqual({"4"}, set(status["slots"]))
+        self.assertNotIn("image", status)
 
 
 class BrokerTest(BrokerCases, FakeTree):
@@ -280,8 +286,17 @@ class BrokerTest(BrokerCases, FakeTree):
         b = self.make()
         self.assertEqual({"ok": True, "fixture": None,
                           "slots": {"4": {"serial": 38263298, "present": True, "busy": False}},
-                          "other_keys": 2}, b.handle({"op": "status"}))
+                          "other_keys": 2, "image": {"name": "sca-yubikey-fixture", "commit": SHA}},
+                         b.handle({"op": "status"}))
         self.assertEqual([], b.fixture.sent)
+
+    def test_status_when_docker_cannot_tell(self):
+        b = self.make()
+        with mock.patch.object(broker, "image_commit", side_effect=broker.BrokerError("docker image inspect: x")):
+            status = b.handle({"op": "status"})
+        self.assertEqual({"name": "sca-yubikey-fixture", "commit": None, "error": "docker image inspect: x"},
+                         status["image"])
+        self.assertEqual({"4"}, set(status["slots"]))
 
     def test_fixture_ops_need_the_fixture(self):
         b = self.make()
@@ -362,6 +377,41 @@ class ContainerTest(unittest.TestCase):
         self.assertEqual(("abcde", True), (out.text(), out.truncated))
 
 
+class ImageCommitTest(unittest.TestCase):
+    def inspect(self, returncode=0, stdout="", stderr="", raises=None):
+        done = subprocess.CompletedProcess([], returncode, stdout, stderr)
+        with mock.patch.object(broker.subprocess, "run", return_value=done, side_effect=raises) as run:
+            try:
+                return broker.image_commit("img")
+            finally:
+                self.assertEqual(["docker", "image", "inspect", "--format",
+                                  '{{index .Config.Labels "org.harley-systems.sca.commit"}}', "img"],
+                                 run.call_args.args[0])
+
+    def test_labelled(self):
+        self.assertEqual(SHA, self.inspect(stdout=SHA + "\n"))
+        self.assertEqual(SHA + "-dirty", self.inspect(stdout=SHA + "-dirty\n"))
+
+    def test_unlabelled(self):
+        self.assertEqual("", self.inspect(stdout="<no value>\n"))
+        self.assertEqual("", self.inspect(stdout="\n"))
+
+    def test_missing(self):
+        self.assertIsNone(self.inspect(1, stderr="Error response from daemon: No such image: img:latest\n"))
+        self.assertIsNone(self.inspect(1, stderr="Error: No such object: img\n"))
+
+    def test_docker_cannot_tell(self):
+        for kwargs, message in (({"returncode": 1, "stderr": "Cannot connect to the Docker daemon\n"},
+                                 "Cannot connect to the Docker daemon"),
+                                ({"returncode": 1}, "exit 1"),
+                                ({"raises": FileNotFoundError(2, "No such file or directory", "docker")},
+                                 "No such file or directory"),
+                                ({"raises": subprocess.TimeoutExpired("docker", 10)}, "timed out")):
+            with self.assertRaises(broker.BrokerError) as e:
+                self.inspect(**kwargs)
+            self.assertIn(message, str(e.exception))
+
+
 class GitTest(TempDir):
     """fetch, check_blob and extract against a local repository standing in for GitHub."""
 
@@ -419,6 +469,12 @@ FAKE_DOCKER = r"""#!/usr/bin/env python3
 import os, signal, sys
 args, mounts, env = sys.argv[1:], {}, dict(os.environ)
 pids = os.environ["FAKE_DOCKER_PIDS"]
+if args[:2] == ["image", "inspect"]:
+    label = os.environ.get("FAKE_DOCKER_LABEL")     # unset: no such image
+    if label is None:
+        sys.exit("Error response from daemon: No such image: " + args[-1])
+    print(label or "<no value>")
+    sys.exit(0)
 if args[0] == "kill":
     with open(os.path.join(pids, args[1])) as f:
         os.kill(int(f.read()), signal.SIGKILL)
@@ -529,10 +585,26 @@ class EndToEndCases:
 class EndToEndTest(EndToEndCases, FakeTree):
     """No fixture: status and run work with just the key."""
 
+    def status_with_label(self, label):
+        if label is None:
+            os.environ.pop("FAKE_DOCKER_LABEL", None)
+        else:
+            os.environ["FAKE_DOCKER_LABEL"] = label
+        return self.client("status")
+
     def test_status(self):
+        for label, line in ((SHA, f"built from {SHA}"),
+                            (SHA + "-dirty", f"built from {SHA} (with uncommitted changes)"),
+                            ("", "commit unknown (unlabelled: rerun broker/install.sh)"),
+                            (None, "not built (run broker/install.sh)")):
+            result = self.status_with_label(label)
+            self.assertEqual((0, f"fixture: none attached\nimage: img, {line}\nslot 4: test key 38263298, present\n"
+                                 "other YubiKeys (never used): 2\n"), (result.returncode, result.stdout))
+
+    def test_status_from_an_old_broker(self):
+        self.broker.status = lambda only=None: {"ok": True, "fixture": None, "slots": {}}
         result = self.client("status")
-        self.assertEqual((0, "fixture: none attached\nslot 4: test key 38263298, present\n"
-                             "other YubiKeys (never used): 2\n"), (result.returncode, result.stdout))
+        self.assertEqual((0, "fixture: none attached\n"), (result.returncode, result.stdout))
 
     def test_touch_without_fixture(self):
         result = self.client("touch", "4", "500")
@@ -554,7 +626,8 @@ class FixtureEndToEndTest(EndToEndCases, FakeTree):
     fixture = True
 
     def test_status(self):
-        self.assertIn("fixture: ok status\n", self.client("status").stdout)
+        os.environ["FAKE_DOCKER_LABEL"] = SHA
+        self.assertIn(f"fixture: ok status\nimage: img, built from {SHA}\n", self.client("status").stdout)
 
     def test_touch(self):
         result = self.client("touch", "4", "500")

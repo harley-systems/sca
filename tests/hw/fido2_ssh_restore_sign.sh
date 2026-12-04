@@ -44,19 +44,15 @@ retries_before="$(retries)"
   skip "only ${retries_before} FIDO2 PIN retries are left (at least 4 needed): check the PIN" \
     "by hand before a lockout, which needs a touch to reset"
 
-# --- sca, built in a copy with its own HOME (the source is read-only, and
-# the container's /tmp is a noexec tmpfs, where make can't run scripts/*.sh)
+# --- sca, with its own HOME, and a work folder for the PIN file, the askpass
+# script and the restored keys, removed as soon as the test ends
 umask 077
-work="$(mktemp -d /var/tmp/sca-fido2-sign.XXXXXX)" || fail "making a work folder under /var/tmp"
+build_sca
+work="$(exec_dir fido2-sign)" || exit 1
 trap 'rm -rf "${work}"' EXIT
-cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "${work}/sca"
-make -C "${work}/sca" >/dev/null || fail "building sca"
 export HOME="${work}/home"
 mkdir -p "${HOME}"
 unset SSH_AUTH_SOCK
-sca() {
-  bash "${work}/sca/build/sca.sh" "$@"
-}
 sca config create all >/dev/null 2>&1 || fail "config create all"
 
 # ssh-keygen -K asks for the FIDO2 PIN, then a passphrase (twice) per key. an
@@ -76,7 +72,7 @@ chmod 700 "${work}/askpass"
 echo "== sca security_key fido2_ssh restore"
 restored="${work}/restored"
 out="$(SSH_ASKPASS="${work}/askpass" SSH_ASKPASS_REQUIRE=force \
-  timeout 60 bash "${work}/sca/build/sca.sh" security_key fido2_ssh restore \
+  timeout 60 bash "${SCA_BUILD}/build/sca.sh" security_key fido2_ssh restore \
   --output-dir "${restored}" </dev/null 2>&1)"
 rc=$?
 echo "${out}"

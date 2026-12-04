@@ -7,11 +7,8 @@
 #     allowed values are 'subca' 'host' 'service' 'user'
 #   entity_id
 #     the id of the entity to approve
-#     valid values are the ids of the existing entities with certificates
-#     capable of signing other certificates. normally, those are ca and subca
-#     ids.
 #   sign_by_entity
-#     the entity to use for signing on the certificate.
+#     the entity to use for signing on the certificate: 'ca' or 'subca'.
 #     optional. specified under option -s or --sign-by .
 #     if not set, default resolves to subca unless entity is 'subca'. in that
 #     case the default value for sign_by_entity parameter is 'ca'.
@@ -57,6 +54,14 @@ approve() {
     # to some default logic:
     [[ $entity == subca ]] && sign_by_entity=ca || sign_by_entity=subca
   fi
+  # check the signer before anything is switched or created: only the ca and
+  # the subca keys can sign
+  case "$sign_by_entity" in
+    ca|subca) ;;
+    *)
+      error "invalid value '${sign_by_entity}' for --sign-by. supported values are 'ca' and 'subca'." 1
+      ;;
+  esac
   log_detailed "approve: start (entity=${entity}, entity_id=${entity_id}, sign_by_entity=${sign_by_entity})"
 
   # in case entity id and possibly other info was passed, we want to
@@ -80,12 +85,12 @@ approve() {
     mapfile -d '' -t old_entity < <(config_get_values "${entity}")
     log_detailed "approve: old_entity saved ${old_entity[*]@Q}"
     log_detailed "approve: temporarily setting configuration for ${entity} to ${*@Q}"
-    config_set "$entity" "$@"
+    config_set_temporarily "$entity" "$@"
   fi
 
   # ca's are self approved. exit without doing anything.
   if [[ $entity == ca ]]; then
-    [ ${#old_entity[@]} -gt 0 ] && config_set "${entity}" "${old_entity[@]}"
+    [ ${#old_entity[@]} -gt 0 ] && config_set_temporarily "${entity}" "${old_entity[@]}"
     log_detailed "approve: finish (entity=${entity})"
     return 0
   fi
@@ -97,12 +102,6 @@ approve() {
     subca)
       export OPENSSL_CONF=${sca_conf_folder}subca.ini
       ;;
-    *)
-      read -r -d '' message <<- ____EOM
-invalid value '$entity' for entity (first) argument.
-supported values are 'ca' 'subca', 'user', 'host', 'service'.
-____EOM
-      ;;
   esac
 
   local use_force=''
@@ -113,7 +112,7 @@ ____EOM
   # now we want to restore the original current entity info
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "approve: setting entity back for ${entity} to ${old_entity[*]@Q}"
-    config_set "${entity}" "${old_entity[@]}"
+    config_set_temporarily "${entity}" "${old_entity[@]}"
   fi
 
 
