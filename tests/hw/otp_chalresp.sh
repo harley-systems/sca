@@ -10,18 +10,20 @@
 # shellcheck disable=SC2317 # called by the trap
 cleanup() {
   yk otp delete -f 2 >/dev/null 2>&1
-  rm -rf /tmp/sca /tmp/home
+  rm -rf /state/sca /tmp/home
 }
 trap cleanup EXIT
 
 echo "ykman: $(ykman --version)"
 
-# /src is read-only: build sca from a copy, and run it with a throwaway HOME
-cp -r /src /tmp/sca || fail "copying the checkout"
-make -C /tmp/sca -s >/dev/null || fail "building sca"
+# /src is read-only and /tmp is mounted noexec, so the build's scripts can't
+# run from either: build sca from a copy in /state, run it with a throwaway HOME
+rm -rf /state/sca
+cp -r /src /state/sca || fail "copying the checkout"
+make -C /state/sca -s >/dev/null || fail "building sca"
 mkdir -m 700 /tmp/home
 sca() {
-  HOME=/tmp/home bash /tmp/sca/build/sca.sh "$@"
+  HOME=/tmp/home bash /state/sca/build/sca.sh "$@"
 }
 serial="${YUBIKEY_FIXTURE_SERIAL}"
 
