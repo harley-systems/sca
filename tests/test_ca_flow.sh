@@ -164,12 +164,13 @@ else
 fi
 assert_fails openssl pkcs12 -in "${p12}" -passin pass:wrong-password -nodes
 
-# the ssh public key needs ssh-keygen; without it approve leaves an empty file
+# the ssh public key needs ssh-keygen; without it approve warns and writes
+# no file
 if command -v ssh-keygen > /dev/null; then
   [ -s "${service_pub_ssh}" ] || fail "ssh public key is missing or empty: ${service_pub_ssh}"
   assert_succeeds ssh-keygen -l -f "${service_pub_ssh}"
 else
-  echo "  skip: ssh-keygen not installed, .pub.ssh not checked"
+  [ -e "${service_pub_ssh}" ] && fail "an ssh public key without ssh-keygen: ${service_pub_ssh}"
 fi
 
 # request, approve and display for another service switch to it for a moment

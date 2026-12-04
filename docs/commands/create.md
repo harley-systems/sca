@@ -390,6 +390,8 @@ allowed values for the entity are:
 The create public key in form for OpenSSH command help
 
 Creation of public key in form for OpenSSH for provided entity derived from it's certificate.
+If ssh-keygen is not installed, or can't convert the key, it prints a warning
+and writes no file (an empty file from an earlier run is replaced).
 ```
 
 **Syntax**

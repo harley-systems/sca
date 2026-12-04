@@ -140,9 +140,21 @@ user_pub_ssh="${user_dir}/test-ops-alice-pub.ssh"
 assert_user_files() {
   assert_file_exists "${user_crt}" "$1: the crt"
   assert_file_exists "${user_pub}" "$1: the pub"
-  assert_file_exists "${user_pub_ssh}" "$1: the pub_ssh"
+  # without ssh-keygen there is no ssh public key, and never an empty one
+  if command -v ssh-keygen > /dev/null; then
+    [ -s "${user_pub_ssh}" ] || fail "$1: the pub_ssh is missing or empty: ${user_pub_ssh}"
+  else
+    [ -e "${user_pub_ssh}" ] && fail "$1: a pub_ssh without ssh-keygen: ${user_pub_ssh}"
+  fi
   openssl verify -CAfile "${keys}/test-ca-crt.pem" -untrusted "${keys}/ops/test-ops-subca-crt.pem" \
     "${user_crt}" >/dev/null 2>&1 || fail "$1: the user crt does not chain to the ca"
+}
+
+# warnings_in TEXT - TEXT has a warning other than the one for a missing
+# ssh-keygen (approve and create crt write no ssh public key then)
+warnings_in() {
+  grep -v "^warning: no ssh public key for '[a-z]*': ssh-keygen is not installed" <<< "$1" \
+    | grep -q "warning: "
 }
 
 # assert_no_upload NAME - no certificate was imported, and nothing waited
@@ -187,7 +199,7 @@ assert_contains "$(grep import-certificate "${piv_log}" 2>/dev/null)" \
 [[ "${err}" == *"note: "* ]] && fail "approve, user key attached: a note: ${err}"
 assert_contains "${err}" "the certificate is in slot 9a" "approve, user key attached: the pkcs11 hint"
 [[ "${err}" == *"${mgm_key}"* ]] && fail "approve, user key attached: the management key is in the output"
-[[ "${err}" == *"warning: "* ]] && fail "approve, user key attached: a warning: ${err}"
+warnings_in "${err}" && fail "approve, user key attached: a warning: ${err}"
 
 # --- (b2) B is attached, but its 9a holds another key (the sub-ca holder's
 # own, say): no upload, a note, and approve still finishes
@@ -204,7 +216,7 @@ assert_contains "${err}" "note: user's security key (serial ${serial_b}) holds a
 assert_eq 1 "$(grep -c "^note: " <<<"${err}")" "approve, another key in B's 9a: notes"
 assert_no_upload "approve, another key in B's 9a"
 grep -q delete-certificate "${piv_log}" 2>/dev/null && fail "approve, another key in B's 9a: a certificate was deleted"
-[[ "${err}" == *"warning: "* ]] && fail "approve, another key in B's 9a: a warning: ${err}"
+warnings_in "${err}" && fail "approve, another key in B's 9a: a warning: ${err}"
 [ -n "$(find "${HOME}/.sca" -name test-ops-alice-crt.pem.tgz)" ] || \
   fail "approve, another key in B's 9a: export crt_pub_ssh did not run"
 
@@ -246,7 +258,7 @@ assert_contains "$(cat "${engine_log}" 2>/dev/null)" "token=YubiKey%20PIV%20%23$
 assert_contains "$(grep import-certificate "${piv_log}" 2>/dev/null)" \
   "--reader Yubico YubiKey OTP+FIDO+CCID 01 00" "create crt --device ${serial_b} ca: the upload's reader"
 [[ "${err}" == *"note: "* ]] && fail "create crt --device ${serial_b} ca: a note: ${err}"
-[[ "${err}" == *"warning: "* ]] && fail "create crt --device ${serial_b} ca: a warning: ${err}"
+warnings_in "${err}" && fail "create crt --device ${serial_b} ca: a warning: ${err}"
 
 # --- (e) the same with another key in B's 82: the self-signed upload fails,
 # --force or not, and nothing is deleted or imported
