@@ -13,9 +13,15 @@ and SSH (5.5). The card and key setup is done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
-> **Testing status.** The commands on this page were checked against the
-> GnuPG and `ykman` documentation. They have **not yet been run on hardware**
-> for this page. See [Tested on](#tested-on) at the bottom.
+> **Testing status.** Card setup (section 2), option B with
+> `sca security_key openpgp_key` (3) and setting the touch policies to `off`
+> (4) have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
+> [Tested on](#tested-on) at the bottom. The rest of the page was checked
+> against the GnuPG and `ykman` documentation but **not yet run on hardware**:
+> daily use (5), the `gpg --card-edit` menus (`passwd`, `key-attr`,
+> `generate`, i.e. option A), a by-hand `--edit-key keytocard`, touch policies
+> other than `off`, the backup YubiKey (6), recovery (7), and macOS, Windows
+> and Fedora.
 > [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
 > with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5 on a
 > test key through the fixture broker (see CONTRIBUTING.md).
@@ -292,6 +298,23 @@ ykman openpgp keys set-touch sig on     # asks for the admin PIN
 ykman openpgp keys set-touch dec on     # the encryption key is called dec
 ykman openpgp keys set-touch aut on
 ykman openpgp info                      # shows the touch policy of each key
+```
+
+`ykman openpgp info` (ykman 5.x) prints a block per key, and calls the
+encryption key the Decryption key:
+
+```text
+Signature key:
+  Fingerprint:  ...
+  Touch policy: On
+
+Decryption key:
+  Fingerprint:  ...
+  Touch policy: On
+
+Authentication key:
+  Fingerprint:  ...
+  Touch policy: On
 ```
 
 | Policy | Meaning |
@@ -581,15 +604,15 @@ Other things to keep in mind:
 
 | Step | YubiKey model / firmware | OS | GnuPG / ykman | Tested by |
 |------|--------------------------|----|---------------|-----------|
-| Card setup (PINs, retries) | _to be filled in_ | | | |
-| Offline master key + `keytocard` | _to be filled in_ | | | |
-| Touch policies | _to be filled in_ | | | |
+| Card setup (PINs, retries) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Offline master key + `keytocard`, with `sca security_key openpgp_key` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | File sign/encrypt, Git signing | _to be filled in_ | | | |
 | Backup YubiKey, stub switching | _to be filled in_ | | | |
 | Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
 
-None of these steps has been run on hardware yet. To run the first four rows
-on a test key:
+Nobody runs touch policies other than `off` on hardware: the test key is never
+touched. To rerun the first four rows on a test key:
 
 ```bash
 yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4

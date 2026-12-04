@@ -169,7 +169,12 @@ for key in sig dec aut; do
   run "touch" ykpgp keys set-touch "${key}" off -a "${admin_pin}" -f
 done
 pgp_info="$(ykpgp info)" || fail "touch: ykman openpgp info"
-[ "$(printf '%s\n' "${pgp_info}" | grep -Ec '^ *(Signature|Encryption|Authentication) key: *Off *$')" = 3 ] \
+# ykman 5.x prints a block per key: "Signature key:", then "  Fingerprint:"
+# and "  Touch policy: Off". the encryption key is "Decryption key".
+off_keys="$(printf '%s\n' "${pgp_info}" | awk '
+  /^ *[A-Z][a-z]* key:/ { key = $1; next }
+  /^ *Touch policy: *Off *$/ && key ~ /^(Signature|Decryption|Authentication)$/ { print key; key = "" }' | sort | tr '\n' ' ')"
+[ "${off_keys}" = "Authentication Decryption Signature " ] \
   || { printf '%s\n' "${pgp_info}" >&2; fail "touch: ykman openpgp info does not show Off for all three keys"; }
 
 echo "== 5. daily use (sections 5.1 to 5.4)"
