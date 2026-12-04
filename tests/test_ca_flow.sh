@@ -94,6 +94,26 @@ assert_succeeds openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" \
 assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
 
+# with the defaults of a new config, the root and sub-ca keys are ec p-384 and
+# the service key ec p-256, and display crt shows it
+for crt in "${ca_crt}" "${subca_crt}"; do
+  grep -q "NIST CURVE: P-384" <<< "$(openssl x509 -in "${crt}" -noout -text)" \
+    || fail "$(basename "${crt}") is not on P-384"
+done
+grep -q "NIST CURVE: P-256" <<< "$(openssl x509 -in "${service_crt}" -noout -text)" \
+  || fail "service certificate is not on P-256"
+step create key host
+step create key user
+for key in "${keys}"/ops/hosts/*/private/*-key.pem "${keys}"/ops/users/*/private/*-key.pem; do
+  grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${key}" -noout -text)" \
+    || fail "$(basename "${key}") is not on P-256"
+done
+ca_display="$(run_sca display crt ca 2>&1)"
+grep -q "Public Key Algorithm: id-ecPublicKey" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show an EC public key"
+grep -q "NIST CURVE: P-384" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show the P-384 curve"
+
 # the service certificate has the configured name
 subject="$(openssl x509 -in "${service_crt}" -noout -subject -nameopt multiline)"
 cn="$(sed -n 's/^ *commonName *= //p' <<< "${subject}")"

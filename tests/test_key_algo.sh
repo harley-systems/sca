@@ -1,10 +1,11 @@
 #!/bin/bash
-# key algorithm: <entity>_algo picks the algorithm of the entity's key. rsa
-# stays the default and runs exactly the genrsa command it always did; ec,
-# ed25519 and (with openssl 3.5) ml-dsa keys must issue and verify; and every
-# combination that can't work (a yubikey with a non-piv algorithm, pkcs1 with
-# a non-rsa key, ml-dsa without openssl support, unknown values) must be
-# refused before anything is created or saved.
+# key algorithm: <entity>_algo picks the algorithm of the entity's key. a new
+# config defaults to ec p-384 for the ca and sub-ca and ec p-256 for the rest;
+# a config from before *_algo stays rsa; rsa runs exactly the genrsa command it
+# always did; ec, ed25519 and (with openssl 3.5) ml-dsa keys must issue and
+# verify; and every combination that can't work (a yubikey with a non-piv
+# algorithm, pkcs1 with a non-rsa key, ml-dsa without openssl support, unknown
+# values) must be refused before anything is created or saved.
 #
 # no security key is used: the tools that could reach one are stubbed as
 # exported shell functions that record the call and fail.
@@ -76,10 +77,14 @@ service_dir="${keys}/ops/services/web"
 service_key="${service_dir}/private/test-ops-web-key.pem"
 service_crt="${service_dir}/test-ops-web-crt.pem"
 
-# every *_algo defaults to rsa
-for entity in ca subca service host user; do
-  grep -qx "export ${entity}_algo_default=rsa" "${config}" \
-    || fail "${entity}_algo_default is not rsa in sca.config"
+# a new config: ec-p384 for the ca and sub-ca, ec-p256 for the rest
+for entity in ca subca; do
+  grep -qx "export ${entity}_algo_default=ec-p384" "${config}" \
+    || fail "${entity}_algo_default is not ec-p384 in sca.config"
+done
+for entity in service host user; do
+  grep -qx "export ${entity}_algo_default=ec-p256" "${config}" \
+    || fail "${entity}_algo_default is not ec-p256 in sca.config"
 done
 
 # unknown values, and ec without a curve, are refused and not saved
@@ -100,7 +105,7 @@ refused "YubiKey PIV" config set service use_security_key true
 assert_eq "export service_use_security_key_default=false" \
   "$(grep '^export service_use_security_key_default=' "${config}")" \
   "service_use_security_key_default after a refused change"
-step config set service algo rsa
+step config set service algo ec-p256
 
 # and create key refuses it too (a hand-edited config), before creating
 # anything or calling a security key tool
@@ -110,7 +115,7 @@ refused "YubiKey PIV" create key service
 [ -e "${service_dir}" ] && fail "create key left ${service_dir} behind"
 assert_eq "" "$(cat "${key_tools_log}")" "security key tools were called"
 sed -i -e 's/^export service_use_security_key_default=.*/export service_use_security_key_default=false/' \
-  -e 's/^export service_algo_default=.*/export service_algo_default=rsa/' "${config}"
+  -e 's/^export service_algo_default=.*/export service_algo_default=ec-p256/' "${config}"
 
 # ml-dsa needs openssl 3.5: without it, it is refused naming the version
 if openssl list -signature-algorithms 2>/dev/null | grep -qi "ML-DSA-65"; then
@@ -155,20 +160,37 @@ assert_succeeds openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${
 assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
 
-# with the default rsa, create key runs exactly the genrsa command it always
-# did, and pkcs1 still works
-user_key="${keys}/ops/users/aharon/private/test-ops-aharon-key.pem"
-step -v create key --format pkcs1 user
-grep -qxF "2> /dev/null openssl genrsa -out ${user_key} 2048" "${HOME}/.sca/log" \
+# a default user key is ec p-256: --format pkcs1 is refused before anything
+# is created, and the unchanged user_bits is ignored with a warning
+user_dir="${keys}/ops/users/aharon"
+user_key="${user_dir}/private/test-ops-aharon-key.pem"
+refused "pkcs1 is an RSA-only format; 'ec-p256' keys" create key --format pkcs1 user
+[ -e "${user_dir}" ] && fail "a refused create key left ${user_dir} behind"
+output="$(run_sca create key user 2>&1)" || fail "sca create key user failed: ${output}"
+grep -q "user_bits (2048) is ignored: ec-p256 keys have a fixed size" <<< "${output}" \
+  || fail "no warning that user_bits is ignored: ${output}"
+grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${user_key}" -noout -text)" \
+  || fail "default user key is not on P-256"
+
+# rsa is set back with algo rsa and bits 3072: create key runs exactly the
+# genrsa command it always did, with no warning, and pkcs1 works again
+step config set user algo rsa
+step config set user bits 3072
+output="$(run_sca -v create key --force --format pkcs1 user 2>&1)" \
+  || fail "sca create key user as rsa failed: ${output}"
+grep -q "is ignored" <<< "${output}" && fail "rsa user key warned about bits: ${output}"
+grep -qxF "2> /dev/null openssl genrsa -out ${user_key} 3072" "${HOME}/.sca/log" \
   || fail "create key user did not run the rsa genrsa command"
+assert_eq "Private-Key: (3072 bit, 2 primes)" "$(key_type "${user_key}")" "rsa user key type"
 assert_eq "-----BEGIN RSA PRIVATE KEY-----" "$(head -n 1 "${user_key}")" "rsa user key is pkcs1"
 
-# a config and conventions file from before *_algo: keys are rsa, and
-# config set adds the missing line once
+# a config and conventions file from before *_algo: keys are rsa at the
+# saved bits, with no warning, and config set adds the missing line once
 sed -i '/_algo_default=/d' "${config}"
 sed -i '/_algo=/d' "${conventions}"
 host_key="${keys}/ops/hosts/black/private/test-ops-black-key.pem"
-step create key host
+output="$(run_sca create key host 2>&1)" || fail "sca create key host failed: ${output}"
+grep -q "is ignored" <<< "${output}" && fail "old config host key warned about bits: ${output}"
 assert_eq "Private-Key: (2048 bit, 2 primes)" "$(key_type "${host_key}")" "old config host key"
 step config set host algo ec-p256
 step config set host algo ec-p384

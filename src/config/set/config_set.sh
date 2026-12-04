@@ -142,7 +142,7 @@ config_set_ca() {
 #   OR positional: subca subca_name subca_surname subca_given_name subca_initials (legacy)
 #
 config_set_subca() {
-  local known_settings="subca name surname given_name initials algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  local known_settings="subca name surname given_name initials bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
   if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
@@ -180,7 +180,7 @@ config_set_subca() {
 #   OR positional: user user_name user_surname user_given_name user_initials (legacy)
 #
 config_set_user() {
-  local known_settings="user name surname given_name initials algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  local known_settings="user name surname given_name initials bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
   if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
@@ -218,7 +218,7 @@ config_set_user() {
 #   OR positional: host (legacy)
 #
 config_set_host() {
-  local known_settings="host algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  local known_settings="host bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
   if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
@@ -248,7 +248,7 @@ config_set_host() {
 #   OR positional: service (legacy)
 #
 config_set_service() {
-  local known_settings="service algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  local known_settings="service bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
   if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
