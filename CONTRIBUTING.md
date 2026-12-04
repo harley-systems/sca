@@ -167,6 +167,9 @@ That's it! The macros will automatically generate the help and build rules for y
 - Run `make docs` to regenerate the command reference (`docs/commands.md` and
   `docs/commands/<command>.md`) from the help files, and commit the result.
   `make docs-check` fails when the committed reference is stale
+- For a new top-level command, add a row to the Commands table in `README.md`
+  and a line to `src/help/syntax.txt`. `make docs-check` fails, naming the
+  command, while either is missing a command or lists one that doesn't exist
 - Update the Claude Code skill at `.claude/skills/sca-cskill/SKILL.md` and its quick reference at `.claude/skills/sca-cskill/references/commands-quick-ref.md`
 - No separate step is needed to publish the skill: the
   [claude-skills](https://github.com/harley-systems/claude-skills) marketplace
@@ -474,7 +477,8 @@ a reviewed change that records how the new image was checked:
   `make docs` and commit the result (`make docs-check` tells you if you forgot)
 - Update the Claude Code skill (`.claude/skills/sca-cskill/`) to reflect command changes
 - Add examples for new features
-- Keep the README.md current
+- Keep the README.md current. Its Commands table must name every command
+  (`make docs-check` checks the names, not the descriptions)
 
 ## Areas for Contribution
 

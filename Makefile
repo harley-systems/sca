@@ -405,8 +405,11 @@ docs:
 
 # Fail when the committed command reference is stale, i.e. 'make docs' changes
 # or adds files under docs/. Changes already staged with 'git add' count as
-# committed.
+# committed. Also fail when README.md's Commands table or the top-level help
+# (src/help/syntax.txt) is missing a command or lists one that doesn't exist.
+# See scripts/check-readme-commands.sh.
 docs-check: docs
+	@./scripts/check-readme-commands.sh
 	@git diff --exit-code -- docs/ || \
 		{ echo "docs are stale: run 'make docs' and commit the result" >&2; exit 1; }
 	@untracked=$$(git ls-files --others --exclude-standard -- docs/); \
