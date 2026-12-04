@@ -98,7 +98,8 @@ from it, so either route works, but sca must be in `~/bin`.
 | Path | `sca install` flag | First sca command | Guide | Hardware test |
 |------|--------------------|-------------------|-------|---------------|
 | CA / sub-CA signing (PIV) | `-y` | `sca security_key init subca` | [YubiKey Setup](docs/yubikey.md) | [`piv_sign.sh`](tests/hw/piv_sign.sh) |
-| SSH with PIV and an SSH CA | `-y` | `sca create ssh_crt user` | [SSH Integration](docs/ssh-integration.md) | – |
+| SSH with PIV (optional SSH CA: `sca create ssh_crt`) | `-y` | `sca security_key piv_ssh setup --agent` | [SSH Integration](docs/ssh-integration.md) | [`piv_ssh.sh`](tests/hw/piv_ssh.sh) |
+| TLS client certificate (PIV 9a) | `-y` | `sca security_key init user` | [Client certificate on a YubiKey](docs/procedures.md#client-certificate-on-a-yubikey) | [`piv_client_auth.sh`](tests/hw/piv_client_auth.sh) |
 | GPG signing and encryption | `-g` | `sca security_key openpgp_init` | [GPG with a YubiKey](docs/gpg-yubikey.md) | [`openpgp.sh`](tests/hw/openpgp.sh), [`openpgp_init.sh`](tests/hw/openpgp_init.sh) |
 | Git commit signing | `-g` | `sca security_key openpgp_git setup` | [GPG › Git signing](docs/gpg-yubikey.md#54-git-commit-and-tag-signing) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
