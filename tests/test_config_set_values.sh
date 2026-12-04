@@ -26,13 +26,13 @@ step() {
   test_done
 }
 
-# assert_sourced VAR EXPECTED - sourcing the config (set -u, in a subshell)
-# gives VAR_default exactly EXPECTED
+# assert_sourced VAR EXPECTED [FILE] - sourcing FILE (the config by default;
+# set -u, in a subshell) gives VAR_default exactly EXPECTED
 assert_sourced() {
-  local actual
+  local actual file="${3:-${config}}"
   # shellcheck source=/dev/null
-  actual="$(set -u; . "${config}" > /dev/null 2>&1; v="$1_default"; printf '%s.' "${!v}")"
-  assert_eq "$2." "${actual}" "sourced $1_default"
+  actual="$(set -u; . "${file}" > /dev/null 2>&1; v="$1_default"; printf '%s.' "${!v}")"
+  assert_eq "$2." "${actual}" "sourced $1_default from ${file##*/}"
 }
 
 step config create all
@@ -80,6 +80,55 @@ assert_sourced user_surname "${nasty}"
 [ -e "${HOME}/pwned2" ] && fail "a backtick command in a value ran"
 assert_succeeds bash -n "${config}"
 assert_succeeds bash -c "set -u; . '${config}'"
+
+# config save writes the same values, quoted, to a file that sources back to
+# exactly them. the path has spaces, and is new: with stdin closed the
+# overwrite prompt would return without writing
+step config set user name "Test  Inc *"
+saved_dir="${HOME}/saved dir"
+saved="${saved_dir}/s a.config"
+mkdir -p "${saved_dir}"
+step config save "${saved}"
+assert_file_exists "${saved}"
+assert_eq "s a.config" "$(ls "${saved_dir}")" "config save writes exactly the given path"
+assert_succeeds bash -n "${saved}"
+assert_eq "" "$(bash -c "set -u; . \"\$1\"" _ "${saved}" 2>&1)" "sourcing the saved config prints nothing"
+assert_sourced name test "${saved}"
+assert_sourced caps_name "${nasty}" "${saved}"
+assert_sourced subca_surname "Van Der Berg" "${saved}"
+assert_sourced user_name "Test  Inc *" "${saved}"
+assert_sourced user_surname "${nasty}" "${saved}"
+assert_sourced user_given_name "Alice B" "${saved}"
+assert_sourced caps_suffix "" "${saved}"
+[ -e "${HOME}/pwned" ] && fail "a \$(...) in a saved value ran"
+[ -e "${HOME}/pwned2" ] && fail "a backtick command in a saved value ran"
+
+# config save writes every *_algo, and config reset puts them back to the
+# defaults in the config file
+step config set ca use_security_key false
+step config set subca use_security_key false
+step config set ca algo ed25519
+step config set subca algo ec-p384
+step config set service algo ec-p256
+step config set host algo ED25519
+algo_saved="${saved_dir}/algo.config"
+step config save "${algo_saved}"
+assert_sourced ca_algo ed25519 "${algo_saved}"
+assert_sourced subca_algo ec-p384 "${algo_saved}"
+assert_sourced service_algo ec-p256 "${algo_saved}"
+assert_sourced host_algo ED25519 "${algo_saved}"
+assert_sourced user_algo ec-p256 "${algo_saved}"
+# sca.sh is sourced (it runs nothing then), so reset's exports can be read
+# back in the same shell. reset reads the defaults from a config saved before
+# any *_algo was set
+reset_config="${HOME}/reset.config"
+cp "${saved}" "${reset_config}"
+assert_eq "ec-p384 ec-p384 ec-p256 ec-p256 ec-p256" \
+  "$(ca_algo=ec-p256 subca_algo=ed25519 service_algo=ed25519 host_algo=ec-p384 \
+    user_algo=ed25519 bash -c '. "$1"; sca -c "$2" config reset > /dev/null 2>&1
+    echo "${ca_algo} ${subca_algo} ${service_algo} ${host_algo} ${user_algo}"' \
+    _ "${SCA}" "${reset_config}" < /dev/null)" \
+  "*_algo after config reset"
 
 # switching to another user for a moment puts the spaced values back. openssl
 # reads '$' in its config as a variable, so issue with plain spaced names

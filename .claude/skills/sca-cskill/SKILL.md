@@ -50,13 +50,13 @@ Root CA (offline, air-gapped, USB storage)
 
 SCA manages 5 entity types:
 
-| Entity | Purpose | Default Bits | Typical Storage |
+| Entity | Purpose | Default Key | Typical Storage |
 |--------|---------|-------------|-----------------|
-| `ca` | Root Certificate Authority | 4096 | Offline USB |
-| `subca` | Subordinate CA (signs end-entity certs) | 4096 | YubiKey slot 9c |
-| `service` | TLS/HTTPS certificates for web apps, VPN | 2048 | Filesystem |
-| `host` | Host certificates for SSH authentication | 2048 | Filesystem |
-| `user` | User certificates for SSH/client TLS auth | 2048 | Filesystem |
+| `ca` | Root Certificate Authority | EC P-384 | Offline USB |
+| `subca` | Subordinate CA (signs end-entity certs) | EC P-384 | YubiKey slot 9c |
+| `service` | TLS/HTTPS certificates for web apps, VPN | EC P-256 | Filesystem |
+| `host` | Host certificates for SSH authentication | EC P-256 | Filesystem |
+| `user` | User certificates for SSH/client TLS auth | EC P-256 | Filesystem |
 
 ## Complete Command Reference
 
@@ -78,7 +78,7 @@ sca [options] <command> [subcommand] [entity] [options]
 
 | Subcommand | Syntax | Purpose |
 |-----------|--------|---------|
-| `key` | `sca create key <entity> [-f\|--force]` | Generate RSA private key |
+| `key` | `sca create key <entity> [-f\|--force]` | Generate private key (EC by default) |
 | `csr` | `sca create csr <entity> [-f\|--force]` | Create Certificate Signing Request |
 | `crt` | `sca create crt <entity> [-f\|--force]` | Create signed certificate from CSR |
 | `crl` | `sca create crl <entity>` | Generate certificate revocation list |
@@ -222,9 +222,9 @@ Legacy positional mode (set entity name directly):
 - `sca config set service <servicename>`
 
 Key-value mode (set specific settings):
-- `sca config set ca <key> <value>` - Keys: name, caps_name, domain, bits, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
-- `sca config set subca <key> <value>` - Keys: subca, name, surname, given_name, initials, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
-- `sca config set service <key> <value>` - Keys: service, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
+- `sca config set ca <key> <value>` - Keys: name, caps_name, domain, bits, algo, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
+- `sca config set subca <key> <value>` - Keys: subca, name, surname, given_name, initials, bits, algo, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
+- `sca config set service <key> <value>` - Keys: service, bits, algo, use_security_key, security_key_type, security_key_id, pkcs11_id, yubikey_slot, yubikey_pin_policy, yubikey_touch_policy
 - (same pattern for host, user)
 
 **Examples:**
@@ -484,6 +484,7 @@ export domain_default=.systems
 
 # CA Settings
 export ca_bits_default=2048
+export ca_algo_default=ec-p384
 export ca_use_security_key_default=true
 export ca_security_key_type_default=yubikey
 export ca_security_key_id_default="5414483"
@@ -494,6 +495,7 @@ export ca_yubikey_touch_policy_default=always
 # SubCA Settings
 export subca_default=aharon
 export subca_bits_default=2048
+export subca_algo_default=ec-p384
 export subca_use_security_key_default=true
 export subca_pkcs11_id_default="02"     # YubiKey slot 9c
 export subca_yubikey_pin_policy_default=once
@@ -501,6 +503,7 @@ export subca_yubikey_pin_policy_default=once
 # Service Settings
 export service_default=vpn
 export service_bits_default=2048
+export service_algo_default=ec-p256
 export service_use_security_key_default=false
 ```
 

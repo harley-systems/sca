@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check docs docs-check
+.PHONY: all clean deploy check check-armbian-image docs docs-check
 
 all: sca
 
@@ -335,7 +335,7 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/ubuntu_version.sh src/common/pkcs11_library.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
@@ -373,6 +373,12 @@ clean:
 # builds the 'sca test' subcommand.
 check: sca
 	./scripts/run-tests.sh
+
+# Live check, not part of 'check': fails when the pinned armbian image of the
+# rock64 is gone from its github release, or its size or sha256 digest there
+# no longer matches the pin. Needs network, wget and jq; no image download.
+check-armbian-image: sca
+	./tests/integration/armbian_rock64_image.sh
 
 # Generate the command reference (docs/commands.md, docs/commands/*.md) from
 # the help files. See scripts/build-docs.sh.
