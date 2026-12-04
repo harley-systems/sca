@@ -4,3 +4,22 @@ YubiKey, including certificate details and private key presence.
 For each populated slot, it shows the certificate subject, expiration date, and
 whether a private key is present. This is useful for verifying YubiKey contents
 and diagnosing issues with key storage.
+
+After the PIV slots it shows what is set up on the key's other applications,
+read with ykman:
+
+  YubiKey <serial> - the model, firmware, and which applications are enabled
+  OpenPGP          - the PIN tries left (user, reset code, admin), which
+                     slots hold a key with its fingerprint (ykman 5.6 and
+                     later) and the touch policies
+  FIDO2            - whether a PIN is set and its tries left. the passkeys
+                     are not listed: that needs the PIN
+  OTP              - whether slots 1 and 2 are programmed
+
+Each section names the sca command to run next where one applies, such as
+openpgp_unblock_pin when the user PIN is blocked, fido2_init when no FIDO2
+PIN is set, or otp_chalresp setup when slot 2 is empty. An application that
+is disabled or not available on the key is reported as such.
+
+It asks for no PIN and changes nothing on the key. Without ykman, the extra
+sections are replaced by one line naming sca install --yubikey-support.

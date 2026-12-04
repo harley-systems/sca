@@ -55,6 +55,12 @@ ykman info
 ykman piv info
 ```
 
+`sca security_key info` lists the PIV slots, then a section each for the key
+itself (model, serial, firmware and which applications are enabled), OpenPGP,
+FIDO2 and OTP, so one command shows whether the key is detected and what is
+set up on it. It asks for no PIN and changes nothing. Without `ykman` it shows
+the PIV slots only, and names `sca install --yubikey-support`.
+
 ## Initial Setup
 
 ### 1. Initialize YubiKey
@@ -214,6 +220,24 @@ sca security_key get_crt subca
 # Using yubico-piv-tool (low-level)
 yubico-piv-tool -a read-certificate -s 9c
 ```
+
+After the PIV slots, `sca security_key info` shows the rest of the key:
+
+- **OpenPGP:** the PIN tries left (user, reset code, admin), which slots hold
+  a key with its fingerprint and touch policy (ykman 5.6 and later; older
+  ykman shows the touch policies only), and what to run next:
+  `sca security_key openpgp_unblock_pin` for a blocked user PIN,
+  `sca security_key openpgp_reset` for a blocked admin PIN, or
+  `sca security_key openpgp_init` then `sca security_key openpgp_key` for a
+  card with no keys.
+- **FIDO2:** whether a PIN is set and its tries left, with
+  `sca security_key fido2_init` when none is set. The passkeys and `-sk` SSH
+  keys are not listed, because that needs the PIN: run
+  `ykman --device SERIAL fido credentials list`.
+- **OTP:** whether slots 1 and 2 are programmed, with
+  `sca security_key otp_chalresp setup` when slot 2 is empty.
+
+An application that is disabled or not on the key is reported as such.
 
 ## Verify Private Key Presence
 

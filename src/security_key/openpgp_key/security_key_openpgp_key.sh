@@ -908,16 +908,8 @@ security_key_openpgp_key_touch() {
 }
 ################################################################################
 # prints the touch policies of the OpenPGP applet of a yubikey, one "<key>
-# <policy>" line per key (sig, dec, aut, att), with the policy as ykman
-# openpgp keys set-touch names it (off, on, fixed, cached, cached-fixed), or
-# lower-cased as ykman prints it if unknown. exits if there are none.
-#
-# ykman before 5.6 prints every key's policy in a block after "Touch
-# policies" ("  Signature key:      On (fixed)" in ykman 5, the same without
-# indent or colons in ykman 4); the block ends at the first other line.
-# ykman 5.6 and later prints a block per key that is on the card, never the
-# attestation key, with the encryption key named "Decryption key":
-# "Signature key:", then "  Fingerprint: ..." and "  Touch policy: Off".
+# <policy>" line per key, as security_key_openpgp_parse_touch_policies prints
+# them. exits if 'ykman openpgp info' fails or lists none.
 #
 # parameters
 #   serial - the yubikey serial
@@ -928,7 +920,32 @@ security_key_openpgp_key_touch_policies() {
 "failed: ${info:-no output}. check that the OpenPGP application is enabled "\
 "(ykman --device $1 info)." 1
   local policies
-  policies=$(printf '%s\n' "$info" | awk '
+  policies=$(security_key_openpgp_parse_touch_policies "$info")
+  log_detailed "security_key_openpgp_key_touch_policies: ${policies//$'\n'/; }"
+  [ -n "$policies" ] || error "security_key_openpgp_key touch: 'ykman --device "\
+"$1 openpgp info' lists no touch policies. ykman 5.6 and later lists them only "\
+"for the keys on the card: move keys there first (sca security_key openpgp_key "\
+"to_card). older ykman lists them from firmware 4.2.6; check the ykman version "\
+"(sca install --openpgp)." 1
+  printf '%s\n' "$policies"
+}
+################################################################################
+# prints the touch policies in the output of 'ykman openpgp info', one "<key>
+# <policy>" line per key (sig, dec, aut, att), with the policy as ykman
+# openpgp keys set-touch names it (off, on, fixed, cached, cached-fixed), or
+# lower-cased as ykman prints it if unknown. prints nothing if there are none.
+#
+# ykman before 5.6 prints every key's policy in a block after "Touch
+# policies" ("  Signature key:      On (fixed)" in ykman 5, the same without
+# indent or colons in ykman 4); the block ends at the first other line.
+# ykman 5.6 and later prints a block per key that is on the card, never the
+# attestation key, with the encryption key named "Decryption key":
+# "Signature key:", then "  Fingerprint: ..." and "  Touch policy: Off".
+#
+# parameters
+#   info - the output of 'ykman openpgp info'
+security_key_openpgp_parse_touch_policies() {
+  printf '%s\n' "$1" | awk '
     BEGIN { name["Signature"] = "sig"; name["Encryption"] = "dec"
             name["Decryption"] = "dec"; name["Authentication"] = "aut"
             name["Attestation"] = "att" }
@@ -959,14 +976,7 @@ security_key_openpgp_key_touch_policies() {
       key = ""
       next
     }
-    /^[^ \t]/ { key = "" }')
-  log_detailed "security_key_openpgp_key_touch_policies: ${policies//$'\n'/; }"
-  [ -n "$policies" ] || error "security_key_openpgp_key touch: 'ykman --device "\
-"$1 openpgp info' lists no touch policies. ykman 5.6 and later lists them only "\
-"for the keys on the card: move keys there first (sca security_key openpgp_key "\
-"to_card). older ykman lists them from firmware 4.2.6; check the ykman version "\
-"(sca install --openpgp)." 1
-  printf '%s\n' "$policies"
+    /^[^ \t]/ { key = "" }'
 }
 ################################################################################
 # sca security_key openpgp_key extend
