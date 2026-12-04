@@ -48,8 +48,8 @@ step() {
 p12_password="ca-flow-test-password"
 
 step config create all
-step config set ca name test
-step config set ca caps_name "Test Inc"
+# positional, with a space in the organisation: the form that broke on #205
+step config set ca test "Test Inc"
 step config set subca subca ops
 step config set service service web
 step config set ca use_security_key false
@@ -94,10 +94,37 @@ assert_succeeds openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" \
 assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
 
+# with the defaults of a new config, the root and sub-ca keys are ec p-384 and
+# the service key ec p-256, and display crt shows it
+for crt in "${ca_crt}" "${subca_crt}"; do
+  grep -q "NIST CURVE: P-384" <<< "$(openssl x509 -in "${crt}" -noout -text)" \
+    || fail "$(basename "${crt}") is not on P-384"
+done
+grep -q "NIST CURVE: P-256" <<< "$(openssl x509 -in "${service_crt}" -noout -text)" \
+  || fail "service certificate is not on P-256"
+step create key host
+step create key user
+for key in "${keys}"/ops/hosts/*/private/*-key.pem "${keys}"/ops/users/*/private/*-key.pem; do
+  grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${key}" -noout -text)" \
+    || fail "$(basename "${key}") is not on P-256"
+done
+ca_display="$(run_sca display crt ca 2>&1)"
+grep -q "Public Key Algorithm: id-ecPublicKey" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show an EC public key"
+grep -q "NIST CURVE: P-384" <<< "${ca_display}" \
+  || fail "sca display crt ca does not show the P-384 curve"
+
 # the service certificate has the configured name
 subject="$(openssl x509 -in "${service_crt}" -noout -subject -nameopt multiline)"
 cn="$(sed -n 's/^ *commonName *= //p' <<< "${subject}")"
 assert_eq "web.test.systems" "${cn}" "service certificate CN"
+
+# the organisation keeps its space on every certificate
+for crt in "${ca_crt}" "${subca_crt}" "${service_crt}"; do
+  org="$(openssl x509 -in "${crt}" -noout -subject -nameopt multiline \
+    | sed -n 's/^ *organizationName *= //p')"
+  assert_eq "Test Inc" "${org}" "organizationName of $(basename "${crt}")"
+done
 
 # extensions: a tls server leaf under two CAs, the root self-signed
 service_text="$(openssl x509 -in "${service_crt}" -noout -text)"
@@ -139,6 +166,53 @@ if command -v ssh-keygen > /dev/null; then
   assert_succeeds ssh-keygen -l -f "${service_pub_ssh}"
 else
   echo "  skip: ssh-keygen not installed, .pub.ssh not checked"
+fi
+
+# request, approve and display for another service switch to it for a moment
+# and must put the configuration back exactly, spaced organisation included
+before_config="$(cat "${HOME}/.sca/config/sca.config")"
+step request service api
+step approve service api
+step display crt service api
+step display pub service api
+assert_file_exists "${keys}/ops/services/api/test-ops-api-crt.pem"
+assert_eq '"web"' "$(run_sca config get service)" "config get service after switching"
+assert_eq '"test" "Test Inc"' "$(run_sca config get ca)" "config get ca after switching"
+assert_eq "${before_config}" "$(cat "${HOME}/.sca/config/sca.config")" \
+  "config file after switching"
+
+# config get for another user reads the names from its certificate subject
+# only: the issuer (the sub-CA, which has a GN by default) must not leak in
+step request user bob Bob Builder Robert B.B.
+step approve user bob
+assert_eq '"bob" "Bob" "Builder" "Robert" "B.B."' \
+  "$(run_sca config get user bob)" "config get user bob"
+
+# config get for every other entity reads its own subject too
+assert_eq '"api"' "$(run_sca config get service api)" "config get service api"
+step request host db
+step approve host db
+assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
+step config set subca subca other
+assert_eq '"ops" "Aharon" "Haravon" "Aharon" "A.H."' \
+  "$(run_sca config get subca ops)" "config get subca ops"
+step config set subca subca ops
+step config set ca name other
+assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca test"
+step config set ca name test
+
+# list -o wide users shows what config get user shows. list runs sca from
+# PATH, so put the built one there
+sca_bin="${HOME}/bin"
+mkdir -p "${sca_bin}"
+printf '#!/bin/bash\nexec bash "%s" "$@"\n' "${SCA}" > "${sca_bin}/sca"
+chmod +x "${sca_bin}/sca"
+if "${sca_bin}/sca" --help > /dev/null 2>&1; then
+  bob_row="$(PATH="${sca_bin}:${PATH}" run_sca list -o wide users 2> /dev/null | grep '^bob')"
+  assert_eq "$(printf 'bob\t\tBob\t\tBuilder\t\tRobert\t\tB.B.')" "${bob_row}" \
+    "list -o wide users row for bob"
+else
+  echo "  skip: can't run ${sca_bin}/sca (noexec?), list -o wide users not checked"
 fi
 
 # nothing tried to reach a security key

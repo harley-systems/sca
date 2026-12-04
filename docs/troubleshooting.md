@@ -306,7 +306,7 @@ bash -n ./build/sca.sh
 
 2. Key format is correct:
    ```bash
-   openssl rsa -in key.pem -check -noout
+   openssl pkey -in key.pem -check -noout
    ```
 
 3. Key is not encrypted (or provide password):
@@ -323,9 +323,9 @@ bash -n ./build/sca.sh
 **Solution:** Ensure you're using matching key and CSR:
 
 ```bash
-# Compare modulus
-openssl rsa -in key.pem -noout -modulus | md5sum
-openssl req -in csr.pem -noout -modulus | md5sum
+# Compare public keys (works for RSA and EC keys)
+openssl pkey -in key.pem -pubout | md5sum
+openssl req -in csr.pem -noout -pubkey | md5sum
 # Should match
 ```
 
