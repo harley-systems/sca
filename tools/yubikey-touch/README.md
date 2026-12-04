@@ -462,18 +462,17 @@ directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key
 `fail`, `skip`, `exec_dir NAME` makes and prints a folder under `/state` that can hold scripts to run, and
 `build_sca` builds sca in one and defines `sca` to run it, with the copy in `SCA_BUILD`). The container has `ykman`,
 `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`, `ssh-keygen` (`openssh-client`), GnuPG (`gpg`,
-`gpgconf`, `gpg-connect-agent`, `scdaemon`), `make` and `python3`, no network, and these:
+`gpgconf`, `gpg-connect-agent`, `scdaemon`), `git`, `make` and `python3`, no network, and these:
 
 | | |
 |---|---|
 | `YUBIKEY_FIXTURE_SLOT`, `YUBIKEY_FIXTURE_SERIAL` | The test key's slot and serial |
 | `/src` | The commit, read-only |
 | `/state` | Shared by the run's steps |
-| `/tmp` | Scratch, per step |
+| `/tmp` | Scratch, per step (a `noexec` tmpfs: put anything that must be run, such as a pinentry, under `/state`) |
 | `yubikey-fixture status` | The broker, as seen from this test's slot |
 
-`/tmp` is mounted `noexec`: build sca (`make`) in a copy of `/src` under `/state`. For OpenPGP tests,
-put `disable-ccid` in `$GNUPGHOME/scdaemon.conf`, so scdaemon reaches the key through the container's
+For OpenPGP tests, put `disable-ccid` in `$GNUPGHOME/scdaemon.conf`, so scdaemon reaches the key through the container's
 `pcscd` (see `tests/hw/openpgp_init.sh`).
 
 Tests may reset the key or change its PIN: it is a test key. Nothing can touch it, so use touch policy
