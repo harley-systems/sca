@@ -141,15 +141,18 @@ and exports the bundle.
 
 ### 4. Export for Deployment
 
+`approve` already exported the bundle. To export it again:
+
 ```bash
 sca export crt_pub_ssh service
 ```
 
-This creates a tarball containing:
-- `*-crt.pem` - Certificate
-- `*-key.pem` - Private key
-- `*-pub.pem` - Public key
-- `*-pub_ssh.pub` - SSH public key format
+This writes `~/.sca/transfer/<ca>-<subca>-<service>-crt.pem.tgz`, which holds
+the certificate (`*-crt.pem`), public key (`*-pub.pem`) and SSH public key
+(`*-pub.ssh`) of the service, its sub-CA and its root CA. It does not hold the
+service's private key: copy that from
+`~/.sca/keys/<ca>/<subca>/services/<service>/private/<ca>-<subca>-<service>-key.pem`
+yourself, over a secure channel.
 
 ---
 
