@@ -21,9 +21,9 @@ passphrase="sca-hw-test-passphrase"
 name="SCA Hardware Test"
 email="sca-hw-test@example.com"
 
-work="$(mktemp -d)"
-# /tmp is a noexec tmpfs, and gpg-agent has to exec the pinentry stub
-stub_dir="$(mktemp -d /state/openpgp.XXXXXX)" || fail "setup: no folder in /state for the pinentry stub"
+# /tmp is a noexec tmpfs, and make runs scripts/build-help.sh and gpg-agent
+# the pinentry stub from this folder
+work="$(mktemp -d /state/openpgp.XXXXXX)" || fail "setup: no folder in /state"
 export HOME="${work}/home"
 export GNUPGHOME="${HOME}/.gnupg"
 mkdir -m 700 "${HOME}"
@@ -37,7 +37,7 @@ cleanup() {
     echo "FAIL: cleanup: could not reset the OpenPGP applet" >&2
     rc=1
   fi
-  rm -rf "${work}" "${stub_dir}"
+  rm -rf "${work}"
   exit "${rc}"
 }
 trap cleanup EXIT
@@ -95,7 +95,7 @@ done
 # gpg-agent asks this stub for the user PIN; anything else (the admin PIN, a
 # passphrase) is refused, so a mistake fails fast instead of using up retries.
 # the user and admin PIN prompts are both "PIN"; only the description differs.
-cat >"${stub_dir}/pinentry" <<STUB
+cat >"${work}/pinentry" <<STUB
 #!/bin/bash
 prompt=''
 desc=''
@@ -118,8 +118,8 @@ while IFS= read -r line; do
   esac
 done
 STUB
-chmod 700 "${stub_dir}/pinentry"
-echo "pinentry-program ${stub_dir}/pinentry" >"${GNUPGHOME}/gpg-agent.conf"
+chmod 700 "${work}/pinentry"
+echo "pinentry-program ${work}/pinentry" >"${GNUPGHOME}/gpg-agent.conf"
 
 echo "== 1. card setup (section 2)"
 run "card setup" yk openpgp reset -f
