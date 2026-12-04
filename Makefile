@@ -20,7 +20,7 @@ $(if $(2),build/$(1)/$(2)/help/help.txt,build/$(1)/help/help.txt): build/common/
 		$(addprefix src/$(1)$(if $(2),/$(2))/help/,$(HELP_SOURCES)) src/help/options.txt \
 		$(if $(2),$(wildcard src/$(1)/help/options.txt src/$(1)/help/further_read.txt))
 	@mkdir -p $$(dir $$@)
-	./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
+	bash ./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
 endef
 
 #------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ build/common/help/help.txt: src/common/help/help.txt src/common/help/title.txt
 build/help/help.txt: build/common/help/help.txt src/help/command_title.txt \
 		src/help/abstract.txt src/help/syntax.txt src/help/options.txt src/help/further_read.txt
 	@mkdir -p build/help
-	./scripts/build-help.sh $@ src/help
+	bash ./scripts/build-help.sh $@ src/help
 
 #------------------------------------------------------------------------------
 # CREATE command and subcommands
