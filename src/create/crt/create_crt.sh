@@ -82,7 +82,7 @@ create_crt() {
   if [ -f "$sign_by_entity_key_file" ] && [ "$sign_by_entity_use_security_key" != true ]; then
     log_detailed "create_crt: signing with the key file $sign_by_entity_key_file"
     # if so, use it to issue signed certificate
-    openssl_command="$redirect_err openssl ca \
+    openssl_command="openssl ca \
       -name $sign_by_entity \
       -batch \
       -create_serial \
@@ -121,7 +121,7 @@ create_crt() {
       # auto-loaded from the OpenSSL config to avoid an EVP regression).
       export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
       warn_yubikey_touch_expected $sign_by_entity
-      openssl_command="$redirect_err openssl ca \
+      openssl_command="openssl ca \
         -name $sign_by_entity \
         -batch \
         -create_serial \
@@ -180,12 +180,8 @@ create_crt() {
   #   > ${service_key_file_prefix}bundle-crt.pem
 
   log_verbose "$openssl_command"
-  if [ -n "$entity_pin" ]; then
-    eval "$openssl_command" <<< "$entity_pin"
-  else
-    eval "$openssl_command"
-  fi
-  [ ! "$?" = "0" ] && error "create_crt: error while running the openssl command." 1
+  run_openssl_command "$openssl_command" "$entity_pin" || \
+    openssl_command_error "create_crt: error while running the openssl command."
 
   # if [ $should_upload_to_security_key = true ]; then
   #   local use_force=''
