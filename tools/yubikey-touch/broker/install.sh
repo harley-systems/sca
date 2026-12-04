@@ -2,7 +2,10 @@
 ################################################################################
 # install the YubiKey fixture broker as a systemd user service
 #
-# - builds the test image (sca-yubikey-fixture, or the image set in the config)
+# - builds the test image (sca-yubikey-fixture, or the image set in the config),
+#   labelled with this checkout's commit (org.harley-systems.sca.commit=<sha>, or
+#   <sha>-dirty with uncommitted changes under tools/yubikey-touch/), which
+#   `yubikey-fixture status` shows
 # - copies the example config to ~/.config/sca/yubikey-fixture.conf if there is
 #   none (an existing config is never overwritten)
 # - installs sca-yubikey-fixture.socket and .service into ~/.config/systemd/user/,
@@ -30,7 +33,12 @@ if [ ! -f "${config}" ]; then
 fi
 
 image="$(sed -n 's/^[[:space:]]*image[[:space:]]*=[[:space:]]*//p' "${config}" | tail -n 1)"
-docker build -t "${image:-sca-yubikey-fixture}" -f "${broker_dir}/Dockerfile" "${fixture_dir}"
+commit="$(git -C "${fixture_dir}" rev-parse HEAD 2>/dev/null || true)"
+if [ -n "${commit}" ] && [ -n "$(git -C "${fixture_dir}" status --porcelain -- . 2>/dev/null)" ]; then
+  commit="${commit}-dirty"
+fi
+docker build ${commit:+--label "org.harley-systems.sca.commit=${commit}"} \
+  -t "${image:-sca-yubikey-fixture}" -f "${broker_dir}/Dockerfile" "${fixture_dir}"
 
 mkdir -p "${unit_dir}"
 cp "${broker_dir}/sca-yubikey-fixture.socket" "${unit_dir}/"

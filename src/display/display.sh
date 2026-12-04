@@ -70,7 +70,7 @@ display() {
         mapfile -d '' -t old_entity < <(config_get_values "$entity")
         log_detailed "display: old_entity saved ${old_entity[*]@Q}"
         log_detailed "display: temporarily setting configuration for ${entity} to ${entity_id}"
-        config_set "$entity" "$entity_id"
+        config_set_temporarily "$entity" "$entity_id"
       fi
       local entity_document_file=$(eval echo \$${entity}_${document_type}_file)
       if [ ! -f "${entity_document_file}" ]; then
@@ -94,7 +94,7 @@ display() {
       rc=$?
       if [ ${#old_entity[@]} -gt 0 ]; then
         log_detailed "display: setting entity back for ${entity} to ${old_entity[*]@Q}"
-        config_set "${entity}" "${old_entity[@]}"
+        config_set_temporarily "${entity}" "${old_entity[@]}"
       fi
     ;;
     *)
