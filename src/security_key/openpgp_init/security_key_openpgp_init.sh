@@ -347,10 +347,11 @@ security_key_openpgp_init_select() {
   command -v gpg-connect-agent >/dev/null 2>&1 || return 1
   # the application ID: D27600012401, the OpenPGP version (the current card's
   # first), 0006 for Yubico, the serial in BCD and 0000. SWITCHCARD is GnuPG
-  # 2.3 and later, SERIALNO --demand the fallback for 2.2.
+  # 2.3 and later, SERIALNO --demand the fallback for 2.2. the AID field is
+  # looked up by name, as a reader name could hold a colon.
   local current_version
   current_version=$(printf '%s\n' "$security_key_openpgp_card_status" | \
-    awk -F: '$1 == "Reader" && $3 == "AID" { print substr($4, 13, 4); exit }')
+    awk -F: '$1 == "Reader" { for (i = 2; i < NF; i++) if ($i == "AID") { print substr($(i + 1), 13, 4); exit } }')
   local version aid
   for version in $current_version 0304 0303 0201; do
     aid=$(printf 'D27600012401%s0006%08d0000' "$version" "$serial")
@@ -379,7 +380,7 @@ security_key_openpgp_init_serial() {
 # "<user PIN> <reset code> <admin PIN>"
 security_key_openpgp_init_counters() {
   printf '%s\n' "$security_key_openpgp_card_status" | \
-    awk -F: '$1 == "pinretries" { print $2, $3, $4; exit }'
+    awk -F: '$1 == "pinretry" { print $2, $3, $4; exit }'
 }
 ################################################################################
 # runs one step of the gpg passwd menu on the card with the given serial.

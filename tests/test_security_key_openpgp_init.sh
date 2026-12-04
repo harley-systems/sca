@@ -34,8 +34,10 @@ case " $* " in
   *" --card-status "* )
     : > "$D/scdaemon_running"
     read -r u r a < "$C/retries"
-    printf 'Reader:Yubico YubiKey OTP FIDO CCID 00 00:AID:D2760001240103040006%08d0000:openpgp-card\n' "$cur"
-    printf 'version:0304\nvendor:0006:Yubico:\nserial:%08d:\npinretries:%s:%s:%s:\n' "$cur" "$u" "$r" "$a"
+    printf 'Reader:Yubico YubiKey OTP FIDO CCID 00 00:AID:D2760001240103040006%08d0000:openpgp-card:\n' "$cur"
+    # the lines and field names of gpg 2.4's g10/card-util.c
+    printf 'version:0304:\nvendor:0006:Yubico:\nserial:%08d:\n' "$cur"
+    printf 'maxpinlen:127:127:127:\npinretry:%s:%s:%s:\n' "$u" "$r" "$a"
     ;;
   *" --change-pin "* )
     : > "$D/scdaemon_running"

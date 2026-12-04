@@ -116,8 +116,13 @@ c=$(counters)
 [ "$c" = "5 5 5" ] && pass "retry counters 5 5 5" || fail "retry counters: '$c'"
 status=$(gpg --batch --card-status --with-colons 2>/dev/null)
 if [ "$(printf '%s\n' "$status" | awk -F: '$1 == "serial" { print $2 + 0 }')" = "$serial" ]; then
-  r=$(printf '%s\n' "$status" | awk -F: '$1 == "pinretries" { print $2, $3, $4 }')
-  [ "$r" = "5 5 5" ] && pass "gpg --card-status counters 5 5 5" || fail "gpg --card-status counters: '$r'"
+  r=$(printf '%s\n' "$status" | awk -F: '$1 == "pinretry" { print $2, $3, $4 }')
+  if [ "$r" = "5 5 5" ]; then
+    pass "gpg --card-status counters 5 5 5"
+  else
+    # no PIN is in it; shows the field names this gpg really uses
+    fail "gpg --card-status counters: '$r'. gpg --card-status --with-colons:"$'\n'"$status"
+  fi
 else
   echo "note: gpg's current card is not the test key, gpg --card-status not checked"
 fi
