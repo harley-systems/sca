@@ -435,9 +435,42 @@ OpenSC's `opensc-pkcs11.so` works too, now that the slot holds a certificate.
 ### 4. Use the Key for TLS
 
 Never put the PIN in the URI (`pin-value=`): the URI is a command-line argument,
-which any local user can read with `ps`. Let the program ask for the PIN.
+which any local user can read with `ps`. Either let the program ask for the PIN,
+or add `?pin-source=file:<pin file>` to the URI to read it from the file `sca
+security_key init user` wrote. Only the file's name is then on the command line.
+The examples below read the PIN file; drop the `?pin-source=...` part to be asked
+instead.
 
-**openssl** (needs the pkcs11 engine, `libengine-pkcs11-openssl`):
+**openssl and curl through pkcs11-provider** (OpenSSL 3, the `pkcs11-provider`
+package, which `sca install --yubikey-support` installs). `PKCS11_PROVIDER_MODULE`
+names the ykcs11 module from step 3:
+
+```bash
+export PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/libykcs11.so.2
+key="pkcs11:id=%01;type=private?pin-source=file:$HOME/.sca/keys/<ca>/<subca>/users/alice/private/<ca>-<subca>-alice-yubikey-pin.txt"
+crt=~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem
+
+openssl s_client -connect dashboards.mycompany.com:443 \
+  -provider default -provider pkcs11 -key "$key" -cert "$crt"
+
+curl --key "$key" --key-type PROV --cert "$crt" https://dashboards.mycompany.com/
+```
+
+- Name `-provider default` before `-provider pkcs11`. The other way round,
+  `s_client` hung in our tests after the handshake.
+- curl needs version 8.12 or later for `--key-type PROV`, built with OpenSSL 3.
+  Older curl only has the engine below. curl ignores the `pkcs11` section of an
+  OpenSSL config file: give it the module in `PKCS11_PROVIDER_MODULE` and the
+  PIN file in the URI, as above.
+- `s_client` has worked when it shows the server's chain and `Verify return
+  code: 0 (ok)`, and prints what the server sends back; whether the server took
+  alice's certificate is in the server's log.
+
+**Fallback: the pkcs11 engine**, for systems without pkcs11-provider (the
+`libengine-pkcs11-openssl` package). With the engine (libp11 0.4.13, as in
+Debian 13), `s_client` may stop right after the handshake with an engine error
+such as `expecting an rsa key`, before it reads any reply. The engine takes the
+PIN file in the URI's path: `;pin-source=file:<pin file>`.
 
 ```bash
 PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
@@ -445,21 +478,7 @@ PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
     -engine pkcs11 -keyform engine -key 'pkcs11:id=%01;type=private' \
     -cert ~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem
 # Enter PKCS#11 token PIN for YubiKey PIV #12345678:
-```
 
-The handshake has worked when `s_client` shows the server's chain and `Verify
-return code: 0 (ok)`; whether the server took alice's certificate is in the
-server's log. With the pkcs11 engine (libp11 0.4.13, as in Debian 13),
-`s_client` may stop right after the handshake with an engine error such as
-`expecting an rsa key`, before it reads any reply.
-
-A script can add `;pin-source=file:<pin file>` to the URI to read the PIN from
-the file `sca security_key init user` wrote. Only the file's name is then on the
-command line.
-
-**curl** (built with OpenSSL, and the same engine):
-
-```bash
 PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
   curl --engine pkcs11 --key-type ENG --key 'pkcs11:id=%01;type=private' \
     --cert ~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem \
@@ -478,9 +497,6 @@ PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
 modutil -dbdir sql:$HOME/.pki/nssdb -add "YubiKey PIV" \
   -libfile /usr/lib/x86_64-linux-gnu/libykcs11.so.2
 ```
-
-Newer OpenSSL setups may use [pkcs11-provider](https://github.com/latchset/pkcs11-provider)
-instead of the engine. sca doesn't set it up.
 
 ---
 

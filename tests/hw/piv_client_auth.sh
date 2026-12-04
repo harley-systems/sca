@@ -9,7 +9,13 @@
 #   -> approve user (signs and uploads the certificate, prints the PKCS#11 hint)
 #   -> security_key upload --force user crt (prints it again)
 #   -> s_client with the 9a key: s_server accepts it and logs the user's certificate
+#   -> the same through pkcs11-provider, as docs/procedures.md has it: s_server
+#      accepts it, and s_client gets the server's reply (#288)
+#   -> curl with the 9a key through pkcs11-provider gets a page (#288)
 #   -> s_client with no certificate: s_server refuses it
+#
+# without pkcs11-provider in the image the other checks still run, and the test
+# ends with SKIP instead of PASS. without curl only the curl step is left out.
 #
 # the CSR is made with pin policy never, which still needs a login with ykcs11:
 # sca hands openssl the PIN file (pin-source), never the PIN. the PIN is never
@@ -22,6 +28,10 @@ started=${SECONDS}
 openssl engine pkcs11 -t > /dev/null 2>&1 \
   || skip "the pkcs11 engine (libengine-pkcs11-openssl) is not in the test image"
 compgen -G "/usr/lib/*/libykcs11.so*" > /dev/null || skip "ykcs11 is not in the test image"
+# pkcs11-provider is the provider pkcs11.so in openssl's modules folder
+modules_dir="$(openssl version -m | sed -n 's/^MODULESDIR: "\(.*\)"$/\1/p')"
+have_provider=''
+[ -f "${modules_dir}/pkcs11.so" ] && have_provider=1
 
 build_sca
 
@@ -58,8 +68,10 @@ check() {
 }
 
 server_pid=''
+www_pid=''
 cleanup() {
   [ -n "${server_pid}" ] && kill "${server_pid}" 2> /dev/null
+  [ -n "${www_pid}" ] && kill "${www_pid}" 2> /dev/null
   rm -f /tmp/user-key.pem
   yk piv reset -f > /dev/null
 }
@@ -165,30 +177,48 @@ echo "== s_server that demands a client certificate"
 # proves little: with TLS 1.3 it reports the handshake done before the server
 # has judged the client certificate, and with the pkcs11 engine it can stop
 # right after the handshake on an error the engine left behind (#259)
-server_log="$(mktemp /tmp/server.XXXXXX)" || fail "s_server: no log file"
-for _ in 1 2 3 4 5; do
-  port=$((20000 + RANDOM % 20000))
-  openssl s_server -accept "127.0.0.1:${port}" -cert "${service_crt}" -key "${service_key}" \
-    -CAfile "${chain}" -Verify 1 -rev < /dev/null > "${server_log}" 2>&1 &
-  server_pid=$!
-  for _ in $(seq 50); do
-    grep -q '^ACCEPT' "${server_log}" && break 2
-    kill -0 "${server_pid}" 2> /dev/null || break
-    sleep 0.1
+#
+# start_server DIR LOG ARGS... - start an s_server in DIR with the service
+# certificate, demanding a client certificate from the CA chain, with ARGS
+# added and its output in LOG. sets started_pid and started_port, or returns 1
+# if it did not start on any of five random ports
+start_server() {
+  local dir=$1 log=$2
+  shift 2
+  for _ in 1 2 3 4 5; do
+    started_port=$((20000 + RANDOM % 20000))
+    (cd "${dir}" && exec openssl s_server -accept "127.0.0.1:${started_port}" \
+      -cert "${service_crt}" -key "${service_key}" -CAfile "${chain}" -Verify 1 "$@") \
+      < /dev/null > "${log}" 2>&1 &
+    started_pid=$!
+    for _ in $(seq 50); do
+      grep -q '^ACCEPT' "${log}" && return 0
+      kill -0 "${started_pid}" 2> /dev/null || break
+      sleep 0.1
+    done
+    kill "${started_pid}" 2> /dev/null
   done
-  kill "${server_pid}" 2> /dev/null
-  server_pid=''
-done
-[ -n "${server_pid}" ] || { cat "${server_log}" >&2; fail "s_server: did not start"; }
+  started_pid=''
+  return 1
+}
+server_log="$(mktemp /tmp/server.XXXXXX)" || fail "s_server: no log file"
+start_server / "${server_log}" -rev || { cat "${server_log}" >&2; fail "s_server: did not start"; }
+server_pid=${started_pid}
+port=${started_port}
 
-# connect [ARGS...] - send "ping" to the server with s_client ARGS, then wait
-# for the server to log how the connection ended. sets client_output,
-# client_status and server_said (what the server logged for this connection)
+# connect [NAME=VALUE...] [ARGS...] - send "ping" to the server with s_client
+# ARGS, and the NAME=VALUE pairs in its environment, then wait for the server
+# to log how the connection ended. sets client_output, client_status and
+# server_said (what the server logged for this connection)
 connect() {
-  local from
+  local from environment=()
+  while [[ "${1:-}" =~ ^[A-Z0-9_]+= ]]; do
+    environment+=("$1")
+    shift
+  done
   from=$(($(wc -l < "${server_log}") + 1))
-  client_output="$({ printf 'ping\n'; sleep 2; } | PKCS11_MODULE_PATH="${module}" timeout -k 5 30 \
-    openssl s_client -connect "127.0.0.1:${port}" -CAfile "${chain}" "$@" 2>&1)"
+  client_output="$({ printf 'ping\n'; sleep 2; } | env PKCS11_MODULE_PATH="${module}" "${environment[@]}" \
+    timeout -k 5 30 openssl s_client -connect "127.0.0.1:${port}" -CAfile "${chain}" "$@" 2>&1)"
   client_status=$?
   printf '%s\n' "${client_output}" >> "${outputs}"
   for _ in $(seq 50); do
@@ -228,6 +258,63 @@ else
   grep -E ':error:' <<< "${client_output}" | sed 's/^/  /'
 fi
 
+# the 9a key through pkcs11-provider, the way docs/procedures.md (client
+# certificate on a YubiKey, step 4) has it: the module in the environment, the
+# PIN file's name in the URI
+provider_key="pkcs11:id=%01;type=private?pin-source=file:${user_pin_file}"
+
+echo "== s_client with the 9a key through pkcs11-provider"
+if [ -z "${have_provider}" ]; then
+  echo "note: no pkcs11-provider (${modules_dir}/pkcs11.so) in the test image: step left out"
+else
+  connect PKCS11_PROVIDER_MODULE="${module}" -provider default -provider pkcs11 \
+    -key "${provider_key}" -cert "${user_crt}"
+  grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
+    || refused "s_client through pkcs11-provider: the server did not accept the connection"
+  grep -qx 'Verification: OK' <<< "${server_said}" \
+    || refused "s_client through pkcs11-provider: the server did not verify the client certificate"
+  grep '^Peer certificate: ' <<< "${server_said}" | grep -qF "CN=${user_cn}" \
+    || refused "s_client through pkcs11-provider: the server did not see ${user_cn}"
+  grep -qF 'gnip' <<< "${client_output}" \
+    || refused "s_client through pkcs11-provider: no reply from the server"
+  echo "the server accepted the 9a key, and s_client got its reply (exit ${client_status})"
+fi
+
+echo "== curl with the 9a key through pkcs11-provider"
+# curl 8.12 is the first to take --key-type PROV
+curl_version="$(curl --version 2> /dev/null | sed -n '1s/^curl \([0-9]*\.[0-9]*\).*/\1/p')"
+if [ -z "${have_provider}" ]; then
+  echo "note: no pkcs11-provider in the test image: step left out"
+elif [ -z "${curl_version}" ]; then
+  echo "note: no curl in the test image: step left out"
+elif [ "$(printf '%s\n' 8.12 "${curl_version}" | sort -V | head -n 1)" != 8.12 ]; then
+  echo "note: curl ${curl_version} has no --key-type PROV: step left out"
+else
+  # s_server -WWW sends files from its folder as HTTP replies. curl checks
+  # the server's name, so it goes to one in the service certificate
+  www="$(mktemp -d /tmp/www.XXXXXX)" || fail "curl: no folder for s_server"
+  echo "hello alice" > "${www}/hello.txt" || fail "curl: no page for s_server"
+  www_log="$(mktemp /tmp/www-server.XXXXXX)" || fail "curl: no log file"
+  start_server "${www}" "${www_log}" -WWW || { cat "${www_log}" >&2; fail "curl: s_server did not start"; }
+  www_pid=${started_pid}
+  service_name="$(openssl x509 -in "${service_crt}" -noout -ext subjectAltName \
+    | grep -o 'DNS:[^,]*' | head -n 1 | sed 's/^DNS://')"
+  [ -n "${service_name}" ] || fail "service crt: no DNS name"
+  curl_output="$(PKCS11_PROVIDER_MODULE="${module}" timeout -k 5 30 curl -sS --cacert "${chain}" \
+    --resolve "${service_name}:${started_port}:127.0.0.1" \
+    --key "${provider_key}" --key-type PROV --cert "${user_crt}" \
+    "https://${service_name}:${started_port}/hello.txt" < /dev/null 2>&1)"
+  curl_status=$?
+  printf '%s\n' "${curl_output}" >> "${outputs}"
+  cat "${www_log}" >> "${outputs}"
+  if [ "${curl_status}" -ne 0 ] || [ "${curl_output}" != "hello alice" ]; then
+    printf '%s\n' "--- curl (exit ${curl_status}):" "${curl_output}" "--- s_server:" >&2
+    cat "${www_log}" >&2
+    fail "curl through pkcs11-provider: no page from the server"
+  fi
+  echo "curl got the page"
+fi
+
 echo "== s_client with no client certificate"
 connect
 grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
@@ -248,4 +335,6 @@ done
 grep -q 'pin-value' "${outputs}" && fail "a pin-value is in the output"
 
 echo "took $((SECONDS - started)) s"
+[ -n "${have_provider}" ] \
+  || skip "pkcs11-provider is not in the test image: the provider steps did not run (the rest passed)"
 echo "PASS"
