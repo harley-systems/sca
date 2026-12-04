@@ -457,8 +457,8 @@ fixture) exit 125 with the message on stderr. One run per slot at a time.
 
 A test is a bash script under `tests/hw/`, run as `bash /src/tests/hw/<name>.sh` with `/src` as the working
 directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key, `make_key`, `sign`,
-`fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`,
-`make` and `python3`, no network, and these:
+`fail`, `skip`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`,
+`ssh-keygen` (`openssh-client`), `make` and `python3`, no network, and these:
 
 | | |
 |---|---|
@@ -503,7 +503,11 @@ full 40-character SHA on a branch of the configured repository. A test path is r
 
 ### What still needs a person
 
-- Anything that needs a touch, while the fixture is out of service.
+- Anything that needs a touch, while the fixture is out of service. For FIDO2 that means
+  `sca security_key fido2_ssh create`, a FIDO2 reset, and signing with a key that needs user presence.
+- The one-time FIDO2 credential that `tests/hw/fido2_ssh_restore_sign.sh` needs (one touch; see
+  [CONTRIBUTING.md](../../CONTRIBUTING.md#the-fido2-ssh-credential-one-time-one-touch)).
+- Rerunning `broker/install.sh` after `broker/Dockerfile` changes.
 - Plugging test keys in or out, and adding a key's serial to the config.
 - NFC, and any key that isn't a configured test key, including your own.
 - Flashing the firmware.
