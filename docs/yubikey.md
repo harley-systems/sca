@@ -325,7 +325,8 @@ alone.
 The same key can be put back only from its key file (`sca create key` writes
 `<prefix>key.pem` under the entity's `private/` folder), or from your offline
 backup of that file. Then its certificate goes back with it: no new CSR or
-revoke is needed. `reset` prints these steps when that file is there.
+revoke is needed. `reset` prints these steps, with the key file's path to
+restore it to when it is not there.
 
 If you have neither the key file nor a backup of it, or you want a new key
 anyway, the old certificate is of no further use: make a new key and CSR, and
@@ -336,8 +337,10 @@ sca create key --force subca      # --force moves an old key.pem aside
 sca create csr --force subca
 ```
 
-For a CA or sub-CA, `create key --force` also clears its `newcerts` folder, the
-copies of the certificates it has issued: back it up first if you need them.
+For a CA or sub-CA, `create key --force` moves its `newcerts` folder, the
+copies of the certificates it has issued, aside to
+`newcerts.<UTC timestamp>.bak`, and starts an empty one. Keep the old folder:
+it is where to revoke those certificates from when their own files are gone. The database (`db.txt`) is kept as it is.
 
 For a sub-CA, revoke the old certificate on the root CA **before** you approve
 the new CSR there: `sca revoke subca` revokes the certificate file the root CA

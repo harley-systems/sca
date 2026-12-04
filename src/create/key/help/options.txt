@@ -4,7 +4,9 @@ key_options:
   -f, --force             - overwrite keys on disk and on hardware keys. use
                             with special care as you may loose your keys.
                             the old key is being backup-ed on the disk but not
-                            on the hardware key.
+                            on the hardware key. for a ca or subca, a newcerts
+                            folder with certificates in it is moved aside to
+                            newcerts.<UTC timestamp>.bak, not deleted.
   --format <format>       - private key file format. allowed values are:
                               pkcs1 - traditional RSA format
                                       (-----BEGIN RSA PRIVATE KEY-----),

@@ -130,6 +130,12 @@ assert_eq "$old_files" "$(for b in "${backups[@]}"; do cat "$b"; echo; done)" \
   "--yes: backups hold the old values"
 [[ "$out" == *"sca security_key init subca"* ]] || fail "--yes: names the next step: '$out'"
 [[ "$out" == *"sca create key --force subca"* ]] || fail "--yes: no key file: names create key: '$out'"
+subca_key_file="$(find "$HOME/.sca" -name '*-subca-yubikey-key.txt.reset-*.bak')"
+subca_key_file="${subca_key_file%yubikey-key.txt.reset-*}key.pem"
+[[ "$out" == *"restore $subca_key_file from your backup"*"sca security_key upload subca key"*"then delete $subca_key_file again"*"sca create key --force subca"* ]] || \
+  fail "--yes: no key file: names the restore and upload before create key: '$out'"
+[[ "$out" != *"upload subca crt"* ]] || fail "--yes: no key or crt file: no crt upload: '$out'"
+[[ "$out" != *"the old key is gone"* ]] || fail "--yes: no key file: says the key is gone: '$out'"
 [[ "$out" == *"sca revoke subca before you approve"* ]] || fail "--yes: subca: names the revoke: '$out'"
 assert_succeeds sca security_key init subca
 for name in key pin puk; do

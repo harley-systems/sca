@@ -155,14 +155,24 @@ security_key_reset() {
     echo "new key instead: sca create key --force $entity, sca create csr --force $entity,"
     echo "and have the new csr approved (sca approve --force)."
   else
+    # create key tells to back the key file up offline and delete it, so it is
+    # normally gone by now: putting the backup back comes first
+    echo "if you have an offline backup of the key, put the same key back: its"
+    echo "certificate stays valid, so no new csr or revoke is needed."
+    echo "  restore $entity_key_file from your backup"
+    echo "  sca security_key upload $entity key"
+    if [ -f "$entity_crt_file" ]; then
+      echo "  sca security_key upload $entity crt"
+    fi
+    echo "  then delete $entity_key_file again"
+    echo "without a backup, or to start with a new key:"
     echo "  sca create key --force $entity"
-    echo "  sca create csr --force $entity, and have it approved (sca approve --force):"
-    echo "  the old key is gone, so the old certificate is of no further use"
+    echo "  sca create csr --force $entity, and have it approved (sca approve --force)"
   fi
   if [ "$entity" = subca ]; then
     # revoke acts on the certificate file the root CA holds, which approving
     # the new csr replaces
-    echo "for a new sub-CA key, revoke the old sub-CA certificate on the root CA with sca revoke subca before you approve the new csr."
+    echo "if you make a new sub-CA key, revoke the old sub-CA certificate on the root CA with sca revoke subca before you approve the new csr."
   fi
   log_detailed "security_key_reset: finished (entity=$entity, serial=$serial)"
 }
