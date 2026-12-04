@@ -50,10 +50,26 @@ security_key_wait_for() {
 "security_key wait_for -h for help." 1
   local entity_security_key_id=$(eval echo \$${entity}_security_key_id)
   # --device names the key for this run, in place of the configured one: that is
-  # how a backup key of the same entity is reached. it is matched exactly, not as
-  # a prefix, so one serial can not stand in for a longer one.
+  # how a backup key of the same entity is reached. either one is matched
+  # exactly, not as a prefix, so one serial can not stand in for a longer one.
   [ -n "$device" ] && entity_security_key_id="$device"
   local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  # a configured id that is not a serial can never match a key, so it is refused
+  # here rather than waited on. a yubikey serial is all digits (as in ykman
+  # info); other cards are read with opensc-tool, as hex bytes like 4C-35-1D.
+  if [ -z "$device" ] && [ -n "$entity_security_key_id" ]; then
+    local id_pattern='^[0-9]+$|^[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2})*$'
+    local id_form="digits only, as in 'ykman info', or hex bytes such as "\
+"'4C-35-1D-D2-5B-DE' for other cards"
+    if [ "$entity_security_key_type" = "yubikey" ]; then
+      id_pattern='^[0-9]+$'
+      id_form="a YubiKey serial: digits only, as in 'ykman info'"
+    fi
+    [[ $entity_security_key_id =~ $id_pattern ]] || error "security_key_wait_for: "\
+"'${entity}_security_key_id' is '$entity_security_key_id', which is not a "\
+"security key serial ($id_form). fix it with 'sca config set $entity "\
+"security_key_id SERIAL', or choose the key for this run with --device SERIAL." 1
+  fi
   # how long to wait: --timeout, else security_key_wait_timeout, else no limit
   # for a person at a terminal and 10 seconds for a script, ci or anything else
   # that has no one to insert a key. 0 waits forever.
@@ -120,11 +136,11 @@ security_key_wait_for() {
           unreadable_keys+=("$current_security_key_id")
           continue
         fi
+        # with no key configured or asked for, the only key attached is used
         local id_matches=false
-        if [ -n "$device" ]; then
-          [ "${current_security_key_id%% *}" = "$device" ] && id_matches=true
-        else
-          [[ "$current_security_key_id" = "$entity_security_key_id"* ]] && id_matches=true
+        if [ -z "$entity_security_key_id" ] || \
+          [ "${current_security_key_id%% *}" = "$entity_security_key_id" ]; then
+          id_matches=true
         fi
         if [ $id_matches = true ]; then
           # we've got the correct security key inserted, se exit infinte loop
