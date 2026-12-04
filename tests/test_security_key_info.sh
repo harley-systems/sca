@@ -102,13 +102,29 @@ info5() {
   printf 'YubiHSM Auth\tEnabled\tEnabled\n'
 }
 
-# ykman 4 info: OTP, not Yubico OTP, and no NFC column
+# ykman 4 info for a key without NFC: OTP, not Yubico OTP, no NFC column, and
+# a header with no USB/NFC column names (ykman's print_app_status_table)
 info4() {
   printf 'Device type: YubiKey 5C\nSerial number: %s\nFirmware version: 5.2.7\n' "$serial"
   printf 'Form factor: Keychain (USB-C)\nEnabled USB interfaces: OTP+FIDO+CCID\n\n'
-  printf 'Applications\tUSB    \n'
+  printf 'Applications\n'
   printf 'OTP     \tEnabled\t\nFIDO U2F\tEnabled\t\nFIDO2   \tEnabled\t\n'
   printf 'OATH    \tEnabled\t\nPIV     \tEnabled\t\nOpenPGP \tEnabled\t\n'
+}
+
+# ykman 5 info for a key without NFC: the header is "Applications" alone and
+# the state column is padded to its widest value; $1 sets the USB state of
+# OpenPGP, $2 of FIDO2 and $3 of Yubico OTP
+info5usb() {
+  printf 'Device type: YubiKey 5C Nano\nSerial number: %s\nFirmware version: 5.4.3\n' "$serial"
+  printf 'Form factor: Nano (USB-C)\nEnabled USB interfaces: OTP, FIDO, CCID\n\n'
+  printf 'Applications\n'
+  printf 'Yubico OTP  \t%-13s\t\n' "${3:-Enabled}"
+  printf 'FIDO U2F    \t%-13s\t\n' Enabled
+  printf 'FIDO2       \t%-13s\t\n' "${2:-Enabled}"
+  printf 'OATH        \t%-13s\t\nPIV         \t%-13s\t\n' Enabled Enabled
+  printf 'OpenPGP     \t%-13s\t\n' "${1:-Enabled}"
+  printf 'YubiHSM Auth\t%-13s\t\n' Enabled
 }
 
 # ykman 5.6 openpgp info: $1 user, $2 reset code, $3 admin PIN tries, then
@@ -335,6 +351,21 @@ has "ykman 4 info" "Firmware: 5.2.7"
 has "ykman 4 info" "  OTP:          enabled"
 has "ykman 4 info" "  OpenPGP:      enabled"
 has "ykman 4 info" "Slot 1: programmed"
+
+# --- ykman 5 info on a key without NFC: header "Applications" alone
+reset_state
+info5usb Disabled Enabled "Not available" > "$D/info"
+run_info "ykman 5 usb only" --device "$serial"
+has "ykman 5 usb only" "Model:    YubiKey 5C Nano"
+has "ykman 5 usb only" "  OTP:          not available"
+has "ykman 5 usb only" "  FIDO2:        enabled"
+has "ykman 5 usb only" "  OpenPGP:      disabled"
+has "ykman 5 usb only" "  YubiHSM Auth: enabled"
+has "ykman 5 usb only" "OpenPGP is disabled on this key. enable it with: ykman --device $serial config usb --enable OPENPGP"
+has "ykman 5 usb only" "OTP is not available on this key."
+hasnt "ykman 5 usb only" "could not parse"
+assert_eq 0 "$(calls "openpgp info")" "ykman 5 usb only: openpgp info calls"
+assert_eq 0 "$(calls "otp info")" "ykman 5 usb only: otp info calls"
 
 # --- OTP slot 2 empty: the otp_chalresp hint
 reset_state

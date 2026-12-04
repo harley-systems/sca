@@ -150,14 +150,16 @@ security_key_info_heading() {
 # prints the USB state of each application in the output of 'ykman info', one
 # "<name><TAB><state>" line per application, with the state lower-cased
 # (enabled, disabled, not available) and OTP for ykman 5's "Yubico OTP". the
-# columns of the table are tab-separated, padded with spaces; NFC is optional.
+# columns of the table are tab-separated, padded with spaces. on a key without
+# NFC, ykman prints neither the NFC column nor the USB/NFC headers, so the
+# header line is just "Applications".
 #
 # parameters
 #   info - the output of 'ykman info'
 security_key_info_parse_applications() {
   printf '%s\n' "$1" | awk '
     { sub(/\r$/, "") }
-    /^Applications[ \t]/ { table = 1; next }
+    /^Applications([ \t]|$)/ { table = 1; next }
     table && !NF { exit }
     table {
       line = $0
