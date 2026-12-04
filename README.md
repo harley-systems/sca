@@ -25,24 +25,14 @@ sca create crt service
 ## Features
 
 - **Simple commands** - `create`, `approve`, `export`, `list`
-- **YubiKey integration** - Hardware-protected private keys
+- **YubiKey integration** - Hardware-protected keys: PIV for CA signing and SSH, OpenPGP for GPG and Git signing, FIDO2 for SSH, and challenge-response (see [What you can do with a YubiKey](#what-you-can-do-with-a-yubikey))
 - **Hierarchical CA** - Root CA → Sub-CA → Certificates
 - **Offline root CA** - Keep root keys on air-gapped USB
-- **SSH integration** - Use certificates for SSH authentication
+- **SSH integration** - SSH keys on a YubiKey (PIV, OpenPGP or FIDO2) and OpenSSH certificates signed by your CA
 - **Bash completion** - Tab completion for all commands
 - **Claude Code skill** - AI-assisted PKI operations and guidance
 
 ## Installation
-
-### Prerequisites
-
-```bash
-# Ubuntu/Debian
-sudo apt install openssl opensc pcscd yubico-piv-tool
-
-# Start smart card daemon
-sudo systemctl enable --now pcscd
-```
 
 ### Install SCA
 
@@ -70,6 +60,26 @@ sudo cp build/sca.sh /usr/local/bin/sca
 echo 'source <(sca completion bash)' >> ~/.bashrc
 ```
 
+### Install what sca needs
+
+Once sca is installed, `sca install` installs the packages it needs. Choose the
+YubiKey paths you want; the flags can be combined:
+
+```bash
+sca install -n              # dry run: list what is installed and what would be
+sca install                 # core and PKCS#11: openssl, openssh-client, opensc, pcscd, ...
+sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager)
+sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
+sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
+sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
+```
+
+`sca install` installs packages with apt, so it works on Ubuntu and Debian
+only. On other systems it stops and lists the packages it needs; install them
+by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
+[YubiKey Setup › Prerequisites](docs/yubikey.md#prerequisites)) and, if your
+system doesn't start it on demand, run `sudo systemctl enable --now pcscd`.
+
 #### Where sca and its completion are installed
 
 The two install routes are not equivalent (`sca install` also installs
@@ -83,6 +93,25 @@ completion in different places:
 
 `sca init sca_usb_stick` ships `~/bin/sca` and generates the stick's completion
 from it, so either route works, but sca must be in `~/bin`.
+
+## What you can do with a YubiKey
+
+| Path | `sca install` flag | First sca command | Guide | Hardware test |
+|------|--------------------|-------------------|-------|---------------|
+| CA / sub-CA signing (PIV) | `-y` | `sca security_key init subca` | [YubiKey Setup](docs/yubikey.md) | [`piv_sign.sh`](tests/hw/piv_sign.sh) |
+| SSH with PIV and an SSH CA | `-y` | `sca create ssh_crt user` | [SSH Integration](docs/ssh-integration.md) | – |
+| GPG signing and encryption | `-g` | `sca security_key openpgp_init` | [GPG with a YubiKey](docs/gpg-yubikey.md) | [`openpgp.sh`](tests/hw/openpgp.sh), [`openpgp_init.sh`](tests/hw/openpgp_init.sh) |
+| Git commit signing | `-g` | `sca security_key openpgp_git setup` | [GPG › Git signing](docs/gpg-yubikey.md#54-git-commit-and-tag-signing) | [`openpgp.sh`](tests/hw/openpgp.sh) |
+| SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
+| SSH with FIDO2 (`-sk` keys) | `-k` | `sca security_key fido2_ssh create` | [FIDO2 SSH](docs/ssh-yubikey-options.md#fido2-ssh--sk-keys) | [`fido2_ssh_restore_sign.sh`](tests/hw/fido2_ssh_restore_sign.sh) (restore and sign) |
+| Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
+
+`sca install` supports Ubuntu and Debian. On other operating systems
+`sca install` isn't supported: install the packages from the
+[Packages](docs/ssh-yubikey-options.md#packages) table yourself. The hardware
+tests run on one YubiKey 5 with touch turned off; the guides' "Tested On"
+tables give the models, firmware and OS versions
+([GPG](docs/gpg-yubikey.md#tested-on), [SSH](docs/ssh-yubikey-options.md#tested-on)).
 
 ## Quick Start
 
@@ -233,11 +262,15 @@ sca create crt_pub_ssh service
 
 ### SSH Authentication
 ```bash
+# Make a resident FIDO2 key on the YubiKey (~/.ssh/id_ed25519_sk_rk_sca)
+sca security_key fido2_ssh create
+# Sign it with your CA as an OpenSSH certificate for the user
 sca config set user developer
-sca create crt_pub_ssh user
-sca create pub_ssh user
-# Add to authorized_keys
+sca create ssh_crt --pub ~/.ssh/id_ed25519_sk_rk_sca.pub user
 ```
+
+For PIV and OpenPGP keys, and how to choose between them, see
+[SSH with a YubiKey: Choosing a Method](docs/ssh-yubikey-options.md).
 
 ## Contributing
 

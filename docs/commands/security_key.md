@@ -36,6 +36,7 @@ The security key command is one of the following:
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
   openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
+  piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign
@@ -84,6 +85,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
 - [openpgp_unblock_pin](#sca-security_key-openpgp_unblock_pin) - unblock the OpenPGP user PIN with the admin PIN or reset code
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
+- [piv_ssh](#sca-security_key-piv_ssh) - set up SSH with an entity's PIV key, and print its SSH public key
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
@@ -933,6 +935,88 @@ sca security_key otp_chalresp test --device 87654321   # same response
 ```
 
 See [Challenge-response](../yubikey.md#challenge-response) for what it is used for.
+
+---
+
+## sca security_key piv_ssh
+
+```text
+The security key piv_ssh command help
+
+The security key piv_ssh command sets up SSH with the PIV key of an sca entity
+on a YubiKey, through the ykcs11 PKCS#11 module, and prints that key's SSH
+public key. The entity is user by default, whose key is in slot 9a; the slot
+comes from the entity's <entity>_pkcs11_id setting.
+
+public_key reads the public key from the entity's slot (ykman piv keys export)
+and prints it as an OpenSSH key with the comment piv:<serial>:<slot>, for the
+server's ~/.ssh/authorized_keys. Only that slot is read. RSA and ECC
+P-256/P-384 keys are supported.
+
+setup prints the PKCS11Provider line for ~/.ssh/config, with the module path
+of this machine, but never edits that file. With --agent it loads the card into
+the running ssh-agent instead (ssh-add -s <module>), which is the recommended
+way: ssh then asks the agent, and the PIN is entered once. The PIN is read from
+the entity's PIN file by an askpass helper, or asked for on the terminal when
+there is no PIN file; it is never on a command line or in the log. A failed
+ssh-add is never retried, since each wrong PIN uses up a try.
+
+--agent refuses to run while more than one YubiKey is attached, even with
+--device: ssh-add logs in to every card the module shows, so the PIN would be
+tried on the other cards too. ssh-agent holds every key on the card, not only
+the entity's, and setup --agent warns which other slots hold one. Never forward
+this agent (ForwardAgent no) when the card also holds a CA or SubCA key.
+
+If ykman, ssh-keygen or ssh-add is missing, install the YubiKey tools with
+sca install --yubikey-support.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] piv_ssh public_key [<public_key_options>] [<entity>]
+sca [<sca_options>] security_key [<security_key_options>] piv_ssh setup [<setup_options>] [<entity>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+public_key_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to read, when more than one is attached
+  -o, --output FILE   - write the public key to FILE rather than stdout. an
+                        existing FILE is never overwritten
+
+setup_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - the YubiKey to use, when more than one is attached.
+                        with --agent it must be the only one attached
+  --agent             - load the card into the running ssh-agent
+                        (ssh-add -s <module>)
+  -n, --dry-run       - with --agent, print the ssh-add command and run nothing
+
+The entity is one of ca, subca, user, host or service, and defaults to user.
+```
+
+**What it does:**
+- `public_key`: picks the YubiKey (`--device`, or the only one attached), maps the entity's `<entity>_pkcs11_id` to its PIV slot (`user` → `01` → `9a`), runs `ykman --device <serial> piv keys export <slot>` and converts the key with `ssh-keygen -i -m PKCS8`. The key gets the comment `piv:<serial>:<slot>`. `-o FILE` writes it to FILE instead of stdout, and never overwrites an existing file
+- `setup`: prints the `PKCS11Provider <module>` line for `~/.ssh/config` with this machine's ykcs11 module path, but never edits `~/.ssh/config`
+- `setup --agent`: runs `ssh-add -s <module>`. The PIN comes from the entity's PIN file through an `SSH_ASKPASS` helper (OpenSSH 8.4 or newer), or from the terminal when there is no PIN file. It is never on a command line or in the log, and a failed `ssh-add` is never retried
+- `setup --agent` refuses while more than one YubiKey is attached, even with `--device`, because `ssh-add -s` would try the PIN on every card. It warns which other slots of the card hold keys: the agent can use all of them. `-n`, `--dry-run` prints the `ssh-add` command and runs nothing
+
+**Example:**
+```bash
+sca install --yubikey-support                        # ykman, ykcs11, openssh-client
+sca security_key piv_ssh public_key -o ~/.ssh/id_piv.pub
+eval "$(ssh-agent)"
+sca security_key piv_ssh setup --agent
+ssh-add -L                                           # the card's keys
+ssh user@host
+```
+
+Don't forward an agent that holds the card (`ForwardAgent no`), above all when the card also holds the CA or SubCA key. See [SSH Integration](../ssh-integration.md) and [SSH with a YubiKey](../ssh-yubikey-options.md) for when to choose PIV.
 
 ---
 

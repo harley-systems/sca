@@ -205,6 +205,9 @@ init_sca_usb_stick() {
     $iso_image_mount_folder \
     $iso_image_sca_folder \
     $live_dpkg_status_file) || exit 1
+  # files staged by an earlier run (kept by -s, a -t build, or a failed run)
+  # may be for other options or the test mode, and must not reach the image
+  sudo rm -rf $live_filesystem_folder
   patch_live_filesystem \
     $live_filesystem_folder \
     $live_filesystem_repos_folder \
@@ -225,8 +228,8 @@ init_sca_usb_stick() {
     $live_layer_file_name \
     $original_iso_image \
     $iso_image_sca_folder \
-    $new_iso_image_file
-  [ -f ${new_iso_image_file} ] && echo "${requested_options}" > ${new_iso_options_file}
+    $new_iso_image_file || exit 1
+  echo "${requested_options}" > ${new_iso_options_file}
   [ $skip_cleanup != true ] && clean_up_live_usb_intermediary_files \
     $live_filesystem_folder \
     $iso_image_sca_folder \
@@ -253,8 +256,9 @@ get_sca_iso_options_file() {
   echo ${sca_iso_image_file}.options
 }
 ################################################################################
-# prints the build options that change the content of the sca iso image, one
-# per line, in the form kept in the options file
+# prints what changes the content of the sca image, including the sca shipped
+# on it (~/bin/sca, by its sha256), one per line, in the form kept in the
+# options file. so an image built by another sca is not reused.
 get_sca_iso_options() {
   local yubikey_support=$1
   local include_apt_mirror=$2
@@ -263,6 +267,7 @@ get_sca_iso_options() {
   echo "yubikey_support=${yubikey_support}"
   echo "include_apt_mirror=${include_apt_mirror}"
   echo "exclude_pkcs11_support=${exclude_pkcs11_support}"
+  echo "sca_sha256=$(sha256sum ~/bin/sca 2> /dev/null | cut -d ' ' -f 1)"
 }
 ################################################################################
 # reuses a sca image built by an earlier run. succeeds, printing the write
@@ -1204,13 +1209,18 @@ create_live_iso() {
   done
   [ -f ${md5sum_list} ] && xorriso_map_options+=(-map ${md5sum_list} /md5sum.txt)
   log_detailed "create_live_iso: boot setup of the original image: $(xorriso -indev ${iso_image_file} -report_el_torito as_mkisofs 2> /dev/null)"
-  rm -f ${new_iso_image_file}
-  xorriso -indev ${iso_image_file} -outdev ${new_iso_image_file} \
+  # xorriso writes to a .part file, so the image only ever exists complete
+  rm -f ${new_iso_image_file} ${new_iso_image_file}.part
+  xorriso -indev ${iso_image_file} -outdev ${new_iso_image_file}.part \
     "${xorriso_map_options[@]}" \
     -boot_image any replay 2>> ${log_file}
   if [ $? != 0 ]; then
-    rm -f ${new_iso_image_file}
+    rm -f ${new_iso_image_file}.part
     error "xorriso failed creating ${new_iso_image_file}. see ${log_file} for details." 1
+  fi
+  if ! mv ${new_iso_image_file}.part ${new_iso_image_file}; then
+    rm -f ${new_iso_image_file}.part
+    error "could not move ${new_iso_image_file}.part to ${new_iso_image_file}." 1
   fi
   print_sca_disk_image_help ${new_iso_image_file}
   log_detailed "create_live_iso: finish ("\

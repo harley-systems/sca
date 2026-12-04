@@ -6,6 +6,7 @@
 probe.sh                    # reports the key's state and the tool versions; run-all.sh prints it
 ykman_list.sh
 piv_sign.sh
+piv_ssh.sh                  # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
 otp_chalresp.sh
