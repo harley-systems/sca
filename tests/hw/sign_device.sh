@@ -77,7 +77,7 @@ mv "${keys}/ops/private/test-ops-subca-key.pem" "${work}/subca-key.pem" || \
 
 # another key at the subca key path: uploading it over 9c is refused (#306)
 subca_9c_pub="$(yk piv keys export 9c -)" || fail "exporting the 9c public key"
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
   -out "${keys}/ops/private/test-ops-subca-key.pem" 2>/dev/null || fail "making another subca key"
 echo "== security_key upload subca key, 9c holds a key (must be refused)"
 if sca security_key upload subca key > "${work}/out" 2>&1; then
@@ -85,7 +85,7 @@ if sca security_key upload subca key > "${work}/out" 2>&1; then
   fail "upload subca key over the key in 9c was not refused"
 fi
 cat "${work}/out"
-grep -q "slot 9c of the security key ${YUBIKEY_FIXTURE_SERIAL} already holds a private key (ECCP256)" "${work}/out" || \
+grep -q "slot 9c of the security key ${YUBIKEY_FIXTURE_SERIAL} already holds a private key (ECCP384)" "${work}/out" || \
   fail "upload subca key over 9c: not the expected message"
 [ "$(yk piv keys export 9c -)" = "${subca_9c_pub}" ] || fail "upload subca key changed the key in 9c"
 rm -f "${keys}/ops/private/test-ops-subca-key.pem"
@@ -154,6 +154,10 @@ openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${user_crt}" || \
   fail "the user certificate approved with another key in 9a does not chain to the ca"
 yk piv certificates export 9a - >/dev/null 2>&1 && \
   fail "approve with another key in 9a put a certificate in 9a"
+# the user's management key is the test key's, which the subca holds: upload
+# reads it before the slot check refuses
+(umask 077; printf '%s' "${subca_mgmt_key}" > "${keys}/ops/users/alice/private/test-ops-alice-yubikey-key.txt") || \
+  fail "writing the user management key"
 echo "== security_key upload --force user crt, 9a holds another key (must be refused)"
 if sca security_key upload --force user crt > "${work}/out" 2>&1; then
   cat "${work}/out"
