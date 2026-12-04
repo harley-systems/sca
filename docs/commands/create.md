@@ -126,11 +126,13 @@ crt_options:
 
   -h, --help              - print this help
   -f, --force             - if there is an existing certificate file, instead of
-                            reporting and failing - backup and generate new a
-                            crt. if the entity is configured to use security key,
-                            its key is attached, and there is an existing
-                            certificate in a security key slot, it will be
-                            replaced.
+                            reporting and failing - generate a new crt and back
+                            up the old one. the old one is backed up only once
+                            the new one has been signed, so a failed signing
+                            leaves it untouched. if the entity is configured to
+                            use security key, its key is attached, and there is
+                            an existing certificate in a security key slot, it
+                            will be replaced.
   --device SERIAL         - sign with the security key with this serial: the
                             one holding the sign_by_entity's key. it wins over
                             the sign_by_entity's security_key_id. when more
@@ -150,9 +152,9 @@ allowed values for the sign_by_entity (optional parameter) are:
 
   - ca            - for current certificate authority
   - subca         - for current sub-ordinate certificate authority
-  - user          - for current user
 
-default value for sign_by_entity is subca
+default value for sign_by_entity is ca when the entity is ca or subca, and
+subca otherwise
 ```
 
 **Example:**

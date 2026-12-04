@@ -182,10 +182,10 @@ sca config set user newuser
 sca create key user
 sca create csr user
 sca approve user
-
-# Create SSH public key
-sca create pub_ssh user
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ---
 

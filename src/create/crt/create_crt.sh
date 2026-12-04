@@ -4,11 +4,11 @@
 # parameters
 #   entity
 #       the entity for which to create the certificate
-#       allowed values are 'ca' 'user' 'host' and 'service'
+#       allowed values are 'ca' 'subca' 'user' 'host' and 'service'
 #   sign_by_entity
 #       the entity to use to sign the issued certificate
 #       allowed values are 'ca' and 'subca'
-#     default value - 'subca'
+#     default value - 'ca' for the ca and the subca, 'subca' for the others
 #
 # options
 #   --device SERIAL
@@ -49,14 +49,24 @@ create_crt() {
   # resolve sign_by_entity
   local sign_by_entity="${2:-none}"
   if [ "${sign_by_entity}" == "none" ]; then
-    if [ "$1" == "ca" ] || [ "$1" == "subca" ]; then
+    if [ "$entity" == "ca" ] || [ "$entity" == "subca" ]; then
       # if not specified, and the entity is either ca or subca, than use ca as sign_by_entity default
       sign_by_entity="ca"
     else
-      # if not specified, and the entity is subca, than use ca as sign_by_entity default
+      # if not specified, and the entity is user, host or service, than use subca as sign_by_entity default
       sign_by_entity="subca"
     fi
   fi
+  # check the arguments before they reach eval, a file or a security key:
+  # only these entities exist, and only the ca and the subca keys can sign
+  case "$entity" in
+    ca|subca|user|host|service) ;;
+    *) error "invalid value '${entity}' for entity. supported values are 'ca' 'subca' 'user' 'host' 'service'." 1 ;;
+  esac
+  case "$sign_by_entity" in
+    ca|subca) ;;
+    *) error "invalid value '${sign_by_entity}' for sign_by_entity. supported values are 'ca' and 'subca'." 1 ;;
+  esac
   log_detailed "create_crt: start (entity='${entity}', "\
 "sign_by_entity='${sign_by_entity}', force='$force', device='$device')"
   local selfsign=""
@@ -69,6 +79,10 @@ create_crt() {
   local entity_extensions="${entity}_with_san_ext"
   local openssl_command=""
   local entity_pin=""
+  # openssl writes the new certificate here; it replaces entity_crt_file only
+  # once signing has succeeded, so a failed signing leaves the old one alone
+  local new_crt_file="${entity_crt_file}.new"
+  local backup_old=false
 
   # check if the certificate file already exists in the file system
   if [ -f $entity_crt_file ]; then
@@ -77,7 +91,8 @@ create_crt() {
 "'$entity' already exists in the file-system. use --force if you want to "\
 "generate a new certificate" 1
     else
-      mv $entity_crt_file $entity_crt_file.$RANDOM.bak
+      # backed up after signing, not now
+      backup_old=true
     fi
   fi
   # a configured security key wins over a key file. the file used to win
@@ -97,7 +112,7 @@ create_crt() {
       -batch \
       -create_serial \
       -in $entity_csr_file \
-      -out $entity_crt_file \
+      -out $new_crt_file \
       -extensions $entity_extensions \
       -keyfile $sign_by_entity_key_file \
       -preserveDN \
@@ -127,7 +142,7 @@ create_crt() {
         -batch \
         -create_serial \
         -in ${entity_csr_file} \
-        -out ${entity_crt_file} \
+        -out ${new_crt_file} \
         -extensions $entity_extensions \
         -engine pkcs11 \
         -keyform engine \
@@ -151,9 +166,20 @@ create_crt() {
   #     ${ca_crt_file} \
   #   > ${service_key_file_prefix}bundle-crt.pem
 
+  # clears a leftover of a killed run. not created before this point, so the
+  # errors above need no cleanup
+  rm -f "$new_crt_file"
   log_verbose "$openssl_command"
-  run_openssl_command "$openssl_command" "$entity_pin" || \
+  # openssl can exit 0 without writing a certificate: never swap in an empty one
+  if ! run_openssl_command "$openssl_command" "$entity_pin" || [ ! -s "$new_crt_file" ]; then
+    rm -f "$new_crt_file"
     openssl_command_error "create_crt: error while running the openssl command."
+  fi
+  if { [ $backup_old = true ] && ! mv "$entity_crt_file" "$entity_crt_file.$RANDOM.bak"; } || \
+      ! mv -f "$new_crt_file" "$entity_crt_file"; then
+    rm -f "$new_crt_file"
+    error "create_crt: could not replace $entity_crt_file with the new certificate" 1
+  fi
 
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   if [ $entity_use_security_key = true ]; then

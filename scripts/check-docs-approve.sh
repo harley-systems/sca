@@ -1,11 +1,11 @@
 #!/bin/bash
-# Check that no doc runs 'sca create crt X' after 'sca approve X'
+# Check that no doc re-creates, after 'sca approve X', what approve wrote
 #
 # Usage: check-docs-approve.sh [REPO_ROOT]
 #
 # 'sca approve X' already signs the CSR and writes X's certificate, public key
-# and SSH public key, so a following 'sca create crt X' (or crt_pub_ssh) stops
-# with "already exists ... use --force". Fails, naming file and line, for each
+# and SSH public key, so a following 'sca create crt X' (or crt_pub_ssh, pub,
+# pub_ssh) stops with "already exists ... use --force". Fails, naming file and line, for each
 # such 'create' without -f/--force in:
 #   README.md
 #   docs/**/*.md     - except the generated docs/commands.md and docs/commands/
@@ -70,12 +70,13 @@ awk '
         force = 0
         for (i++; i <= n && w[i] ~ /^-/; i++)
             if (w[i] == "-f" || w[i] == "--force") force = 1
-        if (w[i] != "crt" && w[i] != "crt_pub_ssh") next
+        if (w[i] != "crt" && w[i] != "crt_pub_ssh" && w[i] != "pub" \
+            && w[i] != "pub_ssh") next
         document = w[i]
         for (i++; i <= n && w[i] ~ /^-/; i++)
             if (w[i] == "-f" || w[i] == "--force") force = 1
         if (force || i > n || !(w[i] in approved)) next
-        printf "%s:%d: '\''sca create %s %s'\'' after '\''sca approve %s'\'' (line %d): approve already writes the certificate\n", \
+        printf "%s:%d: '\''sca create %s %s'\'' after '\''sca approve %s'\'' (line %d): approve already writes the certificate, public key and SSH public key\n", \
             FILENAME, FNR, document, w[i], w[i], approved[w[i]] > "/dev/stderr"
         found = 1
     }
