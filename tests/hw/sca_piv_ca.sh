@@ -8,12 +8,13 @@
 
 started=${SECONDS}
 
-# /src is read-only and docker mounts /tmp noexec (make runs scripts/build-help.sh
-# directly), so build a copy under /state
-build="$(mktemp -d /state/sca-build.XXXXXX)" || fail "build: no build folder under /state"
-trap 'rm -rf "${build}"' EXIT
-cp -r /src/. "${build}" || fail "build: copying /src"
-make_output="$(make -C "${build}" 2>&1)" || { printf '%s\n' "${make_output}" >&2; fail "build: make"; }
+# the signing path needs the pkcs11 engine and p11tool (create crt) on top of
+# what lib.sh needs
+openssl engine pkcs11 -t > /dev/null 2>&1 \
+  || skip "the pkcs11 engine (libengine-pkcs11-openssl) is not in the test image"
+command -v p11tool > /dev/null || skip "p11tool is not in the test image"
+
+build_sca
 
 HOME="$(mktemp -d /tmp/sca-home.XXXXXX)" || fail "setup: no HOME folder"
 export HOME
@@ -22,7 +23,7 @@ unset sca_conf_folder config_file conventions_file demo_folder verbosity
 # the built sca with stdin closed, so a prompt fails instead of waiting, and a
 # bound, so a hang shows up as a FAIL line before the broker's step timeout
 sca() {
-  timeout -k 5 60 bash "${build}/build/sca.sh" "$@" < /dev/null
+  timeout -k 5 60 bash "${SCA_BUILD}/build/sca.sh" "$@" < /dev/null
 }
 
 # step NAME ARGS... - run sca ARGS; on failure print its output and fail as NAME
@@ -37,14 +38,19 @@ step() {
   fail "${name}: sca $* exited ${status}"
 }
 
+# verify NAME - sca security_key verify subca must exit 0 and say SUCCESS
+verify() {
+  local output
+  output="$(sca security_key verify "${device[@]}" subca 2>&1)" && grep -q SUCCESS <<< "${output}" \
+    && return 0
+  printf '%s\n' "${output}" >&2
+  fail "$1: sca security_key verify ${device[*]} subca did not sign"
+}
+
 # pin_tries - the PIN retries left on the test key, from ykman piv info
 pin_tries() {
   yk piv info | sed -n 's/^PIN tries remaining: *\([0-9]*\).*/\1/Ip'
 }
-
-# PIV's factory management key, which 'ykman piv reset' puts back. Published by
-# Yubico, not a secret: it is what every un-initialised key ships with.
-PIV_DEFAULT_MANAGEMENT_KEY=010203040506070801020304050607080102030405060708
 
 device=(--device "${YUBIKEY_FIXTURE_SERIAL}")
 keys="${HOME}/.sca/keys/test"
@@ -77,17 +83,20 @@ step "root CA" create csr ca
 step "root CA" create crt ca
 
 echo "== sub-CA on the test key"
-# 'piv reset' above left the applet on the factory management key, and
-# security_key init reads the current one from stdin before it sets the new
-# randomly generated pin, puk and management key. the sca() wrapper closes
-# stdin on purpose, so this one call gets its own invocation that feeds it.
-init_output="$(printf '%s\n' "${PIV_DEFAULT_MANAGEMENT_KEY}" \
-  | timeout -k 5 60 bash "${build}/build/sca.sh" security_key init "${device[@]}" subca 2>&1)" || {
-  printf '%s\n' "${init_output}" >&2
+# 'piv reset' above left the applet on the factory management key (mgmt_key in
+# lib.sh), which security_key init reads from stdin before it sets a random
+# pin, puk and management key. the sca() wrapper closes stdin, so this call
+# feeds it.
+output="$(printf '%s\n' "${mgmt_key}" \
+  | timeout -k 5 60 bash "${SCA_BUILD}/build/sca.sh" security_key init "${device[@]}" subca 2>&1)" || {
+  printf '%s\n' "${output}" >&2
   fail "security_key init: sca security_key init ${device[*]} subca exited non-zero"
 }
 # create key uploads the key to 9c, approve uploads the certificate
 step "sub-CA key" create key subca
+# from here on the sub-CA key exists only on the test key, so the CSR and
+# everything the sub-CA signs below can only have been signed by the token
+mv "${subca_key}" /tmp/subca-key.pem || fail "sub-CA key: moving the key file away"
 step "sub-CA csr" create csr subca
 step "sub-CA crt" approve subca
 key_info="$(yk piv keys info 9c 2>&1)" || { printf '%s\n' "${key_info}" >&2; fail "sub-CA key: no key in slot 9c"; }
@@ -100,9 +109,8 @@ yk piv certificates export 9c /tmp/9c-crt.pem > /dev/null 2>&1 \
 [ "$(openssl x509 -in /tmp/9c-crt.pem -noout -fingerprint -sha256)" = \
   "$(openssl x509 -in "${subca_crt}" -noout -fingerprint -sha256)" ] \
   || fail "sub-CA crt: the certificate in slot 9c is not the sub-CA certificate"
-# from here on the sub-CA key exists only on the test key, so nothing below can
-# sign with the file instead
-mv "${subca_key}" /tmp/subca-key.pem || fail "sub-CA key: moving the key file away"
+output="$(openssl verify -CAfile "${ca_crt}" "${subca_crt}" 2>&1)" \
+  || { printf '%s\n' "${output}" >&2; fail "sub-CA crt: the certificate does not chain to the CA"; }
 
 echo "== service, signed by the sub-CA on the test key"
 step "service key" create key service
@@ -130,13 +138,12 @@ output="$(openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${servic
 echo "${output}"
 
 echo "== security_key verify"
-step "verify" security_key verify "${device[@]}" subca
+verify verify
 
 echo "== block the PIN, then unblock_pin"
-# yubico-piv-tool has no serial option; the container sees only the test key
 for _ in 1 2 3 4 5; do
   [ "$(pin_tries)" = 0 ] && break
-  yubico-piv-tool -a verify-pin -P "${wrong_pin}" > /dev/null 2>&1
+  yk piv access change-pin -P "${wrong_pin}" -n "${wrong_pin}" > /dev/null 2>&1
 done
 [ "$(pin_tries)" = 0 ] || fail "block PIN: $(yk piv info | grep -i 'pin tries')"
 echo "PIN blocked: $(yk piv info | grep -i 'pin tries')"
@@ -147,7 +154,9 @@ echo "with the PIN blocked, verify failed as it should:"
 printf '%s\n' "${output}" | sed 's/^/  /'
 step "unblock_pin" security_key unblock_pin "${device[@]}" subca
 [ "$(pin_tries)" = 3 ] || fail "unblock_pin: $(yk piv info | grep -i 'pin tries')"
-step "verify after unblock_pin" security_key verify "${device[@]}" subca
+verify "verify after unblock_pin"
 
+# leave the key at its factory PIN, PUK and management key for the next test
+yk piv reset -f > /dev/null || fail "cleanup: ykman piv reset"
 echo "took $((SECONDS - started)) s"
 echo "PASS"
