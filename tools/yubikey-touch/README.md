@@ -457,8 +457,8 @@ fixture) exit 125 with the message on stderr. One run per slot at a time.
 
 A test is a bash script under `tests/hw/`, run as `bash /src/tests/hw/<name>.sh` with `/src` as the working
 directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key, `make_key`, `sign`,
-`fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`,
-`make` and `python3`, no network, and these:
+`fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl` with
+the pkcs11 engine, `p11tool`, `hexdump`, `make` and `python3`, no network, and these:
 
 | | |
 |---|---|

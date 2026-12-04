@@ -177,6 +177,10 @@ When you run `sca approve service`, it:
 3. Prompts for touch (if touch policy is set)
 4. Signs the CSR
 
+> **Automated:** the hardware test `tests/hw/sca_piv_ca.sh` covers this for a sub-CA key in slot 9c with touch policy `never`. Rerun it with
+> `yubikey-fixture run tests/hw/sca_piv_ca.sh <sha> <slot>`, see
+> [Fixture broker](../tools/yubikey-touch/README.md#fixture-broker).
+
 ## View YubiKey Certificates
 
 ```bash
@@ -206,6 +210,10 @@ sca security_key verify ca
 This performs a test signing operation to verify the key is functional.
 Note: Tools like `ykman piv info` may incorrectly report "Private key: Not present"
 even when keys exist - use `sca security_key verify` for reliable detection.
+
+> **Automated:** the hardware test `tests/hw/sca_piv_ca.sh` covers `verify subca`, also while the PIN is blocked. Rerun it with
+> `yubikey-fixture run tests/hw/sca_piv_ca.sh <sha> <slot>`, see
+> [Fixture broker](../tools/yubikey-touch/README.md#fixture-broker).
 
 `verify` loads the YubiKey PKCS#11 module from the `ykcs11_module` setting in
 `~/.sca/config/sca.config`. `sca config create` sets its default to the
@@ -249,6 +257,10 @@ The PUK is tried once. If it is refused, the command stops, leaves the PIN file
 as it was and says how many PUK retries remain (`ykman piv info` shows them
 too). After 3 wrong PUK attempts the PUK is blocked as well, and only a reset
 of the PIV application is left (below).
+
+> **Automated:** the hardware test `tests/hw/sca_piv_ca.sh` covers `unblock_pin subca` after the PIN is blocked. Rerun it with
+> `yubikey-fixture run tests/hw/sca_piv_ca.sh <sha> <slot>`, see
+> [Fixture broker](../tools/yubikey-touch/README.md#fixture-broker).
 
 ### Reset PIV (Emergency)
 
