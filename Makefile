@@ -348,6 +348,12 @@ common: build/common/common.sh
 # host. substituted for @@@UBUNTU VERSION ID@@@ in the code, help and completion.
 UBUNTU_VERSION_ID := 26.04-resolute
 
+# the date of the source sca is built from, in seconds since the epoch: a
+# correct clock cannot be earlier. substituted for @@@SOURCE EPOCH@@@ in the
+# code only, never the help, so the generated docs do not change with it.
+# without git, the build time, which is a later and so still true floor.
+SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || date +%s)
+
 COMMANDS := create display export import init request security_key appliance approve revoke scrub_log config list test install completion common
 
 sca: src/sca.sh src/run.sh build/help/help.txt $(COMMANDS)
@@ -359,7 +365,8 @@ sca: src/sca.sh src/run.sh build/help/help.txt $(COMMANDS)
 		build/list/list.sh build/test/test.sh build/install/install.sh \
 		build/completion/completion.sh build/common/common.sh src/run.sh | \
 		sed -e 's/@@@UBUNTU VERSION ID@@@/$(UBUNTU_VERSION_ID)/g' \
-			-e 's/@@@APPLIANCE PLATFORMS@@@/$(APPLIANCE_PLATFORMS)/g' >> build/sca.sh
+			-e 's/@@@APPLIANCE PLATFORMS@@@/$(APPLIANCE_PLATFORMS)/g' \
+			-e 's/@@@SOURCE EPOCH@@@/$(SCA_SOURCE_EPOCH)/g' >> build/sca.sh
 	chmod 755 build/sca.sh
 
 #------------------------------------------------------------------------------

@@ -41,7 +41,8 @@ image boots from a microSD card as written; booting it from a USB stick needs
 U-Boot in the board's SPI flash first, see
 [USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
-`fake-hwclock` masked, a persistent journal and `armbian-ramlog` disabled.
+`fake-hwclock` masked, a persistent journal, `armbian-ramlog` disabled and the
+RTC kept in UTC.
 `--test-image` and `--include-apt-mirror` are not supported with it.
 
 ```bash

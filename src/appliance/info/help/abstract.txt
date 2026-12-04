@@ -2,7 +2,10 @@ The appliance info command shows what appliance verify looks at, without
 judging it: the model and its platform profile (including whether the profile
 is verified on hardware, its arch, its boot preparation and whether that is
 irreversible, and its kind of RTC), every RTC with its name and hctosys flag,
-the root device and its transport, the NTP state, the state of each unit the
+the root device and its transport, the NTP state, the time (whether the RTC
+holds local time, the time rtc0 holds or why it cannot be read, the system
+time, and the earliest time the clock can show: the date of the source sca was
+built from), the state of each unit the
 profile wants masked, and the raw value of the platform's boot probe.
 
 It always exits 0, which makes it the command to run when verify fails. When
