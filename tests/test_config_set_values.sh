@@ -103,6 +103,33 @@ assert_sourced caps_suffix "" "${saved}"
 [ -e "${HOME}/pwned" ] && fail "a \$(...) in a saved value ran"
 [ -e "${HOME}/pwned2" ] && fail "a backtick command in a saved value ran"
 
+# config save writes every *_algo, and config reset puts them back to the
+# defaults in the config file
+step config set ca use_security_key false
+step config set subca use_security_key false
+step config set ca algo ed25519
+step config set subca algo ec-p384
+step config set service algo ec-p256
+step config set host algo ED25519
+algo_saved="${saved_dir}/algo.config"
+step config save "${algo_saved}"
+assert_sourced ca_algo ed25519 "${algo_saved}"
+assert_sourced subca_algo ec-p384 "${algo_saved}"
+assert_sourced service_algo ec-p256 "${algo_saved}"
+assert_sourced host_algo ED25519 "${algo_saved}"
+assert_sourced user_algo rsa "${algo_saved}"
+# sca.sh is sourced (it runs nothing then), so reset's exports can be read
+# back in the same shell. reset reads the defaults from a config saved before
+# any *_algo was set
+reset_config="${HOME}/reset.config"
+cp "${saved}" "${reset_config}"
+assert_eq "rsa rsa rsa rsa rsa" \
+  "$(ca_algo=ec-p256 subca_algo=ed25519 service_algo=ed25519 host_algo=ec-p384 \
+    user_algo=ed25519 bash -c '. "$1"; sca -c "$2" config reset > /dev/null 2>&1
+    echo "${ca_algo} ${subca_algo} ${service_algo} ${host_algo} ${user_algo}"' \
+    _ "${SCA}" "${reset_config}" < /dev/null)" \
+  "*_algo after config reset"
+
 # switching to another user for a moment puts the spaced values back. openssl
 # reads '$' in its config as a variable, so issue with plain spaced names
 step config set ca caps_name "Test Inc"

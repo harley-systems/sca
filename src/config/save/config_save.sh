@@ -41,6 +41,8 @@ export domain_default=$(printf %q "${domain}")
 #
 export ca_bits_default=$(printf %q "${ca_bits}")
 #
+export ca_algo_default=$(printf %q "${ca_algo}")
+#
 export subca_default=$(printf %q "${subca}")
 #
 export subca_name_default=$(printf %q "${subca_name}")
@@ -53,13 +55,19 @@ export subca_initials_default=$(printf %q "${subca_initials}")
 #
 export subca_bits_default=$(printf %q "${subca_bits}")
 #
+export subca_algo_default=$(printf %q "${subca_algo}")
+#
 export service_default=$(printf %q "${service}")
 #
 export service_bits_default=$(printf %q "${service_bits}")
 #
+export service_algo_default=$(printf %q "${service_algo}")
+#
 export host_default=$(printf %q "${host}")
 #
 export host_bits_default=$(printf %q "${host_bits}")
+#
+export host_algo_default=$(printf %q "${host_algo}")
 #
 export user_default=$(printf %q "${user}")
 #
@@ -72,6 +80,8 @@ export user_given_name_default=$(printf %q "${user_given_name}")
 export user_initials_default=$(printf %q "${user_initials}")
 #
 export user_bits_default=$(printf %q "${user_bits}")
+#
+export user_algo_default=$(printf %q "${user_algo}")
 #
 export suffix_default=$(printf %q "${suffix}")
 #

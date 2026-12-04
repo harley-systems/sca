@@ -12,6 +12,8 @@ export domain=${domain:-$domain_default}
 #
 export ca_bits=${ca_bits:-$ca_bits_default}
 #
+export ca_algo=${ca_algo:-$ca_algo_default}
+#
 export ca_use_security_key=${ca_use_security_key:-$ca_use_security_key_default}
 #
 export ca_security_key_type=${ca_security_key_type:-$ca_security_key_type_default}
@@ -36,6 +38,8 @@ export subca_initials=${subca_initials:-$subca_initials_default}
 #
 export subca_bits=${subca_bits:-$subca_bits_default}
 #
+export subca_algo=${subca_algo:-$subca_algo_default}
+#
 export subca_use_security_key=${subca_use_security_key:-$subca_use_security_key_default}
 #
 export subca_security_key_type=${subca_security_key_type:-$subca_security_key_type_default}
@@ -51,6 +55,8 @@ export subca_yubikey_touch_policy=${subca_yubikey_touch_policy:-$subca_yubikey_t
 export service=${service:-$service_default}
 #
 export service_bits=${service_bits:-$service_bits_default}
+#
+export service_algo=${service_algo:-$service_algo_default}
 #
 export service_use_security_key=${service_use_security_key:-$service_use_security_key_default}
 #
@@ -69,6 +75,8 @@ export service_yubikey_touch_policy=${service_yubikey_touch_policy:-$service_yub
 export host=${host:-$host_default}
 #
 export host_bits=${host_bits:-$host_bits_default}
+#
+export host_algo=${host_algo:-$host_algo_default}
 #
 export host_use_security_key=${host_use_security_key:-$host_use_security_key_default}
 #
@@ -93,6 +101,8 @@ export user_given_name=${user_given_name:-$user_given_name_default}
 export user_initials=${user_initials:-$user_initials_default}
 #
 export user_bits=${user_bits:-$user_bits_default}
+#
+export user_algo=${user_algo:-$user_algo_default}
 #
 export user_use_security_key=${user_use_security_key:-$user_use_security_key_default}
 #
