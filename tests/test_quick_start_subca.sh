@@ -8,8 +8,9 @@
 # same commands.
 #
 # the commands are read from the README's step-2 fence, so the test follows
-# the doc. step 1 is set up here as tests/test_ca_flow.sh does, with the root
-# CA key in a file: the README's step 1 doesn't run 'security_key init ca'.
+# the doc. step 1 is set up here with the root CA key in a file, the README's
+# alternative to step 1's root on its own YubiKey (tests/test_quick_start_ca.sh
+# runs that), so the stubs need only the sub-CA's slot.
 #
 # no security key is used. the reader tools are stubbed as exported shell
 # functions with one key attached, as in tests/test_create_crt_upload.sh (the
@@ -94,17 +95,6 @@ export stub_serial stub_device piv_log
 export -f opensc-tool ykman yubico-piv-tool pkcs11-tool openssl
 unset security_key_wait_timeout
 
-# fence_commands FILE HEADING - the command lines (no comments or blank lines)
-# of the first shell fence after the line HEADING in FILE
-fence_commands() {
-  awk -v heading="$2" '
-    $0 == heading { found = 1; next }
-    found && !in_fence && /^```(bash|sh)$/ { in_fence = 1; next }
-    in_fence && /^```/ { exit }
-    in_fence && !/^[ \t]*(#|$)/ { print }
-  ' "$1"
-}
-
 readme_steps="$(fence_commands "${repo}/README.md" "### 2. Setup Sub-CA on YubiKey")"
 procedures_steps="$(fence_commands "${repo}/docs/procedures.md" "### Create Sub-CA (on YubiKey)")"
 [ -n "${readme_steps}" ] || fail "no commands found in README.md step 2"
@@ -115,7 +105,7 @@ assert_eq "${readme_steps}" "${procedures_steps}" \
 config="${HOME}/.sca/config/sca.config"
 fake_ykcs11="${HOME}/libykcs11.so"
 : > "${fake_ykcs11}"
-for args in "config create all" "config set ca mycompany" \
+for args in "config create all" "config set ca mycompany" "config set ca domain .com" \
   "config set ca use_security_key false" "create key ca" "create csr ca" "create crt ca"; do
   # shellcheck disable=SC2086 # split on purpose
   sca ${args} >/dev/null 2>&1 || fail "step 1: sca ${args}"
