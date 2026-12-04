@@ -16,8 +16,8 @@
 # stub variables are prefixed: sca's own locals, such as 'serial', would
 # shadow them):
 # yubico-piv-tool records every call and keeps the imported key and
-# certificate in $HOME/device, and openssl signs each pkcs11 engine call with
-# the key imported there.
+# certificate in $HOME/device, and openssl signs each pkcs11 engine call, and
+# pkcs11-tool verify's test signature, with the key imported there.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -29,6 +29,7 @@ mkdir -p "${stub_device}"
 # shellcheck disable=SC2317 # the stubs are called by sca
 {
   opensc-tool() {
+    [ "$1" = "--info" ] && { echo "OpenSC 0.25.0 [gcc]"; return 0; }
     [ "$1" = "--list-readers" ] || return 1
     printf 'Nr.  Card  Features  Name\n'
     printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
@@ -53,6 +54,20 @@ mkdir -p "${stub_device}"
     esac
     cat >/dev/null
   }
+  # verify's test signature, made with the key imported into slot 9c: it
+  # fails while the slot holds no key
+  pkcs11-tool() {
+    local stub_in='' stub_out=''
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -i ) stub_in=$2; shift ;;
+        -o ) stub_out=$2; shift ;;
+      esac
+      shift
+    done
+    command openssl dgst -sha256 -sign "${stub_device}/key-9c.pem" \
+      -out "${stub_out}" "${stub_in}"
+  }
   # an engine call runs the real openssl with the key imported into slot 9c
   # (the sub-ca's) in place of the engine key
   openssl() {
@@ -76,7 +91,7 @@ mkdir -p "${stub_device}"
   }
 }
 export stub_serial stub_device piv_log
-export -f opensc-tool ykman yubico-piv-tool openssl
+export -f opensc-tool ykman yubico-piv-tool pkcs11-tool openssl
 unset security_key_wait_timeout
 
 # fence_commands FILE HEADING - the command lines (no comments or blank lines)

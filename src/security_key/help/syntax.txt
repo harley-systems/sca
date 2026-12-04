@@ -19,6 +19,7 @@ The security key command is one of the following:
   openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
+  reset     - reset the PIV application of a key and start over (destroys its PIV keys)
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign

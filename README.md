@@ -150,6 +150,9 @@ shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 # names
 sca create csr subca
 sca approve subca
+
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ### 3. Issue Certificates

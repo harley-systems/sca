@@ -38,6 +38,7 @@ The security key command is one of the following:
   openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
+  reset     - reset the PIV application of a key and start over (destroys its PIV keys)
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign
@@ -56,7 +57,7 @@ security key related commands.
 Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
 
 - `info` and `verify`: with one key attached, `--device` is optional and nothing changes. With more than one attached and no `--device`, the command prints the attached serials and exits non-zero rather than pick one.
-- `get_crt`, `init`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
+- `get_crt`, `init`, `reset`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
@@ -89,6 +90,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_unblock_pin](#sca-security_key-openpgp_unblock_pin) - unblock the OpenPGP user PIN with the admin PIN or reset code
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
 - [piv_ssh](#sca-security_key-piv_ssh) - set up SSH with an entity's PIV key, and print its SSH public key
+- [reset](#sca-security_key-reset) - reset the PIV application of a key and start over (destroys its PIV keys)
 - [unblock_pin](#sca-security_key-unblock_pin) - unblock a blocked pin with the stored puk, and update the pin file
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
@@ -1104,6 +1106,81 @@ Don't forward an agent that holds the card (`ForwardAgent no`), above all when t
 
 ---
 
+## sca security_key reset
+
+```text
+The security key reset command help
+
+The security key reset command resets the PIV application of the entity's
+YubiKey to its factory pin, puk and management key, from any state: it works
+whether or not the pin and puk are blocked, and when the management key is
+lost. It is the way to start over on a key.
+
+It DESTROYS EVERY PIV KEY AND CERTIFICATE on that YubiKey, including those of
+other entities that use the same key; the ones configured with its serial are
+listed before anything is done. The OpenPGP, FIDO2 and OTP applications are not
+touched.
+
+Before the reset it shows the key's serial and its PIV contents, and asks for
+the serial to be typed. At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+Once the key is reset, the entity's management key, pin and puk files are
+renamed to <file>.reset-<UTC timestamp>.bak (mode 0600), never deleted, so
+that 'sca security_key init <entity>' can set new ones. Other entities' files
+are left as they are. Then:
+- when the entity's private key file (<entity>-key.pem, which 'sca create key'
+  keeps) is still there, put the same key back with
+  'sca security_key upload <entity> key', and its certificate with
+  'sca security_key upload <entity> crt'. The certificate stays valid: no new
+  csr or revoke is needed.
+- otherwise, or to start with a new key, run 'sca create key [--force] <entity>'
+  and 'sca create csr --force <entity>', and have the new csr approved with
+  'sca approve --force'. For a ca or subca, --force on create key also clears
+  its newcerts folder. For a subca, revoke the old certificate on the root CA
+  with 'sca revoke subca' before approving the new csr there: revoke acts on
+  the certificate file the root CA holds, which approving replaces.
+The command prints the steps that fit.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] reset [<reset_options>] <entity>
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the security key with this serial instead of the one
+                    configured for the entity
+
+entity is one of: ca, subca, user, service, host
+```
+
+**What it does:**
+- Picks the key as `init` does (`--device`, else `<entity>_security_key_id`, else the only key attached), and runs `ykman --device <serial> piv reset --force` on it. This works whatever the state of the PIN and PUK, unlike `yubico-piv-tool -a reset`, which needs both blocked
+- **Destroys every PIV key and certificate on that YubiKey**, including other entities' keys on it; those configured with the same serial are listed first. OpenPGP, FIDO2 and OTP are not touched
+- Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
+- Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
+
+- Prints the next steps: when the entity's private key file is still on disk (`sca create key` keeps it), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
+
+**Example:**
+```bash
+sca security_key reset subca          # type the serial to confirm
+sca security_key init subca
+sca security_key upload subca key     # the same key, from <prefix>subca-key.pem
+sca security_key upload subca crt     # its certificate stays valid
+```
+
+---
+
 ## sca security_key unblock_pin
 
 ```text
@@ -1148,7 +1225,7 @@ entity is one of: ca, subca, user, service, host
 - Reads the PUK from `<prefix>yubikey-puk.txt` and runs `yubico-piv-tool -a unblock-pin` on the entity's key
 - By default sets a new random PIN and, once the key has taken it, writes it to `<prefix>yubikey-pin.txt` (mode 0600)
 - `-k`, `--keep-pin`: set the PIN already in the PIN file again; the file is not changed
-- The PUK is tried once only. If the PUK file is missing, or the key refuses the PUK, it stops with the PIN file unchanged and says how many PUK retries remain. A blocked PUK leaves only a [PIV reset](../yubikey.md#reset-piv-emergency), which destroys the keys on it
+- The PUK is tried once only. If the PUK file is missing, or the key refuses the PUK, it stops with the PIN file unchanged and says how many PUK retries remain. A blocked PUK leaves only a PIV reset with [`sca security_key reset`](#sca-security_key-reset), which destroys the keys on it
 
 **Example:**
 ```bash
@@ -1171,9 +1248,19 @@ The security documents that are stored in security keys include private keys and
 certificates. Each security key device can hold one or more private key - certificate
 pairs. For example, yubikey 4 can keep 25 such pairs.
 
-Unless the force flag had been specified, the upload will fail in case the
-target security key storage slot has been already occupied by certificate/key.
-Forcing replacing the current values in the security key storage slot.
+On a YubiKey, the upload first reads what the target slot holds (the slot
+metadata, from firmware 5.3), and never needs the PIN for it:
+
+- A private key is refused when the slot already holds one, unless the force
+  flag is given. The key now in the slot is then replaced for good, which
+  can't be undone.
+- A certificate is refused when the slot holds no private key (upload the key
+  first), or when the certificate is not for the slot's key: their public keys
+  differ. This is refused with the force flag too. A certificate for the
+  slot's key is refused when the slot already holds a certificate, unless the
+  force flag is given.
+- On a YubiKey older than firmware 5.3 (or with no ykman), the slot can't be
+  checked: the upload says so in a warning, and goes on.
 
 After a certificate upload to a YubiKey, the slot's key is usable through
 PKCS#11, for example for TLS client authentication. The command then prints,
@@ -1194,8 +1281,9 @@ security_key_options:
 upload_options:
 
   -h, --help      - print this help
-  -f, --force     - force will replace any existing key or certificate in the
-                    target security key storage slot.
+  -f, --force     - replace the key in the target slot (for good), or the
+                    certificate in it with one for the same key. A
+                    certificate for another key is refused even so.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
                     (backup) key of the same entity.
@@ -1208,15 +1296,20 @@ Each call uploads one document, so uploading both the certificate and the privat
 
 The target slot is derived from the entity's `pkcs11_id` setting (e.g. `02` → slot 9c for the sub-CA default, `05` → slot 82 for the CA default). See [PIV Slots](../yubikey.md#piv-slots).
 
-`sca create key` already uploads a new key, and `sca approve` (through `sca create crt`) uploads the certificate when the entity's key is attached. Run `upload` by hand for a certificate signed on another machine, or with `--force` to replace what a slot holds.
+`sca create key` already uploads a new key, and `sca approve` (through `sca create crt`) uploads the certificate when the entity's key is attached. Run `upload` by hand for a certificate signed on another machine, for a second (backup) YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds.
 
 **Example:**
 ```bash
 # Upload a sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
+# Upload the sub-CA key, then its certificate, to a second (backup) YubiKey
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
 # Re-upload the sub-CA key, replacing the one in the slot
 sca security_key upload --force subca key
 ```
+
+The key goes first: a certificate goes only into a slot that holds its key.
 
 After upload, back up the private key on disk offline, then securely delete it - all signing operations will use the YubiKey.
 

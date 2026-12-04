@@ -81,6 +81,9 @@ shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 # didn't, run the command it names
 sca create csr subca
 sca approve subca
+
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ---
@@ -581,8 +584,8 @@ sca export crt_pub_ssh subca
 ### Complete Setup
 
 ```bash
-# On new admin's machine: approve ran where the new admin's YubiKey isn't
-# attached, so the certificate goes onto it here
+# On new admin's machine: create key already put the key in the YubiKey, but
+# approve ran where it isn't attached, so only the certificate goes up, here
 sca import crt subca signed-subca.tar.gz
 sca security_key upload subca crt
 ```
@@ -663,8 +666,8 @@ sca security_key id
 # List certificates on YubiKey
 pkcs11-tool --list-objects
 
-# Reset YubiKey PIV (WARNING: destroys all data)
-yubico-piv-tool -a reset
+# Reset YubiKey PIV and start over (WARNING: destroys every PIV key on it)
+sca security_key reset subca
 ```
 
 ### View Certificate Details

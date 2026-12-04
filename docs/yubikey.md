@@ -141,12 +141,15 @@ certificate when the YubiKey with the sub-CA's `security_key_id` is attached.
 offline first, then delete it.
 
 Run `sca security_key upload` yourself for a certificate signed on another
-machine (`approve` then prints the command to run), or with `--force` to
-replace what a slot holds:
+machine (`approve` then prints the command to run), for a second (backup)
+YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds:
 
 ```bash
 # A sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
+# A second (backup) YubiKey: the key first, then its certificate
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
 # Replace the key in the sub-CA's slot
 sca security_key upload --force subca key
 ```
@@ -274,10 +277,60 @@ of the PIV application is left (below).
 
 ### Reset PIV (Emergency)
 
-**WARNING:** This destroys all keys and certificates!
+**WARNING:** This destroys every PIV key and certificate on the YubiKey,
+including other entities' keys on the same key!
 
 ```bash
-yubico-piv-tool -a reset
+sca security_key reset subca
+```
+
+It works whether or not the PIN and PUK are blocked, and when the management
+key is lost. (`yubico-piv-tool -a reset` only works once the PIN and the PUK
+are both blocked.) It shows the key's serial and its PIV contents, and asks you
+to type the serial; in a script, with no terminal, pass `--yes` instead. The
+OpenPGP, FIDO2 and OTP applications are not touched. See
+[Start over on a YubiKey](#start-over-on-a-yubikey) for what to do next.
+
+### Start over on a YubiKey
+
+When a PIV setup has gone wrong (PIN and PUK blocked, management key lost, or a
+key to be reused for another entity), reset it and set it up again:
+
+```bash
+sca security_key reset subca      # type the serial to confirm
+sca security_key init subca       # new random PIN, PUK and management key
+sca security_key upload subca key # the same key, kept in <prefix>subca-key.pem
+sca security_key upload subca crt # and its certificate, which stays valid
+```
+
+`reset` renames the entity's old management key, PIN and PUK files to
+`<file>.reset-<timestamp>.bak` (mode 0600) rather than deleting them, so that
+`init` starts from the factory defaults. Other entities configured with the
+same key lose their PIV keys too; `reset` lists them, and leaves their files
+alone.
+
+`sca create key` keeps the private key in the entity's `key.pem`, so the same
+key can be put back, and its certificate with it: no new CSR or revoke is
+needed. `reset` prints these steps when that file is there.
+
+If the key file is gone, or you want a new key anyway, the old certificate is
+of no further use: make a new key and CSR, and have it approved.
+
+```bash
+sca create key --force subca      # --force moves an old key.pem aside
+sca create csr --force subca
+```
+
+For a CA or sub-CA, `create key --force` also clears its `newcerts` folder, the
+copies of the certificates it has issued: back it up first if you need them.
+
+For a sub-CA, revoke the old certificate on the root CA **before** you approve
+the new CSR there: `sca revoke subca` revokes the certificate file the root CA
+holds, and approving the new CSR replaces it.
+
+```bash
+sca revoke subca                  # on the root CA: the old sub-CA certificate
+sca approve --force subca         # then the new CSR, in place of the old certificate
 ```
 
 ## Multiple YubiKeys

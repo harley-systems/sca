@@ -118,7 +118,7 @@ security_key_unblock_pin() {
     error "security_key_unblock_pin: the security key did not unblock the "\
 "pin. $puk_state the pin file was left as it was and no further attempt was "\
 "made. if the puk is lost or blocked, the last resort is a reset of the PIV "\
-"application, which destroys its keys; see 'Reset PIV' in docs/yubikey.md." 1
+"application, which destroys its keys: sca security_key reset $entity." 1
   fi
   if [ -n "$pin_tmp" ] && ! mv "$pin_tmp" "$entity_pin_file"; then
     error "security_key_unblock_pin: the pin was unblocked and changed on the "\

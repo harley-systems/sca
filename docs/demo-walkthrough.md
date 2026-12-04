@@ -240,6 +240,16 @@ slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`. If
 `approve` printed that it didn't upload the certificate, run the command it
 names.
 
+To upload by hand to a second (backup) YubiKey, name it with `--device SERIAL`.
+The key goes first, then the certificate:
+
+```bash
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
+```
+
+`upload` refuses to replace a key already in the slot unless given `--force`, and refuses a certificate that isn't for the slot's key.
+
 ### 5.7 Verify YubiKey Contents
 
 ```bash
