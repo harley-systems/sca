@@ -8,5 +8,6 @@ piv_sign.sh
 steps_before.sh steps_after.sh
 security_key_secrets.sh
 otp_chalresp.sh
+openpgp_init.sh
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
 fido2_ssh_restore_sign.sh

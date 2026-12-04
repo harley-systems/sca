@@ -102,7 +102,7 @@ security_key_openpgp_key_create() {
     error "security_key_openpgp_key create: invalid value '$expire' for --expire. "\
 "use never, a number of days, weeks, months or years (e.g. 2y), or a date "\
 "(YYYY-MM-DD)." 1
-  security_key_openpgp_key_need_tools gpg gpgconf
+  security_key_openpgp_need_tools security_key_openpgp_key gpg gpgconf
   local secret_opts=()
   if [ -n "$passphrase_file" ]; then
     # only checked: gpg reads the file itself
@@ -259,7 +259,7 @@ security_key_openpgp_key_to_card() {
   done
   [ $# -gt 0 ] && error "security_key_openpgp_key to_card: unexpected argument '$1'. "\
 "use sca security_key openpgp_key -h for help." 1
-  security_key_openpgp_key_need_tools gpg
+  security_key_openpgp_need_tools security_key_openpgp_key gpg
   # with a secret file gpg runs in loopback mode, and every secret, given or
   # not, comes through the --command-fd pipe. without, pinentry asks for them.
   local loopback=false passphrase='' admin_pin=''
@@ -269,7 +269,7 @@ security_key_openpgp_key_to_card() {
     [ -n "$admin_pin_file" ] || error "security_key_openpgp_key to_card: "\
 "--passphrase-file needs --admin-pin-file too, or leave out both to type them "\
 "in pinentry." 1
-    security_key_openpgp_key_need_tools gpg-connect-agent
+    security_key_openpgp_need_tools security_key_openpgp_key gpg-connect-agent
     [ -n "$passphrase_file" ] && \
       security_key_openpgp_key_read_secret passphrase "$passphrase_file" --passphrase-file
     [ -n "$admin_pin_file" ] && \
@@ -295,11 +295,8 @@ security_key_openpgp_key_to_card() {
   done
 
   # 3: the card gpg will write to
-  local card_status
-  card_status=$(gpg --batch --card-status --with-colons 2>/dev/null) || \
-    error "security_key_openpgp_key to_card: no OpenPGP card found. plug in "\
-"the YubiKey, check that pcscd or scdaemon can reach it ('gpg --card-status'), "\
-"and that the OpenPGP packages are installed (sca install --openpgp)." 1
+  security_key_openpgp_read_card security_key_openpgp_key to_card
+  local card_status=$security_key_openpgp_card_status
   local card_serial
   card_serial=$(printf '%s\n' "$card_status" | awk -F: '$1 == "serial" { sub(/^0+/, "", $2); print $2; exit }')
   log_detailed "security_key_openpgp_key_to_card: card serial='$card_serial'"
@@ -733,19 +730,6 @@ security_key_openpgp_key_write_backup() {
     return 1
   fi
   log_detailed "security_key_openpgp_key_write_backup: wrote '$file'"
-}
-################################################################################
-# exits, naming the first missing one, unless all the given tools are found
-#
-# parameters
-#   tool... - gpg, gpgconf, gpg-connect-agent
-security_key_openpgp_key_need_tools() {
-  local tool
-  for tool in "$@"; do
-    command -v "$tool" >/dev/null 2>&1 || \
-      error "security_key_openpgp_key: $tool not found. install the OpenPGP "\
-"packages with sca install --openpgp." 1
-  done
 }
 security_key_openpgp_key_help() {
   cat <<'SCA_HELP'
