@@ -449,6 +449,12 @@ PKCS11_MODULE_PATH=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
 # Enter PKCS#11 token PIN for YubiKey PIV #12345678:
 ```
 
+The handshake has worked when `s_client` shows the server's chain and `Verify
+return code: 0 (ok)`; whether the server took alice's certificate is in the
+server's log. With the pkcs11 engine (libp11 0.4.13, as in Debian 13),
+`s_client` may stop right after the handshake with an engine error such as
+`expecting an rsa key`, before it reads any reply.
+
 A script can add `;pin-source=file:<pin file>` to the URI to read the PIN from
 the file `sca security_key init user` wrote. Only the file's name is then on the
 command line.

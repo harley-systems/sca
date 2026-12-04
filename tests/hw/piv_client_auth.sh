@@ -8,8 +8,8 @@
 #   security_key init user -> create key user (uploads to 9a) -> create csr user
 #   -> approve user (signs and uploads the certificate, prints the PKCS#11 hint)
 #   -> security_key upload --force user crt (prints it again)
-#   -> s_client with the 9a key: the server sees the user's certificate
-#   -> s_client with no certificate: the server refuses it
+#   -> s_client with the 9a key: s_server accepts it and logs the user's certificate
+#   -> s_client with no certificate: s_server refuses it
 #
 # the CSR is made with pin policy never, which still needs a login with ykcs11:
 # sca hands openssl the PIN file (pin-source), never the PIN. the PIN is never
@@ -60,6 +60,7 @@ check() {
 server_pid=''
 cleanup() {
   [ -n "${server_pid}" ] && kill "${server_pid}" 2> /dev/null
+  rm -f /tmp/user-key.pem
   yk piv reset -f > /dev/null
 }
 
@@ -157,11 +158,18 @@ check_hint "upload user crt"
 echo "the hint names ${module}"
 
 echo "== s_server that demands a client certificate"
+# -rev sends each line back reversed, and logs every connection: CONNECTION
+# ESTABLISHED, the peer certificate and "Verification: OK" once it has checked
+# the client's certificate, CertificateVerify and Finished, or CONNECTION
+# FAILURE and why. that log is what this test trusts. s_client's own output
+# proves little: with TLS 1.3 it reports the handshake done before the server
+# has judged the client certificate, and with the pkcs11 engine it can stop
+# right after the handshake on an error the engine left behind (#259)
 server_log="$(mktemp /tmp/server.XXXXXX)" || fail "s_server: no log file"
 for _ in 1 2 3 4 5; do
   port=$((20000 + RANDOM % 20000))
   openssl s_server -accept "127.0.0.1:${port}" -cert "${service_crt}" -key "${service_key}" \
-    -CAfile "${chain}" -Verify 1 -www > "${server_log}" 2>&1 &
+    -CAfile "${chain}" -Verify 1 -rev < /dev/null > "${server_log}" 2>&1 &
   server_pid=$!
   for _ in $(seq 50); do
     grep -q '^ACCEPT' "${server_log}" && break 2
@@ -173,13 +181,28 @@ for _ in 1 2 3 4 5; do
 done
 [ -n "${server_pid}" ] || { cat "${server_log}" >&2; fail "s_server: did not start"; }
 
-# connect [ARGS...] - GET / from the server with s_client ARGS; prints its output.
-# -ign_eof waits for the reply after the request: with TLS 1.3 the server's
-# verdict on the client certificate comes after s_client sees the handshake
-# done, so its exit status alone proves nothing
+# connect [ARGS...] - send "ping" to the server with s_client ARGS, then wait
+# for the server to log how the connection ended. sets client_output,
+# client_status and server_said (what the server logged for this connection)
 connect() {
-  printf 'GET / HTTP/1.0\r\n\r\n' | PKCS11_MODULE_PATH="${module}" timeout -k 5 30 \
-    openssl s_client -connect "127.0.0.1:${port}" -CAfile "${chain}" -ign_eof "$@" 2>&1
+  local from
+  from=$(($(wc -l < "${server_log}") + 1))
+  client_output="$({ printf 'ping\n'; sleep 2; } | PKCS11_MODULE_PATH="${module}" timeout -k 5 30 \
+    openssl s_client -connect "127.0.0.1:${port}" -CAfile "${chain}" "$@" 2>&1)"
+  client_status=$?
+  printf '%s\n' "${client_output}" >> "${outputs}"
+  for _ in $(seq 50); do
+    grep -qE '^(CONNECTION (CLOSED|FAILURE)|ERROR)' <<< "$(tail -n "+${from}" "${server_log}")" && break
+    sleep 0.1
+  done
+  server_said="$(tail -n "+${from}" "${server_log}")"
+}
+
+# refused NAME - print what both sides said, and fail as NAME
+refused() {
+  printf '%s\n' "--- s_client (exit ${client_status}):" "${client_output}" \
+    "--- s_server:" "${server_said}" >&2
+  fail "$1"
 }
 
 user_cn="$(openssl x509 -in "${user_crt}" -noout -subject -nameopt multiline \
@@ -188,24 +211,31 @@ user_cn="$(openssl x509 -in "${user_crt}" -noout -subject -nameopt multiline \
 
 echo "== s_client with the 9a key"
 # the PIN reaches the engine as a file name in the URI, never as the PIN
-output="$(connect -engine pkcs11 -keyform engine \
-  -key "pkcs11:id=%01;type=private;pin-source=file:${user_pin_file}" -cert "${user_crt}")"
-printf '%s\n' "${output}" >> "${outputs}"
-grep -qF 'HTTP/1.0 200 ok' <<< "${output}" \
-  || { printf '%s\n' "${output}" >&2; cat "${server_log}" >&2; fail "s_client with the 9a key: no reply"; }
-grep -qx 'Client certificate' <<< "${output}" \
-  || { printf '%s\n' "${output}" >&2; fail "s_client with the 9a key: the server got no client certificate"; }
-grep -qF "depth=0 " <<< "$(grep -F "CN = ${user_cn}" "${server_log}")" \
-  || { cat "${server_log}" >&2; fail "s_client with the 9a key: the server did not see ${user_cn}"; }
-echo "the server saw CN = ${user_cn}"
+connect -engine pkcs11 -keyform engine \
+  -key "pkcs11:id=%01;type=private;pin-source=file:${user_pin_file}" -cert "${user_crt}"
+grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
+  || refused "s_client with the 9a key: the server did not accept the connection"
+grep -qx 'Verification: OK' <<< "${server_said}" \
+  || refused "s_client with the 9a key: the server did not verify the client certificate"
+grep '^Peer certificate: ' <<< "${server_said}" | grep -qF "CN=${user_cn}" \
+  || refused "s_client with the 9a key: the server did not see ${user_cn}"
+echo "the server accepted the 9a key and saw CN=${user_cn}"
+# not a check: whether s_client itself got through, for the docs (#259)
+if grep -qF 'gnip' <<< "${client_output}"; then
+  echo "s_client got the server's reply (exit ${client_status})"
+else
+  echo "note: s_client exited ${client_status} without the server's reply. its errors:"
+  grep -E ':error:' <<< "${client_output}" | sed 's/^/  /'
+fi
 
 echo "== s_client with no client certificate"
-output="$(connect)"
-printf '%s\n' "${output}" >> "${outputs}"
-grep -qF 'HTTP/1.0 200 ok' <<< "${output}" \
-  && { printf '%s\n' "${output}" >&2; fail "s_client with no client certificate got a reply"; }
-grep -qF 'peer did not return a certificate' "${server_log}" \
-  || { cat "${server_log}" >&2; fail "s_server did not refuse the connection with no certificate"; }
+connect
+grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
+  && refused "s_client with no client certificate: the server accepted it"
+grep -qF 'peer did not return a certificate' <<< "${server_said}" \
+  || refused "s_client with no client certificate: the server did not refuse it for that"
+grep -qF 'gnip' <<< "${client_output}" \
+  && refused "s_client with no client certificate got a reply"
 echo "the server refused it"
 
 echo "== no secret in the output"
