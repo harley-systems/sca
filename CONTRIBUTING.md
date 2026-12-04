@@ -168,7 +168,10 @@ That's it! The macros will automatically generate the help and build rules for y
   `docs/commands/<command>.md`) from the help files, and commit the result.
   `make docs-check` fails when the committed reference is stale
 - Update the Claude Code skill at `.claude/skills/sca-cskill/SKILL.md` and its quick reference at `.claude/skills/sca-cskill/references/commands-quick-ref.md`
-- If publishing globally, also update the [claude-skills](https://github.com/harley-systems/claude-skills) marketplace repo
+- No separate step is needed to publish the skill: the
+  [claude-skills](https://github.com/harley-systems/claude-skills) marketplace
+  fetches `.claude/skills/sca-cskill/` from this repository's `main` branch, so a
+  merge here is what publishes it
 
 ### Key Variables and Conventions
 
@@ -195,6 +198,13 @@ sca <verb> <subcommand> --help
 sca <verb> <subcommand> <args>
 ```
 
+`make deploy` puts sca in `$(INSTALL_DIR)/sca` (default `~/bin/sca`) and its
+completion in `$(COMPLETION_DIR)/sca` (default
+`~/.local/share/bash-completion/completions/sca`). `sca install` puts them in
+`~/bin/sca` and `~/bin/sca_completion`. `sca init sca_usb_stick` ships
+`~/bin/sca` and generates the stick's completion from it, so either route
+works, but sca must be in `~/bin`.
+
 ## Tests
 
 The test suite lives in `tests/` and is plain bash: no extra tools to install.
@@ -207,7 +217,12 @@ make check
 
 This builds `build/sca.sh` and runs every `tests/test_*.sh`. It prints a
 summary and exits non-zero if any test fails. The tests run offline and need no
-YubiKey; YubiKey checks stay manual (see `docs/yubikey.md`).
+YubiKey. `tests/test_ca_flow.sh` runs the software-key CA path end to end (root
+CA, sub-CA, service certificate, p12) and checks the result with openssl; it is
+the baseline for the hardware tests. If a hardware test fails while this one
+passes, look at the key or PKCS#11 side first. YubiKey checks run on a test key
+through the fixture broker
+(see [YubiKey tests](#yubikey-tests-through-the-fixture-broker) below).
 
 To run a single test file: `make && bash tests/test_smoke.sh`.
 
@@ -244,16 +259,56 @@ test_done
 - `assert_eq EXPECTED ACTUAL [MESSAGE]` compares two strings.
 - `assert_file_exists FILE [MESSAGE]` checks a regular file exists.
 - `assert_succeeds CMD...` / `assert_fails CMD...` check a command's exit status.
+- `test_cleanup+=(PATH)` removes another temporary file or folder on exit, as
+  `HOME` is. Don't set your own `EXIT` trap: it would replace lib.sh's.
 - `test_done` must be the last line: it exits non-zero if any assertion failed.
+  A file that exits without calling `test_done` (forgotten, or an early
+  `exit`) fails too, with `exited without test_done`.
 
 A failed assertion is reported and the file keeps going, so one run shows every
 failure. Test files should pass `shellcheck`.
+
+### YubiKey tests through the fixture broker
+
+A test YubiKey is plugged into the owner's laptop, and the
+[fixture broker](tools/yubikey-touch/README.md#fixture-broker) lets a session
+without USB devices use it. In a developer or QA session the broker's socket
+is `/run/services/yubikey-fixture.sock`, and the client is
+`tools/yubikey-touch/yubikey-fixture`:
+
+```bash
+yubikey-fixture() { python3 tools/yubikey-touch/yubikey-fixture "$@"; }
+yubikey-fixture status                  # is the broker up, and is the slot 4 test key present?
+```
+
+A hardware test is a bash script in `tests/hw/` (see `tests/hw/lib.sh` and the
+existing tests). The broker runs it from a **pushed** commit, never from your
+working tree, in a container that sees only the test key:
+
+```bash
+git push                                # the commit must be on a branch on GitHub
+yubikey-fixture run tests/hw/piv_sign.sh "$(git rev-parse HEAD)" 4
+yubikey-fixture run tests/hw/steps_before.sh "$(git rev-parse HEAD)" 4 tests/hw/steps_after.sh
+```
+
+`run` prints the test's output and exits with its exit code; 125 means the
+broker refused the request (the message says why). The tests may reset the
+key or change its PIN: it is a test key. Nothing can touch the key, so use
+touch policy `never` (the touch fixture, which could, is out of service).
+`make check` does not run `tests/hw/`.
+
+When a check can run on the test key, write a `tests/hw/` test and run it
+through the broker rather than sending the ticket to `human-qa`, and give QA
+the command to rerun it. If `yubikey-fixture status` can't reach the broker,
+say so on the ticket. Checks that still need a person are listed in the
+fixture README under "What still needs a person".
 
 ### Integration tests
 
 `make check` stubs `sudo`, `wget` and the ISO tools, so a green `make check`
 does **not** mean the SCA USB stick builds. That is only shown by the
-integration tests in `tests/integration/`, which `make check` never runs:
+integration tests in `tests/integration/`, which `make check` never runs.
+They need the network:
 
 | Guarantee | `make check` | `make check-ubuntu-key` | `make integration` |
 |-----------|:---:|:---:|:---:|
@@ -276,9 +331,33 @@ integration tests in `tests/integration/`, which `make check` never runs:
   `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
   only the first run downloads the ~6 GB ISO. A privileged container is root on
   the host: run it only on code you trust, never on pull requests.
+- `make check-armbian-image` reads the GitHub releases API record of the
+  pinned ROCK64 image and fails if the asset is gone or its size or sha256
+  digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
+  no image.
 
-Both are meant for a scheduled or manually started CI job on the self-hosted
+These are meant for a scheduled or manually started CI job on the self-hosted
 runner, not for every pull request.
+
+## Moving the pinned ROCK64 image
+
+`sca init sca_usb_stick --board rock64` uses only the Armbian image pinned in
+`get_sca_usb_stick_board_field` (`src/init/sca_usb_stick/init_sca_usb_stick.sh`),
+never a "latest" one. Armbian signs none of these images, so moving the pin is
+a reviewed change that records how the new image was checked:
+
+1. Pick the release tag and the `.img.xz` file on
+   `https://github.com/armbian/community/releases`, download it, and run
+   `sha256sum`, `stat -c %s` and `xz -t` on it.
+2. Compare the size and sha256 with the asset's record:
+   `gh api repos/armbian/community/releases/tags/<tag> -q '.assets[] | select(.name=="<file>") | {size, digest}'`.
+3. Update `image_release`, `image_file`, `image_size` and `image_sha256`, and
+   the comment above them: who checked it, when, and the ticket.
+4. Update `base_image` and `base_image_check` in
+   `src/appliance/platforms/rock64.conf`, the section "The microSD image and its
+   integrity" in `docs/usb-boot-on-arm.md`, the image names in
+   `src/init/sca_usb_stick/help/`, then `make docs`.
+5. Run `make check` and `make check-armbian-image`.
 
 ## Code Style
 

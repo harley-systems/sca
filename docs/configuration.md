@@ -63,12 +63,19 @@ export caps_name_default=MyCompany
 # Domain suffix
 export domain_default=.mycompany.com
 
-# Key sizes (bits)
-export ca_bits_default=4096
-export subca_bits_default=4096
+# RSA key sizes (bits), used only when *_algo is rsa
+export ca_bits_default=2048
+export subca_bits_default=2048
 export service_bits_default=2048
 export host_bits_default=2048
 export user_bits_default=2048
+
+# Key algorithms (see Key Algorithm below)
+export ca_algo_default=ec-p384
+export subca_algo_default=ec-p384
+export service_algo_default=ec-p256
+export host_algo_default=ec-p256
+export user_algo_default=ec-p256
 
 # Current entity names
 export subca_default=admin
@@ -107,6 +114,120 @@ Or edit the file directly:
 ```bash
 vi ~/.sca/config/sca.config
 ```
+
+### Library Paths
+
+Signing with a YubiKey needs three libraries, each with a setting in
+`sca.config`:
+
+| Setting | Library | Package (Debian/Ubuntu) |
+|---------|---------|-------------------------|
+| `pkcs11_engine` | `engines-3/pkcs11.so` | `libengine-pkcs11-openssl` |
+| `opensc_pkcs11_module` | `opensc-pkcs11.so` | `opensc` |
+| `ykcs11_module` | `libykcs11.so` | `ykcs11` (yubico-piv-tool) |
+
+`sca config create` writes their defaults (`pkcs11_engine_default` and so on)
+when it creates `sca.config`. For each library it searches, in order:
+
+1. `/usr/lib/<triplet>`, where the triplet comes from `uname -m`:
+   `x86_64` → `x86_64-linux-gnu`, `aarch64`/`arm64` → `aarch64-linux-gnu`,
+   `armv7l`/`armv6l` → `arm-linux-gnueabihf`, anything else → `<machine>-linux-gnu`
+2. `/usr/lib64`, `/usr/lib`, `/usr/local/lib`
+3. `/opt/homebrew/lib`, `~/.nix-profile/lib`, `/run/current-system/sw/lib`
+
+The first file found is written, including versioned names such as
+`libykcs11.so.2` and, on macOS, `.dylib`. If a library isn't installed yet, the
+path in `/usr/lib/<triplet>/` is written, so on x86_64 Ubuntu the defaults are
+`/usr/lib/x86_64-linux-gnu/...`.
+
+To use a library somewhere else, set it in `sca.config`; an explicit setting
+wins over the default:
+
+```bash
+export opensc_pkcs11_module=/opt/opensc/lib/opensc-pkcs11.so
+```
+
+An existing `sca.config` is never rewritten, so one created by an older sca on
+an arm64 host may still hold x86_64 paths. Signing then stops with
+`opensc PKCS#11 module not found at '<path>'` and names the setting to fix. Set
+the path as above, or run `sca config create --recreate all` (it backs up the old
+files) to write the defaults for this host.
+
+## Key Algorithm
+
+Each entity's key algorithm is its `<entity>_algo` setting (`ca_algo`,
+`subca_algo`, `service_algo`, `host_algo`, `user_algo`), set with
+`sca config set <entity> algo <value>`. A new config uses `ec-p384` for the
+CA and sub-CA and `ec-p256` for services, hosts and users.
+
+| `*_algo` | Key | Generated with |
+|----------|-----|----------------|
+| `rsa` | RSA, `<entity>_bits` bits | `openssl genrsa` |
+| `ec-p256`, `ec-p384` (default) | EC on NIST P-256 / P-384 | `openssl genpkey -algorithm EC` |
+| `ed25519` | Ed25519 | `openssl genpkey -algorithm ED25519` |
+| `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | ML-DSA (FIPS 204), post-quantum | `openssl genpkey -algorithm ML-DSA-..`, OpenSSL 3.5 or newer |
+
+Values are case-insensitive. A bare `ec` is refused: name the curve.
+
+Rules sca enforces before it creates anything:
+
+- **`*_bits` is for `rsa` only.** The other algorithms have a fixed size, so
+  `sca create key` ignores `<entity>_bits` for them and says so in a warning.
+  With the EC defaults this warning is expected on every `sca create key`.
+- **`--format pkcs1` is for `rsa` only.** PKCS#1 is an RSA format; other keys
+  are written as PKCS#8.
+- **A YubiKey holds only `rsa`, `ec-p256` and `ec-p384`.** sca stores
+  hardware-backed keys in YubiKey PIV, which has no other key type. With
+  `<entity>_use_security_key` set to `true`, both `sca config set` and
+  `sca create key` refuse any other algorithm.
+- **ML-DSA needs OpenSSL 3.5 or newer.** On an older OpenSSL, choosing it
+  fails with a message naming the version found.
+
+### Why EC is the default
+
+sca used to default every entity to RSA-2048. RSA-2048 gives about
+112-bit security, which NIST SP 800-57 Part 1 allows only through 2030, and a
+root CA made today is meant to outlive that. A new config therefore uses:
+
+- **`ec-p384`** (192-bit) for the CA and sub-CA, the long-lived keys that sign
+  everything beneath them.
+- **`ec-p256`** (128-bit) for services, hosts and users: accepted by every TLS
+  client, small and fast.
+
+Both fit on a YubiKey (PIV). Ed25519 isn't the default because some TLS
+stacks still reject Ed25519 server certificates and YubiKey PIV holds it only
+from firmware 5.7.
+
+**Existing configs keep their algorithm.** Only `sca config create` (or
+`--recreate`) writes the new defaults. A config written by an older sca has no
+`*_algo_default` line, and an empty `*_algo` means `rsa`, so its keys stay RSA
+at the saved `*_bits`. Existing keys are not touched.
+
+**If a client needs RSA,** use RSA-3072 (128-bit), not RSA-2048:
+
+```bash
+sca config set service algo rsa
+sca config set service bits 3072
+```
+
+`--format pkcs1` (for example for StrongSwan on OpenWRT) needs `rsa`, so with
+the defaults it now fails until the entity is set to `rsa` as above.
+
+### Post-quantum signatures
+
+| Path | Post-quantum status |
+|------|---------------------|
+| Software keys (OpenSSL) | **Available.** OpenSSL 3.5 issues ML-DSA-44/65/87 certificates; set `<entity>_algo` to `ml-dsa-65` (for example) with `use_security_key` false. |
+| Hardware keys (YubiKey PIV) | **Not available.** ML-DSA on PIV exists only in Yubico's PQC beta on next-generation hardware. YubiKey 5 keys will never hold ML-DSA keys. |
+| SSH keys | **Not applicable.** OpenSSH has no post-quantum signature key type, so sca writes no `.pub.ssh` file for an ML-DSA key. OpenSSH's post-quantum support is key exchange only, which needs no key from sca. |
+
+- **ML-KEM doesn't apply to sca.** ML-KEM is for encryption and key exchange.
+  sca only signs, so its post-quantum counterpart is ML-DSA.
+- **Post-quantum keys are opt-in, on purpose.** They aren't the default,
+  because YubiKey PIV can't hold them.
+- **ML-DSA artifacts are larger:** an ML-DSA-65 key is about 5.6 KB and its
+  certificate about 7.5 KB, against 1.7 KB and 1.1 KB for RSA-2048. This
+  matters for p12 bundles and the appliance image.
 
 ## Naming Conventions (conventions.sh)
 

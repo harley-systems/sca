@@ -13,12 +13,9 @@ _sca_init_complete() {
 
 
   if [ -z "${COMP_WORDS[$system_index]}" ]; then
-    suggestions=($(compgen -W "yubikey openssl_ca_db sca_usb_stick demo" -- "$current_word"))
+    suggestions=($(compgen -W "openssl_ca_db sca_usb_stick demo" -- "$current_word"))
   else
     case "${COMP_WORDS[$system_index]}" in
-      yubikey)
-        _sca_init_yubikey_complete $system_index
-        ;;
       openssl_ca_db)
         _sca_init_openssl_ca_db_complete $system_index
         ;;
@@ -29,24 +26,11 @@ _sca_init_complete() {
         _sca_init_demo_complete $system_index
         ;;
       *)
-        suggestions=($(compgen -W "yubikey openssl_ca_db sca_usb_stick demo" -- "$current_word"))
+        suggestions=($(compgen -W "openssl_ca_db sca_usb_stick demo" -- "$current_word"))
         ;;
     esac
   fi
 
-}
-_sca_init_yubikey_complete() {
-  local yubikey_index=$1
-  local options_index=$((yubikey_index+1))
-
-  while [[ ${COMP_WORDS[$options_index]} == -* ]]; do
-    if [ $COMP_CWORD == $options_index ]; then
-      suggestions=($(compgen -W "-h -r --help --roll_keys" -- "$current_word"))
-      COMPREPLY=("${suggestions[@]}")
-      return
-    fi
-    options_index=$((options_index+1))
-  done
 }
 _sca_init_openssl_ca_db_complete() {
   local openssl_ca_db_index=$1
@@ -67,10 +51,21 @@ _sca_init_sca_usb_stick_complete() {
 
   while [[ ${COMP_WORDS[$ubuntu_version_id_index]} == -* ]]; do
     if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
-      suggestions=($(compgen -W "-h -s -t -i -x -y -o -n --help --skip-cleanup --test-image --include-apt-mirror --exclude-pkcs11-support --yubikey-support --no-cache-iso --no-cache" -- "$current_word"))
+      suggestions=($(compgen -W "-h -s -t -i -x -y -o -n -b --help --skip-cleanup --test-image --include-apt-mirror --exclude-pkcs11-support --yubikey-support --no-cache-iso --no-cache --board" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
+    case "${COMP_WORDS[$ubuntu_version_id_index]}" in
+      -b | --board )
+        # the value of --board: the boards of get_sca_usb_stick_boards
+        ubuntu_version_id_index=$((ubuntu_version_id_index+1))
+        if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
+          suggestions=($(compgen -W "pc rock64" -- "$current_word"))
+          COMPREPLY=("${suggestions[@]}")
+          return
+        fi
+        ;;
+    esac
     ubuntu_version_id_index=$((ubuntu_version_id_index+1))
   done
 

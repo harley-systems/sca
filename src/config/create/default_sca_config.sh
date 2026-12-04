@@ -9,11 +9,16 @@ export verbosity_default=none
 #
 export name_default=harley
 #
-export caps_name_default=Harley Systems
+export caps_name_default="Harley Systems"
 #
 export domain_default=.systems
 #
 export ca_bits_default=2048
+# key algorithm: rsa, ec-p256, ec-p384, ed25519, ml-dsa-44, ml-dsa-65 or
+# ml-dsa-87 (see docs/configuration.md). ca_bits is used for rsa only.
+# the default is ec-p384 for the ca and sub-ca and ec-p256 for the leaves;
+# use rsa with *_bits 3072 if a client needs rsa
+export ca_algo_default=ec-p384
 #
 export ca_use_security_key_default=true
 #
@@ -75,6 +80,8 @@ export subca_initials_default=A.H.
 #
 export subca_bits_default=2048
 #
+export subca_algo_default=ec-p384
+#
 export subca_use_security_key_default=true
 #
 export subca_security_key_type_default=yubikey
@@ -96,6 +103,8 @@ export service_default=vpn
 #
 export service_bits_default=2048
 #
+export service_algo_default=ec-p256
+#
 export service_use_security_key_default=false
 #
 export service_use_k8s_secret_default=true
@@ -116,6 +125,8 @@ export service_yubikey_touch_policy_default=never
 export host_default=black
 #
 export host_bits_default=2048
+#
+export host_algo_default=ec-p256
 #
 export host_use_security_key_default=false
 #
@@ -143,6 +154,8 @@ export user_given_name_default=Aharon
 export user_initials_default=A.H.
 #
 export user_bits_default=2048
+#
+export user_algo_default=ec-p256
 #
 export user_use_security_key_default=false
 #
@@ -173,6 +186,8 @@ export transfer_folder_default=~/.sca/transfer/
 export sca_conf_folder_default=~/.sca/config/
 ################################################
 # library files locations
+# sca config create replaces the three paths below with the libraries found on
+# this host, or with their path in the /usr/lib/<triplet>/ folder of this host
 # full path to pkcs11 engine library (libp11 engine_pkcs11.so)
 export pkcs11_engine_default=/usr/lib/x86_64-linux-gnu/engines-3/pkcs11.so
 # full path to pkcs11 module library

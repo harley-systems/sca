@@ -8,8 +8,8 @@
 #
 export_crt_pub_ssh() {
 
-  local OPTS=`getopt -o h --long help -n "export crt_pub_ssh" -- "$@"`
-  if [ $? != 0 ] ; then error "failed parsing options. use sca export crt_pub_ssh -h for help." 1; fi
+  local OPTS
+  OPTS=$(getopt -o h --long help -n "export crt_pub_ssh" -- "$@") || error "failed parsing options. use sca export crt_pub_ssh -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -32,12 +32,18 @@ export_crt_pub_ssh() {
   #  ensure destination folders exist on the transfer medium
   eval mkdir -p ${ca_transfer_files_folder} ${subca_transfer_files_folder} \
         \${${entity}_transfer_files_folder}
-  # copy relevant files to the transfer files folder
-  cp ${ca_crt_file} ${ca_pub_file} ${ca_pub_ssh_file} \
+  # copy relevant files to the transfer files folder. an ml-dsa key has no ssh
+  # form, so its pub_ssh file is copied only when there is one
+  local entity_pub_ssh_file=$(eval echo \${${entity}_pub_ssh_file})
+  cp ${ca_crt_file} ${ca_pub_file} \
     ${ca_transfer_files_folder}
-  cp ${subca_crt_file} ${subca_pub_file} ${subca_pub_ssh_file} \
+  [ -f "${ca_pub_ssh_file}" ] && cp ${ca_pub_ssh_file} ${ca_transfer_files_folder}
+  cp ${subca_crt_file} ${subca_pub_file} \
         ${subca_transfer_files_folder}
-  eval cp \${${entity}_crt_file} \${${entity}_pub_file} \${${entity}_pub_ssh_file} \
+  [ -f "${subca_pub_ssh_file}" ] && cp ${subca_pub_ssh_file} ${subca_transfer_files_folder}
+  eval cp \${${entity}_crt_file} \${${entity}_pub_file} \
+        \${${entity}_transfer_files_folder}
+  [ -f "${entity_pub_ssh_file}" ] && eval cp \${${entity}_pub_ssh_file} \
         \${${entity}_transfer_files_folder}
   # create certificate archive
   pushd . > /dev/null

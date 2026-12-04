@@ -8,8 +8,8 @@
 #
 create_pub_ssh() {
   local force=false
-  local OPTS=`getopt -o hf --long help,force -n 'create pub_ssh' -- "$@"`
-  if [ $? != 0 ] ; then error "failed parsing options. use sca create pub_ssh -h for help." 1; fi
+  local OPTS
+  OPTS=$(getopt -o hf --long help,force -n 'create pub_ssh' -- "$@") || error "failed parsing options. use sca create pub_ssh -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -53,6 +53,13 @@ create_pub_ssh() {
       create_pub "$entity"
     fi
   fi
+  # openssh has no key type for post-quantum signature keys, so there is no
+  # ssh form to write
+  if openssl pkey -pubin -in "$entity_pub_file" -noout -text 2>/dev/null | grep -q "ML-DSA"; then
+    >&2 echo "note: no ssh public key for '$entity': OpenSSH has no key type for ML-DSA keys."
+    log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh form)"
+    return 0
+  fi
   local ssh_keygen_command="ssh-keygen \
     -i \
     -mPKCS8 \
@@ -60,7 +67,13 @@ create_pub_ssh() {
     > $entity_pub_ssh_file"
 
   log_verbose "$ssh_keygen_command"
-  eval "$ssh_keygen_command"
+  if ! eval "$ssh_keygen_command" && command -v ssh-keygen > /dev/null; then
+    # an older ssh-keygen may not import every key type (ed25519 for one).
+    # don't leave an empty ssh public key behind
+    rm -f "$entity_pub_ssh_file"
+    >&2 echo "warning: no ssh public key for '$entity': this system's ssh-keygen "\
+"can't convert the key in '$entity_pub_file' to ssh form."
+  fi
 
   log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}')"
 }

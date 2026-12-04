@@ -1,7 +1,7 @@
 security_key_verify() {
   local device=''
-  local OPTS=$(getopt -o h --long help,device: -n "sca security_key verify" -- "$@")
-  if [ $? != 0 ]; then error "failed parsing options. use sca security_key verify -h for help." 1; fi
+  local OPTS
+  OPTS=$(getopt -o h --long help,device: -n "sca security_key verify" -- "$@") || error "failed parsing options. use sca security_key verify -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -32,27 +32,29 @@ security_key_verify() {
     error "security_key_verify: invalid entity '$entity'. Supported: ca, subca, user, service, host" 1
   fi
 
+  # sign with the mechanism that fits the entity's key algorithm. a yubikey
+  # (piv) holds only rsa and ec p-256/p-384 keys
+  local entity_algo
+  entity_algo=$(common_key_algo_normalize "$(common_key_algo_of "$entity")")
+  local mechanism
+  case "$entity_algo" in
+    rsa ) mechanism=RSA-PKCS ;;
+    ec-p256 ) mechanism=ECDSA-SHA256 ;;
+    ec-p384 ) mechanism=ECDSA-SHA384 ;;
+    * )
+      error "security_key_verify: ${entity} key algorithm is '${entity_algo}', which a "\
+"YubiKey can't hold. only rsa, ec-p256 and ec-p384 keys are verified." 1
+    ;;
+  esac
+  log_detailed "security_key_verify: key algorithm '${entity_algo}', mechanism '${mechanism}'"
+
   # Resolve the ykcs11 module: the configured ykcs11_module wins; if that file
-  # is missing, look in a few common install locations before giving up
+  # is missing, look in this host's library folders before giving up
   local configured_ykcs11_module="${ykcs11_module:-$ykcs11_module_default}"
   local ykcs11_module="$configured_ykcs11_module"
   if [ ! -f "$ykcs11_module" ]; then
     log_detailed "security_key_verify: ykcs11 module not found at configured path '$configured_ykcs11_module', searching common locations"
-    ykcs11_module=""
-    local candidate
-    for candidate in \
-      /usr/lib/*-linux-gnu/libykcs11.so /usr/lib/*-linux-gnu/libykcs11.so.* \
-      /usr/lib64/libykcs11.so /usr/lib64/libykcs11.so.* \
-      /usr/lib/libykcs11.so /usr/lib/libykcs11.so.* \
-      /usr/local/lib/libykcs11.so /usr/local/lib/libykcs11.so.* \
-      /usr/local/lib/libykcs11.dylib /opt/homebrew/lib/libykcs11.dylib \
-      ~/.nix-profile/lib/libykcs11.so /run/current-system/sw/lib/libykcs11.so; do
-      if [ -f "$candidate" ]; then
-        ykcs11_module="$candidate"
-        break
-      fi
-    done
-    if [ -z "$ykcs11_module" ]; then
+    if ! ykcs11_module="$(find_pkcs11_library libykcs11.so)"; then
       error "ykcs11 module not found at '$configured_ykcs11_module' or in common locations. Install the YubiKey PKCS#11 module (ykcs11, part of yubico-piv-tool) and set ykcs11_module in ${config_file:-~/.sca/config/sca.config} to its full path." 1
     fi
   fi
@@ -141,7 +143,7 @@ security_key_verify() {
   # Attempt to sign with the provided PIN
   local sign_output
   sign_output=$(pkcs11-tool --module "$ykcs11_module" "${token_option[@]}" \
-    --sign --mechanism RSA-PKCS \
+    --sign --mechanism "$mechanism" \
     --id "$entity_pkcs11_id" --pin "$pin" -i "$test_file" -o "$sig_file" 2>&1)
   local sign_result=$?
 

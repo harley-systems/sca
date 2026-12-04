@@ -70,6 +70,20 @@ sudo cp build/sca.sh /usr/local/bin/sca
 echo 'source <(sca completion bash)' >> ~/.bashrc
 ```
 
+#### Where sca and its completion are installed
+
+The two install routes are not equivalent (`sca install` also installs
+packages, creates the config and edits `~/.bashrc`), and they put the bash
+completion in different places:
+
+| Route | sca | Completion |
+|-------|-----|------------|
+| `make deploy` | `$(INSTALL_DIR)/sca` (default `~/bin/sca`) | `$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`) |
+| `sca install` | `~/bin/sca` | `~/bin/sca_completion` |
+
+`sca init sca_usb_stick` ships `~/bin/sca` and generates the stick's completion
+from it, so either route works, but sca must be in `~/bin`.
+
 ## Quick Start
 
 ### 1. Initialize Your CA
@@ -150,6 +164,7 @@ Run `sca <command> --help` for detailed usage.
 - [GPG with a YubiKey](docs/gpg-yubikey.md) - Signing, encryption and Git commit signing with the OpenPGP applet
 - [Air-Gapped Operations](docs/air-gapped-operations.md) - Secure offline CA environment
 - [The Air-Gapped CA Appliance](docs/air-gapped-appliance.md) - Hardware design, bill of materials and prices for the offline CA
+- [YubiKey Touch Fixture](tools/yubikey-touch/README.md) - A printed box and RP2040 firmware that touch test YubiKeys on command, for unattended tests
 - [USB Boot on ARM](docs/usb-boot-on-arm.md) - Booting a ROCK64 from USB by writing U-Boot to SPI flash
 - [Configuration Reference](docs/configuration.md) - Config files and customization
 - [Troubleshooting](docs/troubleshooting.md) - Common issues and solutions
@@ -166,7 +181,9 @@ This repo includes a [Claude Code](https://claude.com/claude-code) skill that pr
 /plugin marketplace add harley-systems/claude-skills
 ```
 
-Then install "sca-plugin" when prompted.
+Then install "sca-plugin" when prompted. The marketplace fetches the skill
+straight from `.claude/skills/sca-cskill/` on this repository's `main` branch, so
+the installed skill is never behind the one in this repo.
 
 ## Architecture
 

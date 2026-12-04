@@ -14,6 +14,7 @@
 #       - install
 #       - request
 #       - security_key
+#       - appliance
 #       - approve
 #       - revoke
 #       - scrub_log
@@ -102,8 +103,17 @@ sca() {
 
   # fail if sca_config is not present, otherwise load it
   if [ ! -f ${config_file} ]; then
-    if [ ! -z $verb ] && [ $verb != config ] && [ $verb != scrub_log ] && [ ! -z $2 ] && [ $2 != create ]; then
-      error "the sca configuration file ${config_file} doesn't
+    # install (the bootstrap command) and completion (only prints a script)
+    # need no configuration, whatever their options. nor do security_key
+    # openpgp_ssh and openpgp_git, which use gpg (and git) and no CA settings;
+    # every other security_key command does.
+    case "$verb" in
+      config|scrub_log|appliance|install|completion ) ;;
+      * )
+        if [ -n "$verb" ] && [ -n "$2" ] && [ "$2" != create ] && \
+            ! { [ "$verb" = security_key ] && \
+                { [ "$2" = openpgp_ssh ] || [ "$2" = openpgp_git ]; }; }; then
+          error "the sca configuration file ${config_file} doesn't
 exist. if this is the first time run, make sure to run
 
   sca config create all
@@ -115,7 +125,9 @@ otherwise,
 exiting.
 
 " 1
-    fi
+        fi
+        ;;
+    esac
     log_detailed "sca: configuration file ${config_file} doesn't exist but creating it now."
   else
     log_detailed "sca: ${config_file} found. loading config from it."
@@ -125,23 +137,28 @@ exiting.
   log_detailed "sca: OPTS=${OPTS}"
   # eval set -- "$OPTS"
 
+  local rc=0
   case "$verb" in
-    create|display|export|import|init|request|security_key|approve|revoke|scrub_log|config|list|completion|install|test)
+    create|display|export|import|init|request|security_key|appliance|approve|revoke|scrub_log|config|list|completion|install|test)
       shift
-      log_detailed "sca: calling function for the verb $verb "$@""
+      # only the verb and the subcommand: the rest of argv can hold a secret
+      # (export p12 -p <password>), and each subcommand logs what it parsed.
+      log_detailed "sca: calling function for the verb ${verb} ${1}"
       if [ $verb == 'export' ]; then eval ${verb}_ "${@@Q}"; else eval $verb "${@@Q}"; fi
+      rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
-        invalid value '$verb' for first argument - the command.
-        supported commands are 'create' 'display' 'export' 'import' 'init' 'install'
-        'request' 'security_key' 'approve' 'revoke' 'scrub_log' 'completion' 'test'.
+invalid value '$verb' for first argument - the command.
+supported commands are 'create' 'display' 'export' 'import' 'init' 'install'
+'request' 'security_key' 'appliance' 'approve' 'revoke' 'scrub_log' 'completion'
+'test'.
 ____EOM
       error "$message" 1
       ;;
   esac
-  log_detailed "sca:  finish (verb=${verb})"
-  return 0
+  log_detailed "sca:  finish (verb=${verb}, rc=${rc})"
+  return $rc
 }
 sca_help() {
   cat <<'SCA_HELP'
@@ -155,15 +172,16 @@ SCA_HELP
 #
 # parameters
 #   message
-#     message to display
+#     message to print on stderr, verbatim (line breaks, spacing and glob
+#     characters kept), followed by a newline
 #   exit_code
 #     exit code to use when exiting the program
 #
 error() {
-  message=$1
-  exit_code=$2
-  >&2 echo $1
-  exit $2
+  local message=$1
+  local exit_code=$2
+  printf '%s\n' "$message" >&2
+  exit "$exit_code"
 }
 ################################################################################
 # resolve relative subfolder
@@ -191,21 +209,24 @@ get_relative_subfolder() {
    log_extreemly_detailed "get_relative_subfolder finish (__resultvar=${__resultvar},__ref_parent_folder=${__ref_parent_folder},__file_fullpath=${__file_fullpath})"
 }
 log_extreemly_detailed() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == vvv* ]] && log "${message}" || true
 }
 log_detailed() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == vv* ]] && log "${message}" || true
 }
 log_verbose() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == v* ]] && log "${message}" || true
 }
 # a credential must never reach the log. the redaction happens here rather than
 # at each log_* call site, because this is the single point every one of them
 # funnels through -- which also covers call sites nobody has written yet.
 # the case test keeps the sed fork off the overwhelming majority of lines.
+# the last five rules match only the lines older versions wrote with the raw
+# argv of 'export p12' and 'display p12' (-p, -lp<pw>, --pass[word][=]), so
+# scrub_log can clean the p12 password out of an existing log.
 redact_secrets() {
   sed -E \
     -e 's/(pin-value=)[^"[:space:];]+/\1<REDACTED>/g' \
@@ -213,10 +234,15 @@ redact_secrets() {
     -e 's/(OPENSSL_PKCS11_PIN=)[^"[:space:]]+/\1<REDACTED>/g' \
     -e 's/(--key=)"?[0-9a-fA-F]{16,}"?/\1<REDACTED>/g' \
     -e 's/(-k[[:space:]]+)[0-9a-fA-F]{16,}/\1<REDACTED>/g' \
-    -e "s/(key is set,? ')[0-9a-fA-F]{16,}'/\\1<REDACTED>'/g"
+    -e "s/(key is set,? ')[0-9a-fA-F]{16,}'/\\1<REDACTED>'/g" \
+    -e 's/(calling function for the verb (export|display) p12 ([^[:space:]]+ )*(--p[a-z]*|-[hl]*p)[[:space:]]+)[^[:space:]]+/\1<REDACTED>/' \
+    -e 's/(calling function for the verb (export|display) p12 ([^[:space:]]+ )*(--p[a-z]*=|-[hl]*p))[^[:space:]]+/\1<REDACTED>/' \
+    -e 's/(display: start \(document_type=p12, entity=(--p[a-z]*|-[hl]*p), entity_id=).+\)$/\1<REDACTED>)/' \
+    -e 's/((display|export_): (start|finish) \(document_type=p12, entity=(--p[a-z]*=|-[hl]*p)).+(, (entity_id|rc)=[^,]*\))$/\1<REDACTED>\5/' \
+    -e 's/(export_: start \(document_type=p12, entity=(--p[a-z]*=|-[hl]*p)).+\)$/\1<REDACTED>)/'
 }
 log() {
-  message="${@}"
+  local message="${@}"
   case "${message}" in
     *pin-value=*|*"pass:"*|*OPENSSL_PKCS11_PIN=*|*--key=*|*"-k "*|*"key is set"*)
       message=$(printf '%s' "${message}" | redact_secrets)

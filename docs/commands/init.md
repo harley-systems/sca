@@ -24,8 +24,6 @@ init_options:
 
 allowed values for the system are:
 
-  - yubikey        - initialize yubikey hardware security module - first time
-                     initialization
   - openssl_ca_db  - initialize OpenSSL database
   - sca_usb_stick  - initalize sca usb stick
   - demo           - initialize demo certificate authority
@@ -43,7 +41,6 @@ initialization.
 - [demo](#sca-init-demo) - initialize demo certificate authority
 - [openssl_ca_db](#sca-init-openssl_ca_db) - initialize OpenSSL database
 - [sca_usb_stick](#sca-init-sca_usb_stick) - initalize sca usb stick
-- [yubikey](#sca-init-yubikey) - initialize yubikey hardware security module - first time initialization
 
 ---
 
@@ -146,7 +143,7 @@ already available.
 **Syntax**
 
 ```text
-sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [<ubuntu_version_id>]
+sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [<ubuntu_version_id>]
 
 init_options:
 
@@ -189,6 +186,17 @@ sca_usb_stick_options:
                                   per ubuntu_version_id in the ~/.sca/downloads/
                                   folder, and to reuse it in the next runs once
                                   it matches the signed SHA256SUMS.
+  -b, --board <board>           - optional, the board the image is for.
+                                  pc (the default): the ubuntu desktop iso
+                                  image for an x86 pc.
+                                  rock64: the armbian image for a PINE64
+                                  ROCK64, built on the same ubuntu release.
+                                  it boots from a microSD card as written; to
+                                  boot it from a usb stick, see
+                                  docs/usb-boot-on-arm.md. -t and -i are not
+                                  supported with it.
+                                  any other board fails, listing the supported
+                                  ones.
   -n, --no-cache                - optional flag.
                                   default value is false.
                                   switches off all caching. suitable for one
@@ -204,8 +212,8 @@ ubuntu cd image signing key bundled in sca. An image already in ~/.sca/downloads
 is checked the same way. Any failed check stops the command before anything is
 mounted. Any other ubuntu version id is rejected.
 
-The sca usb stick image is built on, and only on, an ubuntu host of the same
-version, 26.04-resolute. On any other host the command fails before
+The sca usb stick image is built on, and only on, an x86_64 ubuntu host of the
+same version, 26.04-resolute. On any other host the command fails before
 downloading anything.
 
 The sca iso image is written to ~/.sca/downloads/ next to the original ubuntu
@@ -215,16 +223,39 @@ recorded options match the ones requested. Otherwise - including an image built
 before sca recorded its options - the command fails, printing the options the
 image has and the ones requested, and leaves the image alone. Remove the image
 and its options file to build a new one. A test image (-t) is always rebuilt.
+
+With --board rock64, the image is the armbian minimal image of the ROCK64
+pinned in sca for the same ubuntu release,
+Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.img.xz,
+from its github release at https://github.com/armbian/community/releases.
+Armbian publishes no checksum and no signature for it, so sca pins its size
+and sha256 and checks both on every run: an image that does not match stops
+the command. An image already in ~/.sca/downloads/ under that name, from an
+earlier run or put there by hand, is used without any download. The packages
+are downloaded for arm64 from ports.ubuntu.com, and sca, its configuration and
+the packages are copied into the root file system of the image, which also
+gets the appliance settings of docs/air-gapped-appliance.md: the fake-hwclock
+units masked, the journal kept on disk and armbian-ramlog disabled. The sca image is written next to the
+armbian image as <armbian image>.sca.img, so its name carries the armbian
+build it was made from, for example
+Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img.
 ```
 
 Creates a bootable Ubuntu live USB with sca pre-installed for air-gapped root CA operations.
 
 **Ubuntu version:** `26.04-resolute` only (the default). The image is built on an
-Ubuntu 26.04 host only; any other version id or host fails with an error. The
+x86_64 Ubuntu 26.04 host only; any other version id or host fails with an error. The
 stick bundles OpenSSL 3.5, pkcs11-provider 1.2, OpenSC 0.27, pcscd/libccid,
 yubico-piv-tool and ykcs11 2.7, yubikey-manager 5.8, and GnuPG with scdaemon
 2.4, all from the Ubuntu 26.04 archive. See
 [Tools on the stick](../air-gapped-operations.md#tools-on-the-stick).
+
+**The sca on the stick:** the stick ships `~/bin/sca` and generates its bash
+completion from it, so it works after either `make deploy` (default
+`INSTALL_DIR`) or `sca install`. If `~/bin/sca` is missing, the command fails
+before downloading anything. `make deploy` writes the host's completion to
+`$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`),
+`sca install` to `~/bin/sca_completion`; neither file is used by the stick.
 
 **Reusing a built image:** an existing image is reused only if its
 `<image>.options` file matches the `-y`, `-i` and `-x` options requested;
@@ -245,56 +276,23 @@ sca init sca_usb_stick --yubikey-support
 sudo dd bs=4M if=~/.sca/downloads/ubuntu-26.04.1-desktop-amd64.sca.iso of=/dev/sdX conv=fdatasync
 ```
 
+**ARM boards:** `--board rock64` builds the image for a PINE64 ROCK64 from
+the latest Armbian minimal image of the same Ubuntu release, checked against
+its published sha256 and its detached signature by the Armbian image signing
+key (`DF00 FAF1 C577 104B 50BF 1D00 93D6 889F 9F0E 78D5`, bundled in sca). The
+image boots from a microSD card as written; booting it from a USB stick needs
+U-Boot in the board's SPI flash first, see
+[USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
+settings of [the air-gapped appliance](../air-gapped-appliance.md):
+`fake-hwclock` masked, a persistent journal and `armbian-ramlog` disabled.
+`--test-image` and `--include-apt-mirror` are not supported with it.
+
+```bash
+# Create the ROCK64 image with YubiKey support
+sca init sca_usb_stick --yubikey-support --board rock64
+
+# Write it to a microSD card (replace sdX with your card's device)
+sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
+```
+
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.
-
----
-
-## sca init yubikey
-
-```text
-The initialize yubikey command help
-
-The initialize yubikey command is used for initializing a security hardware device
-from Yubico company called yubikey.
-
-The initialization is necessary only in first time use of the key in case it was
-previously uninitialized. The key comes pre-initialized with publicly known
-credentials and therefore needs re-creating of all it's access keys:
-  - management key
-  - pin key
-  - puk key
-
-Those are automatically changed from default factory preset to randomly generated
-and saved values.
-
-It is recommended to issue init command every now and then with --roll-keys option
-so that you refresh the stale access passwords for a yubikey.
-
-IMPORTANT: In case you have already initialized yubikey, you will need to
-configure the above mentioned keys by setting the content of the related entity
-hw key configuration settings.
-```
-
-**Syntax**
-
-```text
-sca [<sca_options>] init [<init_options>] yubikey <yubikey_options>
-
-init_options:
-
-  -h, --help      - print this help
-
-yubikey_options:
-
-  -h, --help      - print this help
-  -r, --roll-keys - roll yubikey management key, pin and puk by changing the old
-                    values with newly randomized ones
-```
-
-**See also**
-
-```text
-See yubico web site for more information on their products.
-```
-
-See also [`sca security_key init`](security_key.md#sca-security_key-init), which also supports `--device`.

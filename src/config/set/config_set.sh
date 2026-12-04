@@ -9,9 +9,40 @@ config_set_persist() {
   local var_name="$1"
   local value="$2"
   if [ -n "$config_file" ] && [ -f "$config_file" ]; then
-    sed -i "s/^export ${var_name}_default=.*/export ${var_name}_default=${value}/" "$config_file"
+    # quoted for sourcing and escaped for sed, so the value is saved as given
+    local line="export ${var_name}_default=$(printf %q "${value}")"
+    if grep -q "^export ${var_name}_default=" "$config_file"; then
+      sed -i "s/^export ${var_name}_default=.*/$(common_sed_escape_for_substitute "${line}")/" "$config_file"
+    else
+      # a config written by an older sca may lack the setting, so add it
+      printf '%s\n' "${line}" >> "$config_file"
+    fi
     log_detailed "config_set_persist: updated ${var_name}_default=${value} in ${config_file}"
   fi
+}
+
+################################################################################
+# refuse a key algorithm or security key setting that would make the entity's
+# key impossible to create, before anything is exported or saved
+#
+# parameters
+#   entity - the entity being set
+#   key    - the setting name (without the entity prefix)
+#   value  - the new value
+#
+config_set_check_key_algo() {
+  local entity="$1"
+  local key="$2"
+  local value="$3"
+  local algo use_security_key
+  algo=$(common_key_algo_of "$entity")
+  use_security_key=$(eval echo \$${entity}_use_security_key)
+  case "$key" in
+    algo ) algo="$value" ;;
+    use_security_key ) use_security_key="$value" ;;
+    * ) return ;;
+  esac
+  common_key_algo_check "$entity" "$algo" "$use_security_key"
 }
 
 ################################################################################
@@ -24,8 +55,8 @@ config_set_persist() {
 #
 config_set() {
 
-  OPTS=`getopt -o h --long help -n 'config set' -- "$@"`
-  if [ $? != 0 ] ; then error "failed parsing options. use sca config set -h for help." 1; fi
+  local OPTS
+  OPTS=$(getopt -o h --long help -n 'config set' -- "$@") || error "failed parsing options. use sca config set -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "${1}" in
@@ -49,12 +80,12 @@ config_set() {
   case "$setting_name" in
     ca|subca|user|host|service)
       log_detailed "config_set: parameters $@"
-      eval config_set_$setting_name $@
+      config_set_"$setting_name" "$@"
       ;;
     *)
     read -r -d '' message <<- ____EOM
-      invalid value '$setting_name' for setting_name (first) argument.
-      supported values are 'ca' 'subca' 'user' 'host' 'service'.
+invalid value '$setting_name' for setting_name (first) argument.
+supported values are 'ca' 'subca' 'user' 'host' 'service'.
 ____EOM
     error "$message" 1
     ;;
@@ -77,11 +108,12 @@ SCA_HELP
 #
 config_set_ca() {
   # Check if first arg looks like a setting name (contains underscore or known setting)
-  local known_settings="name caps_name domain bits use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
-  if echo "$known_settings" | grep -qw "$1"; then
+  local known_settings="name caps_name domain bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode: config set ca <key> <value>
     local key="$1"
     local value="$2"
+    config_set_check_key_algo ca "$key" "$value"
     if [ "$key" = "name" ] || [ "$key" = "caps_name" ] || [ "$key" = "domain" ]; then
       # These are global settings without ca_ prefix
       export "$key"="$value"
@@ -110,11 +142,12 @@ config_set_ca() {
 #   OR positional: subca subca_name subca_surname subca_given_name subca_initials (legacy)
 #
 config_set_subca() {
-  local known_settings="subca name surname given_name initials use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
-  if echo "$known_settings" | grep -qw "$1"; then
+  local known_settings="subca name surname given_name initials bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
     local value="$2"
+    config_set_check_key_algo subca "$key" "$value"
     if [ "$key" = "subca" ]; then
       export subca="$value"
       config_set_persist "subca" "$value"
@@ -125,11 +158,11 @@ config_set_subca() {
     log_detailed "config_set_subca: set ${key}=${value}"
   else
     # legacy positional mode
-    export subca=${1:-$subca}
-    export subca_name=${2:-$subca_name}
-    export subca_surname=${3:-$subca_surname}
-    export subca_given_name=${4:-$subca_given_name}
-    export subca_initials=${5:-$subca_initials}
+    export subca="${1:-$subca}"
+    export subca_name="${2:-$subca_name}"
+    export subca_surname="${3:-$subca_surname}"
+    export subca_given_name="${4:-$subca_given_name}"
+    export subca_initials="${5:-$subca_initials}"
     log_detailed "config_set_subca: subca:$1 subca_name:$2 subca_surname:$3 subca_given_name:$4 subca_initials:$5"
     config_set_persist "subca" "$subca"
     config_set_persist "subca_name" "$subca_name"
@@ -147,11 +180,12 @@ config_set_subca() {
 #   OR positional: user user_name user_surname user_given_name user_initials (legacy)
 #
 config_set_user() {
-  local known_settings="user name surname given_name initials use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
-  if echo "$known_settings" | grep -qw "$1"; then
+  local known_settings="user name surname given_name initials bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
     local value="$2"
+    config_set_check_key_algo user "$key" "$value"
     if [ "$key" = "user" ]; then
       export user="$value"
       config_set_persist "user" "$value"
@@ -162,11 +196,11 @@ config_set_user() {
     log_detailed "config_set_user: set ${key}=${value}"
   else
     # legacy positional mode
-    export user=${1:-$user}
-    export user_name=${2:-$user_name}
-    export user_surname=${3:-$user_surname}
-    export user_given_name=${4:-$user_given_name}
-    export user_initials=${5:-$user_initials}
+    export user="${1:-$user}"
+    export user_name="${2:-$user_name}"
+    export user_surname="${3:-$user_surname}"
+    export user_given_name="${4:-$user_given_name}"
+    export user_initials="${5:-$user_initials}"
     log_detailed "config_set_user: user:$1 user_name:$2 user_surname:$3 user_given_name:$4 user_initials:$5"
     config_set_persist "user" "$user"
     config_set_persist "user_name" "$user_name"
@@ -184,11 +218,12 @@ config_set_user() {
 #   OR positional: host (legacy)
 #
 config_set_host() {
-  local known_settings="host use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
-  if echo "$known_settings" | grep -qw "$1"; then
+  local known_settings="host bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
     local value="$2"
+    config_set_check_key_algo host "$key" "$value"
     if [ "$key" = "host" ]; then
       export host="$value"
       config_set_persist "host" "$value"
@@ -199,7 +234,7 @@ config_set_host() {
     log_detailed "config_set_host: set ${key}=${value}"
   else
     # legacy positional mode
-    export host=${1:-$host}
+    export host="${1:-$host}"
     log_detailed "config_set_host: host:$1"
     config_set_persist "host" "$host"
   fi
@@ -213,11 +248,12 @@ config_set_host() {
 #   OR positional: service (legacy)
 #
 config_set_service() {
-  local known_settings="service use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
-  if echo "$known_settings" | grep -qw "$1"; then
+  local known_settings="service bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode
     local key="$1"
     local value="$2"
+    config_set_check_key_algo service "$key" "$value"
     if [ "$key" = "service" ]; then
       export service="$value"
       config_set_persist "service" "$value"
@@ -228,7 +264,7 @@ config_set_service() {
     log_detailed "config_set_service: set ${key}=${value}"
   else
     # legacy positional mode
-    export service=${1:-$service}
+    export service="${1:-$service}"
     log_detailed "config_set_service: service:$1"
     config_set_persist "service" "$service"
   fi

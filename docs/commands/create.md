@@ -242,9 +242,10 @@ The create key command help
 
 Creation of private key for provided entity and according to it's configuration
 
-Each entity has it's own configuration for the number of bits to
-use, weather to store the key on security hardware key device, which slot to use
-and similar.
+Each entity has it's own configuration for the key algorithm (<entity>_algo:
+rsa, ec-p256, ec-p384, ed25519 or ml-dsa-44/65/87), the number of bits to use
+for rsa, weather to store the key on security hardware key device, which slot to
+use and similar. a YubiKey holds only rsa, ec-p256 and ec-p384 keys.
 
 In case the key file exists, the program will exist with error unless -f or --force
 flags were specified.
@@ -269,7 +270,8 @@ key_options:
   --format <format>       - private key file format. allowed values are:
                               pkcs1 - traditional RSA format
                                       (-----BEGIN RSA PRIVATE KEY-----),
-                                      needed by e.g. StrongSwan on OpenWRT
+                                      needed by e.g. StrongSwan on OpenWRT.
+                                      rsa keys only
                               pkcs8 - (-----BEGIN PRIVATE KEY-----)
                             when not given, openssl's default is used
                             (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).
@@ -290,6 +292,9 @@ For additional information on using yubikey for the first time, see help for
 yubikey initalization by issuing command:
 
   'sca security_key init --help'
+
+For an entity on a yubikey, run 'sca security_key init <entity>' first:
+create key needs the management key it saves, and stops until it exists.
 ```
 
 **Examples:**
@@ -298,8 +303,16 @@ yubikey initalization by issuing command:
 # Create a new service private key
 sca create key service
 
-# Create the key in PKCS#1 format (BEGIN RSA PRIVATE KEY), e.g. for StrongSwan on OpenWRT
+# Create an RSA key in PKCS#1 format (BEGIN RSA PRIVATE KEY), e.g. for StrongSwan
+# on OpenWRT. pkcs1 is RSA-only, and new configs default to EC keys
+sca config set service algo rsa
+sca config set service bits 3072
 sca create key --format pkcs1 service
+
+# Create an Ed25519 key for the root CA (kept in software)
+sca config set ca use_security_key false
+sca config set ca algo ed25519
+sca create key ca
 ```
 
 ---

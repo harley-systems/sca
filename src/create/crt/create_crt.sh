@@ -12,10 +12,8 @@
 #
 create_crt() {
   local force=false
-  local OPTS=`getopt -o hf --long help,force -n 'create crt' -- "$@"`
-  if [ $? != 0 ] ; then
-    error "failed parsing options. use sca create crt -h for help." 1;
-  fi
+  local OPTS
+  OPTS=$(getopt -o hf --long help,force -n 'create crt' -- "$@") || error "failed parsing options. use sca create crt -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -84,7 +82,7 @@ create_crt() {
   if [ -f "$sign_by_entity_key_file" ] && [ "$sign_by_entity_use_security_key" != true ]; then
     log_detailed "create_crt: signing with the key file $sign_by_entity_key_file"
     # if so, use it to issue signed certificate
-    openssl_command="$redirect_err openssl ca \
+    openssl_command="openssl ca \
       -name $sign_by_entity \
       -batch \
       -create_serial \
@@ -98,9 +96,13 @@ create_crt() {
     # check if the signing entity (sign_by_entity) is configured to be stored in hw device
     if [ $sign_by_entity_use_security_key = true ]; then
       log_detailed "create_crt: signing with the security key configured for '$sign_by_entity'"
+      require_pkcs11_library opensc_pkcs11_module
       local sign_by_entity_security_key_type=$(eval echo \$${sign_by_entity}_security_key_type)
       local sign_by_entity_pkcs11_id=$(eval echo \${${sign_by_entity}_pkcs11_id})
-      local security_key_opensc_reader_slot_number=$(security_key_wait_for $sign_by_entity)
+      # local on its own line: on the same line it would mask wait_for's exit
+      # status, and a timeout would run on with an empty reader number.
+      local security_key_opensc_reader_slot_number
+      security_key_opensc_reader_slot_number=$(security_key_wait_for "$sign_by_entity") || exit $?
       # TODO: see if below is bullshit or needed. this mapping looks stinky - i don't believe that the opensc slot number retrieved above relates to the p11tools token index.
       readarray slot_map < <( p11tool --list-tokens | grep -oP "(?<=URL: ).*" )
       log_detailed "create_crt: slot_map retrieved. there are ${#slot_map[@]} items."
@@ -119,7 +121,7 @@ create_crt() {
       # auto-loaded from the OpenSSL config to avoid an EVP regression).
       export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
       warn_yubikey_touch_expected $sign_by_entity
-      openssl_command="$redirect_err openssl ca \
+      openssl_command="openssl ca \
         -name $sign_by_entity \
         -batch \
         -create_serial \
@@ -178,12 +180,8 @@ create_crt() {
   #   > ${service_key_file_prefix}bundle-crt.pem
 
   log_verbose "$openssl_command"
-  if [ -n "$entity_pin" ]; then
-    eval "$openssl_command" <<< "$entity_pin"
-  else
-    eval "$openssl_command"
-  fi
-  [ ! "$?" = "0" ] && error "create_crt: error while running the openssl command." 1
+  run_openssl_command "$openssl_command" "$entity_pin" || \
+    openssl_command_error "create_crt: error while running the openssl command."
 
   # if [ $should_upload_to_security_key = true ]; then
   #   local use_force=''

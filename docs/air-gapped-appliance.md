@@ -18,6 +18,7 @@ choice knowingly.
 2. [Design decisions](#2-design-decisions)
 3. [Bill of materials](#3-bill-of-materials)
 4. [Assembly and details](#4-assembly-and-details)
+5. [Checking the appliance: `sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify)
 
 ## 1. Board revisions
 
@@ -440,6 +441,203 @@ running. A CA session takes minutes, so that is dozens of sessions per charge.
 
 The case and the power bank stacked come to about **92 x 61 x 54 mm**: roughly
 a deck of cards in footprint, and three decks thick.
+
+### 4.6 Persistent journal
+
+**Symptom:** however many times the board has booted, the journal only knows
+the current boot:
+
+```
+$ journalctl --list-boots
+IDX BOOT ID                          FIRST ENTRY                  LAST ENTRY
+  0 483669c3b8af44df89719a173c6beb07 Fri 2026-11-06 14:47:44 IST  Fri 2026-11-06 15:12:03 IST
+```
+
+**Cause:** Armbian sets `Storage=volatile` in `/etc/systemd/journald.conf`, so
+journald keeps the journal in `/run/log/journal`, in RAM, and it is gone at
+every power-off. `/var/log/journal/` may well exist, empty: the directory does
+not make the journal persistent, the `Storage=` setting does.
+
+**Why it matters for a CA:**
+
+- **Audit trail.** Key generation, signing, PIN changes and failed
+  authentications are what you want to still be able to read next month. A
+  volatile journal forgets every ceremony when the power goes.
+- **Diagnosis.** Every fault in [4.1](#41-the-ds3231-rtc) was found from
+  journal lines (`rtc-ds1307 0-0068: setting system clock to …`), and some of
+  them were only visible because the board had not rebooted yet.
+- **The `power cut` row.** [`sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify)
+  compares this boot's clock with the end of the previous boot. With no
+  previous boot in the journal there is nothing to compare, and the row reads
+  `skipped`.
+
+**Fix:** a journald drop-in that keeps the journal on disk, with a bounded
+size:
+
+```bash
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/zz-sca-appliance.conf <<'CONF'
+[Journal]
+Storage=persistent
+SystemMaxUse=64M
+SystemMaxFileSize=8M
+CONF
+sudo systemctl restart systemd-journald
+```
+
+`Storage=persistent` creates `/var/log/journal` itself. `SystemMaxUse=64M`
+caps the journal on the stick, and `SystemMaxFileSize=8M` makes journald
+rotate in small files, so it can drop the oldest one at a time rather than
+most of the journal at once. A CA appliance logs a few lines per session, so
+64M holds years of ceremonies while bounding flash wear.
+
+Drop-ins are read in alphabetical order and the last one wins, hence the `zz-`
+prefix. Check that no other file overrides `Storage=`:
+
+```bash
+systemd-analyze cat-config systemd/journald.conf | grep -E '^# /|Storage=|SystemMax'
+```
+
+**Armbian ramlog (verified on hardware, 2026-11-07).** Armbian normally runs
+`armbian-ramlog`, which keeps `/var/log` on a zram disk and copies it to
+`/var/log.hdd` only periodically and at a clean shutdown. A persistent journal
+under it would still lose everything since the last copy at a **power cut**,
+which is exactly the case that matters. Check:
+
+```bash
+findmnt /var/log
+zramctl
+```
+
+On the ROCK64 with the stock Armbian image ([#108](https://github.com/harley-systems/sca/issues/108)),
+`findmnt /var/log` showed `/dev/zram1` as the source, and `zramctl` listed
+`/dev/zram1` at 50 M: the journal was in RAM, so this step is required, not
+optional.
+
+If the source is a `zram` device, disable ramlog and reboot:
+
+```bash
+sudo sed -i 's/^ENABLED=.*/ENABLED=false/' /etc/default/armbian-ramlog
+sudo reboot
+```
+
+ramlog exists to spare flash from a busy server's logs. An appliance that is
+switched on for a few minutes per ceremony writes little, and the size limits
+above bound it; keeping the log is worth more than that wear.
+
+**Check:** after the next reboot, `findmnt /var/log` shows no zram, and
+`journalctl --list-boots` lists more than one boot. journald writes to disk
+every `SyncIntervalSec` (5 minutes by default), so after a power cut the
+previous boot's last entry on disk can be a few minutes before the actual cut.
+That only makes the `power cut` row more lenient by those minutes; it never
+fails a good clock.
+
+## 5. Checking the appliance: `sca appliance verify`
+
+Every step in [4.1](#41-the-ds3231-rtc) can fail **silently**: the board boots,
+the time looks right, and nothing reports an error. `sca appliance verify`
+checks for each of those failures in one run, prints one row per check and
+exits non-zero if any check fails, so it can also be used from a script:
+
+```bash
+sudo sca appliance verify      # or as a member of the systemd-journal group
+sca appliance info             # the raw values behind every row, always exits 0
+```
+
+Neither command changes anything on the appliance or needs an sca
+configuration.
+Root, or the `systemd-journal` group, is needed only to read the kernel log.
+Without it, the `power cut` row fails and says how to fix it; it never passes
+silently.
+
+A check that applies but could not run this time reads `skipped`. That is not
+a failure, so it does not change the exit status, and it is not a pass either.
+Only the `power cut` row can be skipped, when the journal holds no previous
+boot. That happens on every boot while the journal is volatile
+(`journal is volatile: kept in /run/log/journal`) or `/var/log` is on zram
+(`journal is in RAM: /var/log is on zram`), and on the first boot after
+[Persistent journal](#46-persistent-journal) is set up
+(`no previous boot in the journal`).
+
+### 5.1 What each check catches
+
+Five checks read only `/proc`, `/sys`, systemd and the journal, so they work
+the same on every platform. The sixth, `boot`, is the one check that comes from
+the platform profile. On a platform that boots USB out of the box
+(`boot_prep=none`, an x86 mini PC) there is nothing to check, and the row shows
+`n/a - platform boots USB natively` rather than a failure.
+
+| Row | Reads | Fails when | The trap |
+|-----|-------|------------|----------|
+| `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
+| `root` | `findmnt /`, `lsblk -o PKNAME,TRAN` | the root file system is not on a USB disk | The board quietly booted the microSD card or eMMC |
+| `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row lists every RTC | [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0); [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0` |
+| `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
+| `hwclock` | `systemctl is-enabled` | a `fake-hwclock` unit is neither masked nor absent | [Clock walks backwards at boot](#clock-walks-backwards-at-boot-remove-fake-hwclock) |
+| `power cut` | `journalctl -k -b 0`, `journalctl -b -1` | the time the kernel read from `rtc0` at boot is earlier than the previous boot's last log entry, or the line is missing. `skipped`, not failed, when the journal holds no previous boot: see [Persistent journal](#46-persistent-journal) | The RTC lost time while the power was off: a flat or missing cell, on the DS3231 or in a mini PC's CMOS |
+
+### 5.2 Platform profiles, and what is verified
+
+What differs between platforms lives in a platform profile,
+`src/appliance/platforms/<platform>.conf`: how the platform is detected (the
+device tree's `compatible` on an ARM board, the `arch` on x86), the `boot`
+probe, the RTC's name, the units to mask, and what `sca appliance init` will
+need later: the `arch` and base image, the boot preparation (`boot_prep`), the
+kind of RTC (`rtc`: `builtin` or `i2c-ds3231`) and how it is enabled, the I2C
+bus, and whether the boot preparation is **irreversible**. Adding a platform is
+adding a file, and `--platform` names one when detection is not wanted.
+`sca appliance init` is not implemented yet; `sca appliance info` shows those
+values.
+
+| `boot_prep` | Platform | Profile |
+|-------------|----------|---------|
+| `none` | x86 mini PC: boots today's `sca init sca_usb_stick` stick out of the box | `x86` (unverified) |
+| `uboot-spi` | ROCK64: U-Boot written into SPI flash | `rock64` (verified, see below) |
+| `rpi-eeprom` | Raspberry Pi 4/5: `BOOT_ORDER` in the SPI EEPROM | `raspberrypi` (unverified) |
+| `rpi-otp` | Raspberry Pi 3: a one-time-programmable bit, **irreversible** | none yet |
+
+| Row | `rock64` | `raspberrypi` | `x86` |
+|-----|----------|---------------|-------|
+| `boot` | Verified on hardware, 2026-11-06: U-Boot from SPI reports `2026.04`, from microSD `2026.04_armbian-…` ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal: `vcgencmd bootloader_config`, USB (`4`) read before SD (`1`) in `BOOT_ORDER` | `n/a`: no boot preparation |
+| `root` | Verified on hardware, 2026-11-07: `/` on `/dev/sda1` over USB with the microSD removed ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal | Proposal: the live stick's medium, `/cdrom`, on a USB disk |
+| `rtc` | Verified on hardware, 2026-11-06 ([4.1](#41-the-ds3231-rtc)) | Proposal: `dtoverlay=i2c-rtc,ds3231`, on `i2c-1` | Proposal: the built-in CMOS clock, `rtc_cmos`. None of the DS3231 work applies; the trap is a dead CMOS cell |
+| `clock` | Verified on hardware, 2026-11-06: acceptance test with the network disconnected | Proposal | Proposal |
+| `hwclock` | Verified on hardware, 2026-11-06: the three units masked | Proposal: Raspberry Pi OS ships `fake-hwclock` too | Proposal: Ubuntu does not ship `fake-hwclock`, and an absent unit passes |
+| `power cut` | Verified on hardware, 2026-11-06: the [acceptance test](#acceptance-test). Again on 2026-11-07: after about five minutes unpowered, the clock came from the DS3231 500 s after the previous boot's last journal entry | Proposal | Proposal |
+
+"Verified" means the state the row expects was set up and observed on that
+board. `sca appliance verify` itself has run on the ROCK64 booted from a USB
+stick ([#108](https://github.com/harley-systems/sca/issues/108)), and against
+simulated readings in `tests/test_appliance_verify.sh`.
+
+The `raspberrypi` profile is a **proposal throughout**: none of it has been run
+on a Raspberry Pi. It covers the Pi 4 and 5, where USB boot is a setting in the
+SPI EEPROM and can be changed back. A Pi 3 would need a profile with
+`boot_prep=rpi-otp`, marked irreversible: there, USB boot burns a
+one-time-programmable bit.
+
+The `x86` profile is a proposal too: nobody has run `sca appliance verify` on a
+mini PC yet. `verify` says so in its first line on both profiles.
+
+**Expect `root` to fail on a ROCK64 that still boots its root from microSD.**
+That is the correct answer, "not yet set up as intended", not a bug. An SD
+card shows no transport.
+
+### 5.3 Bootstrap and recovery medium
+
+A platform with `boot_prep=none` needs none of this: the x86 mini PC boots the
+USB stick directly.
+
+A platform that needs boot preparation cannot boot from USB until that
+preparation has been done on the platform itself. Its first boot has to come
+from a medium its boot ROM can already read, in practice a **microSD card**
+holding the same image as the USB stick. On the ROCK64, that is the microSD
+from which the SPI flash is written ([USB Boot on ARM](usb-boot-on-arm.md#5-route-a-write-spi-from-armbian-on-microsd)).
+
+**Keep that card.** It is also the recovery medium: if the SPI flash ever
+needs to be undone, the recovery with a jumper on header pins 23 and 25 boots
+from it ([USB Boot on ARM, section 7](usb-boot-on-arm.md#7-recovering-from-a-bad-spi-write)).
+Store it in the safe beside the appliance.
 
 ---
 

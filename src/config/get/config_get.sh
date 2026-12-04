@@ -8,8 +8,8 @@
 #
 config_get() {
 
-  OPTS=`getopt -o h --long help -n 'config get' -- "$@"`
-  if [ $? != 0 ] ; then error "failed parsing options. use sca config get -h for help." 1; fi
+  local OPTS
+  OPTS=$(getopt -o h --long help -n 'config get' -- "$@") || error "failed parsing options. use sca config get -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -32,17 +32,69 @@ config_get() {
   case "$setting_name" in
     ca|subca|user|host|service)
       shift
-      eval config_get_$setting_name "$@"
+      config_get_"$setting_name" "$@"
       ;;
     *)
     read -r -d '' message <<- ____EOM
-      invalid value '$setting_name' for setting_name (first) argument.
-      supported values are 'ca' 'subca' 'user' 'host' 'service'.
+invalid value '$setting_name' for setting_name (first) argument.
+supported values are 'ca' 'subca' 'user' 'host' 'service'.
 ____EOM
     error "$message" 1
     ;;
   esac
   log_detailed "config_get: finish (setting_name=${setting_name}, info=$@, config_file=$config_file))"
+}
+################################################################################
+# print the current positional values of `config set <entity>`, NUL-separated,
+# for callers that save and restore them (mapfile -d '' -t arr < <(...))
+#
+# parameters
+#   entity - 'ca' 'subca' 'user' 'host' or 'service'
+#
+config_get_values() {
+  case "$1" in
+    ca)      printf '%s\0' "$name" "$caps_name" ;;
+    subca)   printf '%s\0' "$subca" "$subca_name" "$subca_surname" "$subca_given_name" "$subca_initials" ;;
+    user)    printf '%s\0' "$user" "$user_name" "$user_surname" "$user_given_name" "$user_initials" ;;
+    host)    printf '%s\0' "$host" ;;
+    service) printf '%s\0' "$service" ;;
+  esac
+}
+################################################################################
+# print the subject of another entity's certificate (or, without one, its
+# csr) one RDN per line, '    longName = value', in a format pinned here
+# rather than left to the local openssl's default. prints nothing when the
+# entity has neither.
+#
+# parameters
+#   entity    - 'ca' 'subca' 'user' 'host' or 'service'
+#   entity_id - id of the entity
+#
+config_get_subject() {
+  local entity=$1 entity_id=$2
+  local document
+  document=$(display_crt "${entity}" "${entity_id}")
+  if [ -n "${document}" ]; then
+    printf '%s\n' "${document}" | openssl x509 -noout -subject -nameopt multiline,-esc_msb,utf8
+    return
+  fi
+  document=$(display_csr "${entity}" "${entity_id}")
+  if [ -n "${document}" ]; then
+    printf '%s\n' "${document}" | openssl req -noout -subject -nameopt multiline,-esc_msb,utf8
+  fi
+}
+################################################################################
+# print the value of one field of a subject read on stdin, one RDN per line
+# (as config_get_subject prints it). the field name must match exactly, with
+# or without spaces around '='. prints nothing when the field is missing.
+#
+# parameters
+#   field - long name of the field, e.g. 'name' 'surname' 'givenName'
+#
+config_get_dn_field() {
+  local field=$1
+  sed -n "s/^[[:space:]]*${field}[[:space:]]*=[[:space:]]*//p" | head -n 1 \
+    | sed 's/[[:space:]]*$//'
 }
 config_get_help() {
   cat <<'SCA_HELP'
@@ -70,18 +122,15 @@ config_get_ca() {
 
   log_detailed "config_get_ca: start (ca_id=${ca_id})"
 
-  if [[ -z "$ca_id" ]] || [[ $ca_id == $name ]]; then
-    echo \"$name\" \"$caps_name\"
+  if [[ -z "$ca_id" ]] || [[ "$ca_id" == "$name" ]]; then
+    echo "\"$name\" \"$caps_name\""
   else
-    local ca_document=$(display_crt ca ${ca_id})
-    [ -z "${ca_document}" ] && ca_document=$(display_csr ca ${ca_id})
-    [ -z "${ca_document}" ] && return
-    local ca_name=$(echo "${ca_document}" | grep  'Subject:' | awk 'NF>1{print $NF}' | cut -f 2 -d '@' | cut -f 1 -d '.')
+    local ca_subject=$(config_get_subject ca "${ca_id}")
+    [ -z "${ca_subject}" ] && return
+    local ca_name=$(config_get_dn_field emailAddress <<< "${ca_subject}" | cut -f 2 -d '@' | cut -f 1 -d '.')
     [ -z "${ca_name}" ] && return
-    local ca_caps_name=$(echo "${ca_document}" | grep Subject: | grep -o 'O = .*, OU = ')
-    [ ! -z "${ca_caps_name}" ] && ca_caps_name=${ca_caps_name::-7}
-    [ ! -z "${ca_caps_name}" ] && ca_caps_name=${ca_caps_name:4}
-    echo \"${ca_name}\" \"${ca_caps_name}\"
+    local ca_caps_name=$(config_get_dn_field organizationName <<< "${ca_subject}")
+    echo "\"${ca_name}\" \"${ca_caps_name}\""
   fi
 
   log_detailed "config_get_ca: finished (ca_id=${ca_id})"
@@ -111,21 +160,17 @@ config_get_subca() {
 
   log_detailed "config_get_subca: start (subca_id=${subca_id})"
 
-  if [ -z "$subca_id" ] || [ $subca_id == $subca ]; then
-    echo \"$subca\" \"$subca_name\" \"$subca_surname\" \"$subca_given_name\" \"$subca_initials\"
+  if [ -z "$subca_id" ] || [ "$subca_id" == "$subca" ]; then
+    echo "\"$subca\" \"$subca_name\" \"$subca_surname\" \"$subca_given_name\" \"$subca_initials\""
   else
-    local subca_document=$(display_crt subca ${subca_id})
-    [ -z "${subca_document}" ] && subca_document=$(display_csr subca ${subca_id})
-    [ -z "${subca_document}" ] && return
-    local the_subca_name=$(echo "${subca_document}" | grep Subject: | grep -o 'name = .*, SN = ' | cut -f 3 -d ' ')
-    [ ! -z "${the_subca_name}" ] && the_subca_name=${the_subca_name::-1}
-    local the_subca_surname=$(echo "${subca_document}"  | grep Subject: | grep -o ' SN = .*, GN = ' | cut -f 4 -d ' ')
-    [ ! -z "${the_subca_surname}" ] && the_subca_surname=${the_subca_surname::-1}
-    local the_subca_given_name=$(echo "${subca_document}"  | grep -o ' GN = .*, initials = ' | cut -f 4 -d ' ')
-    [ ! -z "${the_subca_given_name}" ] && the_subca_given_name=${the_subca_given_name::-1}
-    local the_subca_initials=$(echo "${subca_document}"  | grep Subject: | awk 'NF>1{print $NF}' | cut -f 1 -d '@')
+    local subca_subject=$(config_get_subject subca "${subca_id}")
+    [ -z "${subca_subject}" ] && return
+    local the_subca_name=$(config_get_dn_field name <<< "${subca_subject}")
+    local the_subca_surname=$(config_get_dn_field surname <<< "${subca_subject}")
+    local the_subca_given_name=$(config_get_dn_field givenName <<< "${subca_subject}")
+    local the_subca_initials=$(config_get_dn_field initials <<< "${subca_subject}")
     local the_subca=$subca_id
-    echo \"$the_subca\" \"$the_subca_name\" \"$the_subca_surname\" \"$the_subca_given_name\" \"$the_subca_initials\"
+    echo "\"$the_subca\" \"$the_subca_name\" \"$the_subca_surname\" \"$the_subca_given_name\" \"$the_subca_initials\""
   fi
 
 
@@ -156,22 +201,17 @@ config_get_user() {
 
   log_detailed "config_get_user: start (user_id=${user_id})"
 
-  if [ -z "$user_id" ] || [ $user_id == $user ]; then
-    echo \"$user\" \"$user_name\" \"$user_surname\" \"$user_given_name\" \"$user_initials\"
+  if [ -z "$user_id" ] || [ "$user_id" == "$user" ]; then
+    echo "\"$user\" \"$user_name\" \"$user_surname\" \"$user_given_name\" \"$user_initials\""
   else
-    local user_document=$(display_crt user ${user_id})
-    [ -z "${user_document}" ] && user_document=$(display_csr user ${user_id})
-    [ -z "${user_document}" ] && return
-    local the_user_name=$(echo "${user_document}" | grep Subject: | grep -o 'name = .*, SN = ' | cut -f 3 -d ' ')
-    [ ! -z "${the_user_name}" ] && the_user_name=${the_user_name::-1}
-    local the_user_surname=$(echo "${user_document}" | grep Subject: | grep -o ' SN = .*, GN = ' | cut -f 4 -d ' ')
-    [ ! -z "${the_user_surname}" ] && the_user_surname=${the_user_surname::-1}
-    local the_user_given_name=$(echo "${user_document}" | grep -o ' GN = .*, initials = ' | cut -f 4 -d ' ')
-    [ ! -z "${the_user_given_name}" ] && the_user_given_name=${the_user_given_name::-1}
-    local the_user_initials=$(echo "${user_document}" | grep Subject: | grep -o ' initials = .*, C = ' | cut -f 4 -d ' ')
-    [ ! -z "${the_user_initials}" ] && the_user_initials=${the_user_initials::-1}
+    local user_subject=$(config_get_subject user "${user_id}")
+    [ -z "${user_subject}" ] && return
+    local the_user_name=$(config_get_dn_field name <<< "${user_subject}")
+    local the_user_surname=$(config_get_dn_field surname <<< "${user_subject}")
+    local the_user_given_name=$(config_get_dn_field givenName <<< "${user_subject}")
+    local the_user_initials=$(config_get_dn_field initials <<< "${user_subject}")
     local the_user=$user_id
-    echo \"$the_user\" \"$the_user_name\" \"$the_user_surname\" \"$the_user_given_name\" \"$the_user_initials\"
+    echo "\"$the_user\" \"$the_user_name\" \"$the_user_surname\" \"$the_user_given_name\" \"$the_user_initials\""
   fi
 
   log_detailed "config_get_user: finidhed (user_id=${user_id})"
@@ -192,14 +232,13 @@ config_get_host() {
 
   log_detailed "config_get_host: start (host_id=${host_id})"
 
-  if [ -z "$host_id" ] || [ $host_id == $host ]; then
-    echo \"$host\"
+  if [ -z "$host_id" ] || [ "$host_id" == "$host" ]; then
+    echo "\"$host\""
   else
-    local host_document=$(display_crt host ${host_id})
-    [ -z "${host_document}" ] && host_document=$(display_csr host ${host_id})
-    [ -z "${host_document}" ] && return
-    local host_name=$(echo "${host_document}" | grep  'Subject:' | awk 'NF>1{print $NF}')
-    echo \"$host_name\"
+    local host_subject=$(config_get_subject host "${host_id}")
+    [ -z "${host_subject}" ] && return
+    local host_name=$(config_get_dn_field name <<< "${host_subject}")
+    echo "\"$host_name\""
   fi
 
   log_detailed "config_get_host: finished (host_id=${host_id})"
@@ -220,15 +259,13 @@ config_get_service() {
 
   log_detailed "config_get_service: start (service_id=${service_id})"
 
-  if [ -z "$service_id" ] || [ $service_id == $service ]; then
-    echo \"$service\"
+  if [ -z "$service_id" ] || [ "$service_id" == "$service" ]; then
+    echo "\"$service\""
   else
-    local service_document=$(display_crt service ${service_id})
-    [ -z "${service_document}" ] && service_document=$(display_csr service ${service_id})
-    [ -z "${service_document}" ] && return
-
-    local service_name=$(echo "${service_document}" | grep  'Subject:' | awk 'NF>1{print $NF}')
-    echo \"$service_name\"
+    local service_subject=$(config_get_subject service "${service_id}")
+    [ -z "${service_subject}" ] && return
+    local service_name=$(config_get_dn_field name <<< "${service_subject}")
+    echo "\"$service_name\""
   fi
 
   log_detailed "config_get_service: finished (service_id=${service_id})"
