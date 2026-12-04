@@ -11,6 +11,7 @@ started=${SECONDS}
 # /src is read-only and docker mounts /tmp noexec (make runs scripts/build-help.sh
 # directly), so build a copy under /state
 build="$(mktemp -d /state/sca-build.XXXXXX)" || fail "build: no build folder under /state"
+trap 'rm -rf "${build}"' EXIT
 cp -r /src/. "${build}" || fail "build: copying /src"
 make_output="$(make -C "${build}" 2>&1)" || { printf '%s\n' "${make_output}" >&2; fail "build: make"; }
 
@@ -24,16 +25,16 @@ sca() {
   timeout -k 5 60 bash "${build}/build/sca.sh" "$@" < /dev/null
 }
 
-# step NAME ARGS... - run sca ARGS; on failure print its output and fail as NAME
+# step NAME COMMAND... - run COMMAND; on failure print its output and fail as NAME
 step() {
   local name=$1 output status
   shift
-  output="$(sca "$@" 2>&1)"
+  output="$("$@" 2>&1)"
   status=$?
   [ "${status}" -eq 0 ] && return 0
   printf '%s\n' "${output}" >&2
-  [ "${status}" -eq 124 ] && fail "${name}: sca $* timed out after 60 s"
-  fail "${name}: sca $* exited ${status}"
+  [ "${status}" -eq 124 ] && fail "${name}: $* timed out after 60 s"
+  fail "${name}: $* exited ${status}"
 }
 
 # pin_tries - the PIN retries left on the test key, from ykman piv info
@@ -120,6 +121,7 @@ echo "== security_key verify"
 step "verify" sca security_key verify "${device[@]}" subca
 
 echo "== block the PIN, then unblock_pin"
+# yubico-piv-tool has no serial option; the container sees only the test key
 for _ in 1 2 3 4 5; do
   [ "$(pin_tries)" = 0 ] && break
   yubico-piv-tool -a verify-pin -P "${wrong_pin}" > /dev/null 2>&1
