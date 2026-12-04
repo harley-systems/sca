@@ -196,8 +196,8 @@ ____EOM
 "using up a retry on the others. unplug all but $serial and rerun." 1
 
   # the PIN file whatever the entity's PIN policy: ssh-add -s always logs in,
-  # so get_yubikey_pin_file_parameter, which is gated on the policy, would
-  # leave the user prompted for a PIN sca has
+  # so the user would be prompted for a PIN sca has (the same rule as
+  # get_yubikey_pin_file_parameter)
   local pin_file_name="${entity}_yubikey_pin_file"
   local pin_file="${!pin_file_name}"
   [ -s "$pin_file" ] || pin_file=''
