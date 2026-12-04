@@ -337,8 +337,8 @@ You should see:
 # The certificate should chain back to the root CA
 openssl verify \
   -CAfile ~/.sca/keys/mycompany/mycompany-ca-crt.pem \
-  -untrusted ~/.sca/keys/mycompany/admin/admin-subca-crt.pem \
-  ~/.sca/keys/mycompany/admin/johndoe/johndoe-user-crt.pem
+  -untrusted ~/.sca/keys/mycompany/admin/mycompany-admin-subca-crt.pem \
+  ~/.sca/keys/mycompany/admin/users/johndoe/mycompany-admin-johndoe-crt.pem
 ```
 
 Expected output: `OK`
@@ -353,11 +353,17 @@ Expected output: `OK`
 sca export crt_pub_ssh user
 ```
 
-This creates a tarball in `~/.sca/transfer/` containing:
-- Certificate (`.crt.pem`)
-- Private key (`.key.pem`)
-- Public key (`.pub.pem`)
-- SSH public key (`.pub_ssh.pub`)
+`approve` already did this once; run it again whenever you need a fresh bundle.
+It writes `~/.sca/transfer/mycompany-admin-johndoe-crt.pem.tgz`, which holds
+the certificate (`-crt.pem`), public key (`-pub.pem`) and SSH public key
+(`-pub.ssh`) of the user, the sub-CA and the root CA:
+
+```bash
+tar tzf ~/.sca/transfer/mycompany-admin-johndoe-crt.pem.tgz
+```
+
+The user's private key is not in the bundle. It stays in
+`~/.sca/keys/mycompany/admin/users/johndoe/private/`.
 
 ### 7.2 Export PKCS#12 Bundle (for browsers/mobile)
 
@@ -394,9 +400,9 @@ You've successfully:
 | Root CA key | `~/.sca/keys/mycompany/private/mycompany-ca-key.pem` |
 | Root CA cert | `~/.sca/keys/mycompany/mycompany-ca-crt.pem` |
 | Sub-CA key | **YubiKey slot 9c** (not on disk after 5.8) |
-| Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/admin-subca-crt.pem` |
-| User key | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-key.pem` |
-| User cert | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-crt.pem` |
+| Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/mycompany-admin-subca-crt.pem` |
+| User key | `~/.sca/keys/mycompany/admin/users/johndoe/private/mycompany-admin-johndoe-key.pem` |
+| User cert | `~/.sca/keys/mycompany/admin/users/johndoe/mycompany-admin-johndoe-crt.pem` |
 
 ### Security achieved:
 

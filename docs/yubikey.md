@@ -156,14 +156,18 @@ sca security_key upload --force subca key
 
 ### Manual Upload
 
+If you deleted the key file after backing it up, restore it from the offline
+backup first, and delete it again once the upload works (see
+[Start over on a YubiKey](#start-over-on-a-yubikey)).
+
 ```bash
 # Import private key to slot 9c
 yubico-piv-tool -a import-key -s 9c \
-  -i ~/.sca/keys/sb/harley/harley-subca-key.pem
+  -i ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 
 # Import certificate to slot 9c
 yubico-piv-tool -a import-certificate -s 9c \
-  -i ~/.sca/keys/sb/harley/harley-subca-crt.pem
+  -i ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem
 ```
 
 ## Using YubiKey for Signing
@@ -294,13 +298,22 @@ OpenPGP, FIDO2 and OTP applications are not touched. See
 ### Start over on a YubiKey
 
 When a PIV setup has gone wrong (PIN and PUK blocked, management key lost, or a
-key to be reused for another entity), reset it and set it up again:
+key to be reused for another entity), reset it and set it up again. To put the
+same sub-CA key back, first restore its key file from your offline backup (here
+the USB stick from [demo walkthrough › 5.8](demo-walkthrough.md#58-back-up-then-delete-the-local-private-key),
+mounted at `/mnt/secret`), before `reset`, so that `reset` prints the steps for
+the same key:
 
 ```bash
+install -m 0600 /mnt/secret/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem \
+  ~/.sca/keys/<ca>/<subca>/private/
 sca security_key reset subca      # type the serial to confirm
 sca security_key init subca       # new random PIN, PUK and management key
-sca security_key upload subca key # the same key, kept in <prefix>subca-key.pem
+sca security_key upload subca key # the same key, from the restored key file
 sca security_key upload subca crt # and its certificate, which stays valid
+sca security_key verify subca
+# once verify passes, delete the key file again (rm on macOS, which has no shred)
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 ```
 
 `reset` renames the entity's old management key, PIN and PUK files to
@@ -309,12 +322,14 @@ sca security_key upload subca crt # and its certificate, which stays valid
 same key lose their PIV keys too; `reset` lists them, and leaves their files
 alone.
 
-`sca create key` keeps the private key in the entity's `key.pem`, so the same
-key can be put back, and its certificate with it: no new CSR or revoke is
-needed. `reset` prints these steps when that file is there.
+The same key can be put back only from its key file (`sca create key` writes
+`<prefix>key.pem` under the entity's `private/` folder), or from your offline
+backup of that file. Then its certificate goes back with it: no new CSR or
+revoke is needed. `reset` prints these steps when that file is there.
 
-If the key file is gone, or you want a new key anyway, the old certificate is
-of no further use: make a new key and CSR, and have it approved.
+If you have neither the key file nor a backup of it, or you want a new key
+anyway, the old certificate is of no further use: make a new key and CSR, and
+have it approved.
 
 ```bash
 sca create key --force subca      # --force moves an old key.pem aside
