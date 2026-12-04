@@ -49,6 +49,9 @@ add_device small disk 1 usb 4096
 add_device empty_reader disk 1 usb 0
 add_device mounted disk 1 usb 15660089344 \
   "$(printf '%s\n' "${dev}mounted1 /media/user/MY\\x20STICK" "${dev}mounted2 /mnt")"
+# a new eMMC module in a usb reader: one vfat file system with no partition
+# table, which the desktop mounts on the whole disk
+add_device emmc_automounted disk 0 usb 15634268160 "${dev}emmc_automounted /media/user/EMMC"
 
 # run a function or command of the built sca with lsblk and sudo stubbed.
 # sudo logs blockdev, and runs dd and cmp as the user. with corrupt=true dd
@@ -185,6 +188,7 @@ expect_refused mounted "is mounted: /media/user/MY STICK (${dev}mounted1), /mnt 
 output="$(echo "${dev}mounted" | in_sca write_sca_image "${image}" "${dev}mounted" 2>&1)"
 [[ "${output}" == *"sudo umount ${dev}mounted1 ${dev}mounted2"* ]] || fail "mounted: no umount: ${output}"
 grep -q "umount" "${calls}" 2>/dev/null && fail "mounted: sca unmounted it"
+expect_refused emmc_automounted "is mounted: /media/user/EMMC (${dev}emmc_automounted)"
 
 # init sca_usb_stick checks the device before building anything
 for name in stick1 nvme0n1 internal empty_reader; do
