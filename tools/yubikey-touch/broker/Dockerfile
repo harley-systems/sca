@@ -6,7 +6,7 @@ FROM debian:stable-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash make openssh-client openssl opensc pcscd libccid python3 yubikey-manager yubico-piv-tool ykcs11 \
-      gnupg scdaemon libengine-pkcs11-openssl gnutls-bin bsdextrautils \
+      gnupg scdaemon libengine-pkcs11-openssl gnutls-bin bsdextrautils git \
  && rm -rf /var/lib/apt/lists/*
 COPY yubikey-fixture /usr/local/bin/yubikey-fixture
 COPY broker/run-step /usr/local/bin/run-step
