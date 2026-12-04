@@ -145,34 +145,6 @@ create_crt() {
 # decoded
 # pkcs11:model=PKCS#15 emulated;manufacturer=piv_II;serial=f6907938c58b8aeb;token=PIV Card Holder pin (PIV_II);id=;object=PIV AUTH pubkey;type=public
 
-
-
-  # in following cases it makes sense to upload intermediately upon signing crt:
-
-  # example 1: sign_by_entity = ca, entity = ca
-  #   this is the configured default ca it makes sense to upload it
-  # local should_upload_to_security_key=false
-  # local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
-  # if [ $entity_use_security_key = true ] && [ "$sign_by_entity" == "ca" ] && \
-  #     [ "$entity" == "ca" ]; then
-  #   local default_ca_id=$(get_default_entity_id ca)
-  #   local current_ca_id=$(get_current_entity_id ca)
-  #   # we assume that the configured default entity id is the owner of the key
-  #   # this sca shall manage.
-  #   log_detailed "create_crt: default_ca_id='$default_ca_id', current_ca_id='$current_ca_id'"
-  #   [ "$default_ca_id" == "$current_entity_id" ] && should_upload_to_security_key=true
-  # fi
-
-  # TODO: implement additional checks if we need to upload the crt into yubikey
-  # example 2: sign_by_entity = ca, entity = subca
-  #   this is a subca held by the same person that has the ca key
-  # example 3: sign_by_entity = subca, entity = user
-  #   this is a user held by the same person that has the subca key
-  # example 4: sign_by_entity = subca, entity = service/host
-  #   this is a host or a service and we are running on the machine with the
-  #   hw key module, so upload it
-  # TODO: also, update craete_key accordinglycccccc
-
   # TODO: bundle all certificates - useful for serivces like https
   # cat ${service_crt_file} \
   #     ${user_crt_file} \
@@ -183,21 +155,35 @@ create_crt() {
   run_openssl_command "$openssl_command" "$entity_pin" || \
     openssl_command_error "create_crt: error while running the openssl command."
 
-  # if [ $should_upload_to_security_key = true ]; then
-  #   local use_force=''
-  #   [ $force = true ] && use_force=' --force '
-  #   security_key_upload $use_force $entity crt
-  # fi
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   if [ $entity_use_security_key = true ]; then
     local use_force=''
     [ $force = true ] && use_force='--force'
-    # --device names the signer's key. it is the entity's own key too only
-    # when the certificate is self-signed; otherwise the entity's configured
-    # key gets the certificate.
-    local upload_device_option=()
-    [ -n "$selfsign" ] && [ -n "$device" ] && upload_device_option=(--device "$device")
-    security_key_upload $use_force "${upload_device_option[@]}" $entity crt
+    if [ -n "$selfsign" ]; then
+      # the entity's key has just signed, so it is attached. --device names
+      # the signer's key, which here is the entity's own.
+      local upload_device_option=()
+      [ -n "$device" ] && upload_device_option=(--device "$device")
+      security_key_upload $use_force "${upload_device_option[@]}" $entity crt
+    else
+      # the entity's key is usually on another machine: the sub-ca holder signs
+      # a user's request while the user keeps their key. so the certificate is
+      # uploaded only when the entity's configured key is attached now, and is
+      # never waited for. with no key configured, the only key attached is most
+      # likely the signer's, so nothing is uploaded either.
+      local entity_security_key_id=$(eval echo \$${entity}_security_key_id)
+      if [ -z "$entity_security_key_id" ]; then
+        (>&2 echo "note: no security key serial is configured for $entity, so "\
+"the certificate was not uploaded. on the machine with that key, run: sca "\
+"security_key upload $entity crt")
+      elif security_key_attached "$entity" "$entity_security_key_id"; then
+        security_key_upload $use_force $entity crt
+      else
+        (>&2 echo "note: $entity's security key (serial $entity_security_key_id) "\
+"is not attached, so the certificate was not uploaded. on the machine with "\
+"that key, run: sca security_key upload $entity crt")
+      fi
+    fi
   fi
 
   # Also create pub and pub_ssh files from the certificate

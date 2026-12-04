@@ -394,12 +394,20 @@ delete it.
 
 ### 3. Approve and Upload the Certificate
 
-The sub-CA holder approves the request. On their machine, the user is configured
-without a security key (the default):
+The sub-CA holder approves the request:
 
 ```bash
 # the sub-CA holder, with alice's CSR in place
 sca approve user
+```
+
+The holder doesn't need to change how the user is configured on their machine.
+When it has `user use_security_key true`, the user's YubiKey isn't attached
+there, so `approve` signs the certificate without waiting for that key or
+uploading to it, and says so:
+
+```
+note: user's security key (serial 12345678) is not attached, so the certificate was not uploaded. on the machine with that key, run: sca security_key upload user crt
 ```
 
 The user puts the certificate they get back at
@@ -418,8 +426,8 @@ the certificate is in slot 9a. to use its key through PKCS#11:
 ```
 
 When the sub-CA holder and the user are one person on one machine, `sca approve
-user` uploads the certificate itself (the user's YubiKey must be attached) and
-prints the same lines.
+user` uploads the certificate itself and prints the same lines, as long as the
+user's YubiKey is attached and `user security_key_id` names it.
 
 The module is the one for this host. Where it is usually found:
 
