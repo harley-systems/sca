@@ -220,7 +220,11 @@ if [ "${have_ml_dsa}" = true ]; then
   step approve subca
   step create key service
   step create csr service
-  step approve service
+  # approve's stderr is kept: the bundle must be built without tar errors
+  approve_err="$(run_sca approve service 2>&1 >/dev/null)" \
+    || fail "sca approve service (ml-dsa) failed: ${approve_err}"
+  grep -q "tar:" <<< "${approve_err}" \
+    && fail "approve service (ml-dsa) printed tar errors: ${approve_err}"
   pq="${HOME}/.sca/keys/pq"
   pq_service_dir="${pq}/ops/services/web"
   pq_service_crt="${pq_service_dir}/pq-ops-web-crt.pem"
@@ -231,6 +235,15 @@ if [ "${have_ml_dsa}" = true ]; then
     || fail "service certificate is not ML-DSA-65"
   [ -e "${pq_service_dir}/pq-ops-web-pub.ssh" ] \
     && fail "an ml-dsa key got an ssh public key file"
+  # the bundle has the crt and pub of the ca, sub-ca and service, and no
+  # ssh public key
+  assert_eq "pq/ops/pq-ops-subca-crt.pem
+pq/ops/pq-ops-subca-pub.pem
+pq/ops/services/web/pq-ops-web-crt.pem
+pq/ops/services/web/pq-ops-web-pub.pem
+pq/pq-ca-crt.pem
+pq/pq-ca-pub.pem" "$(tar tzf "${HOME}/.sca/transfer/pq-ops-web-crt.pem.tgz" 2>&1 | sort)" \
+    "members of the ml-dsa service bundle"
 else
   echo "  skip: $(openssl version | cut -d ' ' -f 1-2) has no ML-DSA, the ml-dsa chain is not checked"
 fi
