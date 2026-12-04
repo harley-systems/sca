@@ -25,22 +25,26 @@ sca() {
   timeout -k 5 60 bash "${build}/build/sca.sh" "$@" < /dev/null
 }
 
-# step NAME COMMAND... - run COMMAND; on failure print its output and fail as NAME
+# step NAME ARGS... - run sca ARGS; on failure print its output and fail as NAME
 step() {
   local name=$1 output status
   shift
-  output="$("$@" 2>&1)"
+  output="$(sca "$@" 2>&1)"
   status=$?
   [ "${status}" -eq 0 ] && return 0
   printf '%s\n' "${output}" >&2
-  [ "${status}" -eq 124 ] && fail "${name}: $* timed out after 60 s"
-  fail "${name}: $* exited ${status}"
+  [ "${status}" -eq 124 ] && fail "${name}: sca $* timed out after 60 s"
+  fail "${name}: sca $* exited ${status}"
 }
 
 # pin_tries - the PIN retries left on the test key, from ykman piv info
 pin_tries() {
   yk piv info | sed -n 's/^PIN tries remaining: *\([0-9]*\).*/\1/Ip'
 }
+
+# PIV's factory management key, which 'ykman piv reset' puts back. Published by
+# Yubico, not a secret: it is what every un-initialised key ships with.
+PIV_DEFAULT_MANAGEMENT_KEY=010203040506070801020304050607080102030405060708
 
 device=(--device "${YUBIKEY_FIXTURE_SERIAL}")
 keys="${HOME}/.sca/keys/test"
@@ -54,30 +58,38 @@ echo "== reset PIV on the test key"
 yk piv reset -f > /dev/null || fail "reset: ykman piv reset"
 
 echo "== config"
-step config sca config create all
-step config sca config set ca test "Test Inc"
-step config sca config set subca subca ops
-step config sca config set service service web
-step config sca config set ca use_security_key false
-step config sca config set subca use_security_key true
-step config sca config set subca security_key_type yubikey
-step config sca config set subca security_key_id "${YUBIKEY_FIXTURE_SERIAL}"
-step config sca config set subca pkcs11_id 02
-step config sca config set subca yubikey_slot 9c
+step config config create all
+step config config set ca test "Test Inc"
+step config config set subca subca ops
+step config config set service service web
+step config config set ca use_security_key false
+step config config set subca use_security_key true
+step config config set subca security_key_type yubikey
+step config config set subca security_key_id "${YUBIKEY_FIXTURE_SERIAL}"
+step config config set subca pkcs11_id 02
+step config config set subca yubikey_slot 9c
 # the default is always: never also shows that sca applies the configured policy
-step config sca config set subca yubikey_touch_policy never
+step config config set subca yubikey_touch_policy never
 
 echo "== root CA (software)"
-step "root CA" sca create key ca
-step "root CA" sca create csr ca
-step "root CA" sca create crt ca
+step "root CA" create key ca
+step "root CA" create csr ca
+step "root CA" create crt ca
 
 echo "== sub-CA on the test key"
-step "security_key init" sca security_key init "${device[@]}" subca
+# 'piv reset' above left the applet on the factory management key, and
+# security_key init reads the current one from stdin before it sets the new
+# randomly generated pin, puk and management key. the sca() wrapper closes
+# stdin on purpose, so this one call gets its own invocation that feeds it.
+init_output="$(printf '%s\n' "${PIV_DEFAULT_MANAGEMENT_KEY}" \
+  | timeout -k 5 60 bash "${build}/build/sca.sh" security_key init "${device[@]}" subca 2>&1)" || {
+  printf '%s\n' "${init_output}" >&2
+  fail "security_key init: sca security_key init ${device[*]} subca exited non-zero"
+}
 # create key uploads the key to 9c, approve uploads the certificate
-step "sub-CA key" sca create key subca
-step "sub-CA csr" sca create csr subca
-step "sub-CA crt" sca approve subca
+step "sub-CA key" create key subca
+step "sub-CA csr" create csr subca
+step "sub-CA crt" approve subca
 key_info="$(yk piv keys info 9c 2>&1)" || { printf '%s\n' "${key_info}" >&2; fail "sub-CA key: no key in slot 9c"; }
 grep -qiE '^touch[^:]*: *never' <<< "${key_info}" \
   || { printf '%s\n' "${key_info}" >&2; fail "sub-CA key: slot 9c touch policy is not NEVER"; }
@@ -93,8 +105,8 @@ yk piv certificates export 9c /tmp/9c-crt.pem > /dev/null 2>&1 \
 mv "${subca_key}" /tmp/subca-key.pem || fail "sub-CA key: moving the key file away"
 
 echo "== service, signed by the sub-CA on the test key"
-step "service key" sca create key service
-step "service csr" sca create csr service
+step "service key" create key service
+step "service csr" create csr service
 # a wrong PIN first: approve must fail with an error, not hang or sign
 cp "${subca_pin_file}" /tmp/subca-pin.txt || fail "approve service: saving the PIN file"
 wrong_pin=000000
@@ -111,14 +123,14 @@ if [ -e "${service_crt}" ]; then
   rm -f "${service_crt}"
 fi
 cp /tmp/subca-pin.txt "${subca_pin_file}" || fail "approve service: restoring the PIN file"
-step "approve service" sca approve service
+step "approve service" approve service
 [ -s "${service_crt}" ] || fail "approve service: no service certificate"
 output="$(openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${service_crt}" 2>&1)" \
   || { printf '%s\n' "${output}" >&2; fail "approve service: the service certificate does not chain to the sub-CA"; }
 echo "${output}"
 
 echo "== security_key verify"
-step "verify" sca security_key verify "${device[@]}" subca
+step "verify" security_key verify "${device[@]}" subca
 
 echo "== block the PIN, then unblock_pin"
 # yubico-piv-tool has no serial option; the container sees only the test key
@@ -133,9 +145,9 @@ if output="$(sca security_key verify "${device[@]}" subca 2>&1)"; then
 fi
 echo "with the PIN blocked, verify failed as it should:"
 printf '%s\n' "${output}" | sed 's/^/  /'
-step "unblock_pin" sca security_key unblock_pin "${device[@]}" subca
+step "unblock_pin" security_key unblock_pin "${device[@]}" subca
 [ "$(pin_tries)" = 3 ] || fail "unblock_pin: $(yk piv info | grep -i 'pin tries')"
-step "verify after unblock_pin" sca security_key verify "${device[@]}" subca
+step "verify after unblock_pin" security_key verify "${device[@]}" subca
 
 echo "took $((SECONDS - started)) s"
 echo "PASS"
