@@ -3,7 +3,7 @@
 # read back exactly as given. spaces, quotes and shell syntax must not split
 # the value, break the sed that saves it, or run when the config is sourced.
 # commands that switch an entity for a moment (request, display) must put the
-# spaced values back exactly.
+# spaced values back exactly, and leave the config file alone when they fail.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -141,5 +141,36 @@ step display csr user bob
 step display key user bob
 assert_eq "${before_get}" "$(run_sca config get user)" "config get user after switching"
 assert_eq "${before_config}" "$(cat "${config}")" "config file after switching"
+
+# switch_fails ARGS... - sca ARGS, which switches to another entity id for a
+# moment, must fail with an error and leave the config file and config get as
+# they were
+switch_fails() {
+  local output status
+  output="$(run_sca "$@" 2>&1)"
+  status=$?
+  [ "${status}" -ne 0 ] || fail "sca $* exited 0"
+  [ -n "${output}" ] || fail "sca $* failed without an error message"
+  assert_eq "${before_get}" "$(run_sca config get user)" "config get user after sca $*"
+  cmp -s "${before_file}" "${config}" \
+    || fail "config file changed by sca $*: $(diff "${before_file}" "${config}")"
+  # put it back, so the next command starts from the same config
+  cp "${before_file}" "${config}"
+}
+
+before_file="${HOME}/before.config"
+cp "${config}" "${before_file}"
+# carol has no files, so each of these fails after the switch
+switch_fails display crt user carol
+switch_fails display csr user carol
+switch_fails display pub user carol
+switch_fails display key user carol
+switch_fails approve user carol
+# request has nothing missing to fail on, so fail its openssl
+# shellcheck disable=SC2317 # called by sca
+openssl() { return 1; }
+export -f openssl
+switch_fails request user carol
+unset -f openssl
 
 test_done

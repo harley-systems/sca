@@ -55,7 +55,7 @@ request() {
     mapfile -d '' -t old_entity < <(config_get_values "${entity}")
     log_detailed "request: old_entity saved ${old_entity[*]@Q}"
     log_detailed "request: temporarily setting configuration for ${entity} to ${@@Q}"
-    config_set "$entity" "$@"
+    config_set_temporarily "$entity" "$@"
   fi
 
   create_key ${entity}
@@ -70,7 +70,7 @@ request() {
 
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "request: setting entity back for ${entity} to ${old_entity[*]@Q}"
-    config_set "${entity}" "${old_entity[@]}"
+    config_set_temporarily "${entity}" "${old_entity[@]}"
   fi
 
   log_detailed "request:  finish (entity=${entity})"

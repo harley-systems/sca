@@ -1,0 +1,16 @@
+# the hardware tests `make check-hw` runs (tests/hw/run-all.sh), in this order.
+# one broker run per line: extra names on a line are later steps of the same
+# run, in a fresh container that keeps /state. names are relative to tests/hw/.
+# every tests/hw/*.sh but lib.sh and run-all.sh must be listed here: make check
+# (tests/test_hw_run_all.sh) fails otherwise.
+probe.sh                    # reports the key's state and the tool versions; run-all.sh prints it
+ykman_list.sh
+piv_sign.sh
+steps_before.sh steps_after.sh
+security_key_secrets.sh
+otp_chalresp.sh
+openpgp.sh                  # resets the OpenPGP applet when it ends
+openpgp_init.sh             # resets the OpenPGP applet when it ends
+openpgp_touch.sh            # resets the OpenPGP applet when it ends
+fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
+fido2_ssh_restore_sign.sh

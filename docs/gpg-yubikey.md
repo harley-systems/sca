@@ -8,14 +8,28 @@ one complete path: set up the card, keep the master key offline, move the
 subkeys to the card, and use it every day for files and Git. It also covers a
 backup YubiKey and what to do when something goes wrong.
 
-SCA automates only a few steps: installing the tools (1), Git signing (5.4)
-and SSH (5.5). The card and key setup is done by hand. SCA's CA uses the
+SCA automates most steps: installing the tools (1), the card PINs (2,
+`openpgp_init`), creating the keys and moving them to the card (3,
+`openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
+Git signing (5.4) and SSH (5.5), and the sections also show the manual way.
+Backup cards and recovery (6, 7) are done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
-> **Testing status.** The commands on this page were checked against the
-> GnuPG and `ykman` documentation. They have **not yet been run on hardware**
-> for this page. See [Tested on](#tested-on) at the bottom.
+> **Testing status.** Card setup (section 2), option B with
+> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4)
+> and daily use (5: signing, encryption, Git signing with
+> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`)
+> have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
+> [Tested on](#tested-on) at the bottom. The rest of the page was checked
+> against the GnuPG and `ykman` documentation but **not yet run on hardware**:
+> the `gpg --card-edit` menus (`passwd`, `key-attr`, `generate`, i.e.
+> option A), a by-hand `--edit-key keytocard`, touch policies other than
+> `off`, the backup YubiKey (6), recovery (7), and macOS, Windows and Fedora.
+> [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
+> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5
+> (including SSH in 5.5) on a test key through the fixture broker (see
+> CONTRIBUTING.md).
 
 **Contents**
 
@@ -78,6 +92,33 @@ and management key that SCA uses.
 Each has a retry counter (3 by default). When the user PIN counter reaches 0
 the user PIN is blocked; when the admin PIN counter reaches 0 the only way out
 is to [reset the applet](#reset-the-openpgp-applet).
+
+### With sca
+
+```bash
+sca security_key openpgp_init --reset-code     # retries 5 5 5, then the new PINs
+```
+
+`sca security_key openpgp_init` needs no `sca` configuration. On a card that
+still has the default admin PIN it sets the retry counters (5, or
+`--retries N`) first, then asks for a new user PIN, reset code (only with
+`--reset-code`) and admin PIN, each typed twice, and changes the admin PIN
+last. A card whose admin PIN is no longer the default is refused, and nothing
+is changed; finding that out costs one admin PIN try. To change the PINs again
+later, add `--roll`: it asks for the current admin PIN and doesn't set the
+retry counters. It sets the user PIN with the admin PIN, which can put the
+user PIN counter back to 3; the command says so when it does, and
+[Retries](#retries) sets it again. With more than one YubiKey attached, pick
+one with `--device SERIAL`.
+
+The PINs never go on a command line or into `~/.sca/log`, and `sca` does not
+store them: write the admin PIN and reset code down and keep them with your
+offline backup. For unattended use the PINs can be read from files
+(`--user-pin-file`, `--admin-pin-file`, `--reset-code-file`,
+`--current-admin-pin-file`); see
+[the command reference](commands/security_key.md#sca-security_key-openpgp_init).
+
+The rest of this section is the manual alternative.
 
 ### Retries
 
@@ -236,8 +277,9 @@ the master key is made. Copy these files, together with the admin PIN and reset
 code, to an encrypted USB drive (or two) that stays offline. Only `public.asc`
 leaves the offline machine.
 
-Keep a copy of the whole `$GNUPGHOME` too: you will need it to load a backup
-YubiKey, rotate subkeys or extend expiry dates.
+Keep a copy of the whole `$GNUPGHOME` too: you will need it to rotate subkeys
+or extend expiry dates. A backup YubiKey can be loaded from the `.asc` files
+alone ([section 6](#6-backup-yubikey)).
 
 #### 3.4 Move the subkeys to the card
 
@@ -284,6 +326,29 @@ With a touch policy set, the YubiKey only signs, decrypts or authenticates
 after you touch it, so malware that knows your PIN still can't use the key
 without you noticing.
 
+**With sca:**
+
+```bash
+sca security_key openpgp_key touch all on       # asks for the admin PIN once
+sca security_key openpgp_key touch dec cached   # one key: sig, dec, aut or att
+sca security_key openpgp_key touch --show       # the policy of each key
+```
+
+`touch` sets the policy of one key, or of every key on the card (`all`), and
+prints the new policies as the card reports them. It needs `ykman` and no `sca`
+configuration. It asks for the admin PIN once, or reads it from
+`--admin-pin-file FILE`, and sends it to `ykman` on its stdin, so it never
+appears on a command line or in `~/.sca/log`. It stops at the first key that
+fails, so a wrong admin PIN costs one try. A key whose policy is already
+`fixed` or `cached-fixed` is refused before the PIN is asked for. `ykman` 5.6
+and later shows a touch policy only for a key on the card, and never for the
+attestation key (`att`), so move your keys to the card (section 3) first; `touch`
+sets and shows only the keys `ykman openpgp info` lists. With more
+than one YubiKey attached, pick one with `--device SERIAL`. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+**By hand:**
+
 ```bash
 ykman openpgp keys set-touch sig on     # asks for the admin PIN
 ykman openpgp keys set-touch dec on     # the encryption key is called dec
@@ -291,13 +356,33 @@ ykman openpgp keys set-touch aut on
 ykman openpgp info                      # shows the touch policy of each key
 ```
 
+Leave out `ykman`'s `-a`/`--admin-pin` option: it puts the admin PIN on the
+command line, where other users of the machine can read it.
+
+`ykman openpgp info` (ykman 5.x) prints a block per key, and calls the
+encryption key the Decryption key:
+
+```text
+Signature key:
+  Fingerprint:  ...
+  Touch policy: On
+
+Decryption key:
+  Fingerprint:  ...
+  Touch policy: On
+
+Authentication key:
+  Fingerprint:  ...
+  Touch policy: On
+```
+
 | Policy | Meaning |
 |--------|---------|
 | `off` | No touch needed (default) |
 | `on` | Touch for every operation |
-| `fixed` | Like `on`, but can't be turned off again without [resetting the OpenPGP applet](#reset-the-openpgp-applet), which deletes the keys on the card |
+| `fixed` | Like `on`, but can't be turned off again without [resetting the OpenPGP applet](#reset-the-openpgp-applet), which deletes the keys on the card. `ykman` only: `sca` does not set it |
 | `cached` | Touch once, then no touch needed for 15 seconds |
-| `cached-fixed` | `cached`, and can't be changed without a reset |
+| `cached-fixed` | `cached`, and can't be changed without a reset. `ykman` only |
 
 `fixed` protects against someone who learns your admin PIN and switches touch
 off. The price is that changing your mind means resetting the applet and
@@ -413,12 +498,41 @@ sca security_key openpgp_ssh public_key      # for ~/.ssh/authorized_keys
 ## 6. Backup YubiKey
 
 Loading the same subkeys onto a second YubiKey means either card can sign and
-decrypt. Do this on the offline machine, with the copy of `$GNUPGHOME` from
+decrypt. Do this on the offline machine, with the backup from
 [section 3.3](#33-back-up). Set up the second card's PINs and retries first
 ([section 2](#2-set-up-the-card)).
 
+### With sca
+
+Plug in only the second YubiKey, then:
+
 ```bash
-export GNUPGHOME=/path/to/copy/of/gnupghome   # still has the secret subkeys
+sca security_key openpgp_key to_card --from-backup --device <serial2>
+```
+
+It imports `subkeys.asc` (or `master-and-subkeys.asc`) from
+`~/.sca/keys/openpgp/<FPR>/` (or `--backup-dir DIR`; `--fingerprint FPR` if
+there is more than one key there) into a temporary `GNUPGHOME`, moves the
+three subkeys to the card with the same checks as `to_card`, and deletes the
+temporary folder. Your keyring and the backup files are not changed.
+
+**The stub-switching caveat.** Each stub records the serial number of the card
+it was made for. When you plug in the other YubiKey, GnuPG asks you to
+"insert the card with serial number ..." and fails. Point the stubs at the
+card that is plugged in now:
+
+```bash
+sca security_key openpgp_key use_card --device <serial>
+```
+
+Run it each time you swap cards. It needs no PIN, does not change the card,
+and prints which card and key gpg now uses.
+
+### By hand
+
+```bash
+export GNUPGHOME="$(mktemp -d)"     # a throwaway home, not your own keyring
+gpg --import subkeys.asc            # or master-and-subkeys.asc
 
 # Insert the second YubiKey
 gpg --edit-key <FPR>
@@ -430,22 +544,22 @@ gpg --edit-key <FPR>
 # gpg> key 2
 # gpg> key 3
 # gpg> keytocard      # (3) Authentication key
-# gpg> quit           # do NOT save: keep the subkeys on disk for next time
+# gpg> quit           # or save: this home is deleted below anyway
+
+gpgconf --kill all
+rm -rf "$GNUPGHOME"; unset GNUPGHOME
 ```
 
-If you already ran `save` on this copy, re-import the backup first:
-`gpg --import subkeys.asc` (or `master-and-subkeys.asc`).
+If you do this in a copy of your `$GNUPGHOME` that still has the secret
+subkeys, `quit` without saving, so they stay on disk for next time.
 
-**The stub-switching caveat.** Each stub records the serial number of the card
-it was made for. When you plug in the other YubiKey, GnuPG asks you to
-"insert the card with serial number ..." and fails. Tell it to point the stubs
-at the card that is plugged in now:
+To switch cards by hand:
 
 ```bash
 gpg-connect-agent "scd serialno" "learn --force" /bye
 ```
 
-Run it each time you swap cards. If that doesn't help, delete the stubs and let
+If that doesn't help, delete the stubs and let
 `gpg --card-status` create them again:
 
 ```bash
@@ -570,22 +684,29 @@ Other things to keep in mind:
 - The OpenPGP PINs and the PIV PIN are separate. Blocking one does not block
   the other.
 - `ykman openpgp reset` and `ykman piv reset` each reset only their own applet.
-- Touch policies are set separately: `ykman openpgp keys set-touch` for
-  OpenPGP, the slot's policy for PIV (see
+- Touch policies are set separately: `sca security_key openpgp_key touch`
+  (or `ykman openpgp keys set-touch`) for OpenPGP, the slot's policy for PIV (see
   [YubiKey Setup](yubikey.md)).
 
 ## Tested On
 
 | Step | YubiKey model / firmware | OS | GnuPG / ykman | Tested by |
 |------|--------------------------|----|---------------|-----------|
-| Card setup (PINs, retries) | _to be filled in_ | | | |
-| Offline master key + `keytocard` | _to be filled in_ | | | |
-| Touch policies | _to be filled in_ | | | |
-| File sign/encrypt, Git signing | _to be filled in_ | | | |
+| Card setup (PINs, retries) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Offline master key + `keytocard`, with `sca security_key openpgp_key` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Backup YubiKey, stub switching | _to be filled in_ | | | |
 | Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
 
-None of these steps has been run on hardware yet.
+Nobody runs touch policies other than `off` on hardware: the test key is never
+touched. To rerun the first four rows on a test key:
+
+```bash
+yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
+```
+
+It prints the key model, firmware and tool versions to fill in here.
 
 ## References
 

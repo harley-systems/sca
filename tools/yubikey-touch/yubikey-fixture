@@ -91,6 +91,19 @@ def test_path(path):
     return path[2:] if path.startswith("./") else path
 
 
+def image_line(image):
+    commit, name = image.get("commit"), image["name"]
+    if image.get("error"):
+        return f"image: {name}, cannot tell ({image['error']})"
+    if commit is None:
+        return f"image: {name}, not built (run broker/install.sh)"
+    if not commit:
+        return f"image: {name}, commit unknown (unlabelled: rerun broker/install.sh)"
+    if commit.endswith("-dirty"):
+        return f"image: {name}, built from {commit[:-6]} (with uncommitted changes)"
+    return f"image: {name}, built from {commit}"
+
+
 def call(req):
     path = socket_path()
     try:
@@ -121,6 +134,8 @@ def main():
         sys.exit(resp["exit"])
     if req["op"] == "status":
         print(f"fixture: {resp['fixture'] or 'none attached'}")
+        if "image" in resp:     # an older broker doesn't report it
+            print(image_line(resp["image"]))
         for slot, info in resp["slots"].items():
             state = "present" if info["present"] else "not present"
             print(f"slot {slot}: test key {info['serial']}, {state}" + (", busy" if info["busy"] else ""))

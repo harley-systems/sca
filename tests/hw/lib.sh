@@ -5,10 +5,13 @@
 # a test runs inside the broker's test container (tools/yubikey-touch/broker/),
 # which sees one test key; YUBIKEY_FIXTURE_SLOT and YUBIKEY_FIXTURE_SERIAL name
 # it. these tests may reset the key: never run them against a key you use.
-# they never need a touch: the touch fixture is optional.
+# they never need a touch: the touch fixture is optional. make check-hw runs
+# them all (tests/hw/run-all.sh), in the order of tests/hw/suite.
 #
 # a test exits 0 when it passes, 1 when it fails (fail), and 77 when it can't
 # run on this key or image and says why (skip, the automake convention).
+# probe.sh is the one script that checks nothing: it only reports the key's
+# state and the image's tool versions, and always exits 0.
 
 set -u
 
@@ -38,6 +41,32 @@ fail() {
 skip() {
   echo "SKIP: $*"
   exit 77
+}
+
+# /src is read-only and /tmp is a noexec tmpfs, so anything a test runs (sca's
+# build, shims, askpass scripts) goes in a folder under /state, which is per
+# run and deleted by the broker afterwards.
+#
+# exec_dir NAME - make a new folder (mode 700) under /state and print it.
+# fail can't stop the test from inside $(...), so call it as
+#   dir="$(exec_dir NAME)" || exit 1
+exec_dir() {
+  mktemp -d "/state/${1}.XXXXXX" || fail "making a folder under /state"
+}
+
+# build_sca - copy the checkout to an exec_dir, build sca there, and set
+# SCA_BUILD to the copy: the script is ${SCA_BUILD}/build/sca.sh, which sca()
+# runs. call it directly, not in $(...), so SCA_BUILD and fail reach the test
+build_sca() {
+  local out
+  SCA_BUILD="$(exec_dir sca)" || exit 1
+  cp -r "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/." "${SCA_BUILD}" || fail "copying the checkout"
+  out="$(make -C "${SCA_BUILD}" 2>&1)" || { echo "${out}" >&2; fail "building sca"; }
+}
+
+# sca, as built by build_sca
+sca() {
+  bash "${SCA_BUILD}/build/sca.sh" "$@"
 }
 
 # reset PIV and make a 9c key that needs the PIN once and never a touch:

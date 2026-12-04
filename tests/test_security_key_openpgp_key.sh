@@ -12,6 +12,11 @@
 # stubs (exported shell functions, as in test_security_key_openpgp_ssh.sh);
 # the gpg stub plays the --edit-key --command-fd/--status-fd dialogue of
 # GnuPG 2.2 and reads what it reports from files in $HOME/device.
+#
+# to_card --from-backup and use_card use the same stubs, plus gpgconf. the
+# gpg stub keeps the keyring listing in $GNUPGHOME/listing when GNUPGHOME is
+# set ($HOME/device/listing otherwise), and logs the GNUPGHOME of every gpg,
+# gpgconf and gpg-connect-agent call to $HOME/homes.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -146,7 +151,7 @@ export master other
 
 # the subkeys are listed [A], [S], [E], so the slots are not the gpg key order
 reset_state() {
-  rm -rf "$HOME/device" "$HOME/calls" "$HOME/env" "$HOME/commands" "$HOME/hidden" "$HOME/.sca/keys"
+  rm -rf "$HOME/device" "$HOME/calls" "$HOME/env" "$HOME/commands" "$HOME/hidden" "$HOME/.sca/keys" "$HOME/homes"
   mkdir -p "$HOME/device" "$HOME/.sca/keys/openpgp/$master"
   : > "$HOME/calls"
   : > "$HOME/.sca/log"
@@ -231,7 +236,7 @@ gpg_edit() {
         moved=1
         ;;
       save )
-        sed -i '/^ssb/s/:+:/:D2760001240103040006123456780000:/' "$HOME/device/listing"
+        sed -i '/^ssb/s/:+:/:D2760001240103040006123456780000:/' "${GNUPGHOME:-$HOME/device}/listing"
         touch "$HOME/device/saved"
         return 0
         ;;
@@ -248,15 +253,26 @@ gpg_edit() {
 # shellcheck disable=SC2317
 gpg() {
   echo "gpg $*" >> "$HOME/calls"
+  echo "${GNUPGHOME:-} gpg $*" >> "$HOME/homes"
   env >> "$HOME/env"
   case "$*" in
+    *--import* )
+      [ -f "$HOME/device/term_on_import" ] && kill -TERM $$
+      [ -f "$HOME/device/import_fails" ] && { echo "gpg: import failed" >&2; return 2; }
+      stat -c %a "$GNUPGHOME" > "$HOME/device/import_home_mode"
+      [ -f "$GNUPGHOME/scdaemon.conf" ] && cp "$GNUPGHOME/scdaemon.conf" "$HOME/device/import_scdaemon_conf"
+      cp "$HOME/device/listing" "$GNUPGHOME/listing"
+      ;;
     *--card-status* )
       [ -f "$HOME/device/card_status" ] || { echo "gpg: selecting card failed: No such device" >&2; return 2; }
       cat "$HOME/device/card_status"
       ;;
     *--show-keys* )
       local file="${*: -1}"
-      if grep -q "backup of $master" "$file"; then
+      if grep -q "two keys" "$file"; then
+        printf '%s\n' "sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$master:" \
+          "sec:u:255:22:BBBBBBBBBBBBBBBB:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$other:"
+      elif grep -q "backup of $master" "$file"; then
         printf '%s\n' "sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$master:"
       else
         printf '%s\n' "sec:u:255:22:BBBBBBBBBBBBBBBB:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB:"
@@ -267,13 +283,27 @@ gpg() {
       ;;
     *--list-secret-keys*--with-colons* )
       [[ "$*" == *"$other"* ]] && { [ -f "$HOME/device/other_key" ] && cat "$HOME/device/other_key"; return; }
-      cat "$HOME/device/listing"
+      cat "${GNUPGHOME:-$HOME/device}/listing"
       [[ "$*" == *"$master"* ]] || { [ -f "$HOME/device/other_key" ] && cat "$HOME/device/other_key"; }
       return 0
       ;;
     *--list-secret-keys* )
       echo "ssb>  ed25519 2023-11-14 [S]"
       ;;
+    *--list-keys*--with-colons* )
+      [ -f "$HOME/device/public" ] && cat "$HOME/device/public"
+      return 0
+      ;;
+    * ) return 1 ;;
+  esac
+}
+# shellcheck disable=SC2317
+gpgconf() {
+  echo "gpgconf $*" >> "$HOME/calls"
+  echo "${GNUPGHOME:-} gpgconf $*" >> "$HOME/homes"
+  case "$*" in
+    "--list-dirs homedir" ) echo "${GNUPGHOME:-$HOME/.gnupg}" ;;
+    "--kill "* ) ;;
     * ) return 1 ;;
   esac
 }
@@ -289,6 +319,16 @@ ykman() {
 # shellcheck disable=SC2317
 gpg-connect-agent() {
   echo "gpg-connect-agent $*" >> "$HOME/calls"
+  echo "${GNUPGHOME:-} gpg-connect-agent $*" >> "$HOME/homes"
+  case "$1" in
+    "scd serialno" ) echo "S SERIALNO D2760001240103040006123456780000"; echo OK; return ;;
+    "learn --force" )
+      [ -f "$HOME/device/learn_fails" ] && { echo "ERR 100696144 No such device <SCD>"; return 0; }
+      touch "$HOME/device/learned"
+      echo OK
+      return
+      ;;
+  esac
   local grip=${1#KEYINFO }
   if [ -f "$HOME/device/unprotected" ]; then
     echo "S KEYINFO $grip D - - - C - - -"
@@ -297,7 +337,7 @@ gpg-connect-agent() {
   fi
   echo OK
 }
-export -f gpg gpg_edit ykman gpg-connect-agent
+export -f gpg gpg_edit gpgconf ykman gpg-connect-agent
 
 secret_opts=(--passphrase-file "$HOME/secrets/passphrase" --admin-pin-file "$HOME/secrets/admin-pin")
 moves="key 2
@@ -323,7 +363,7 @@ assert_eq "passphrase:$passphrase pin:$admin_pin pin:$admin_pin passphrase:$pass
   "$(paste -sd' ' "$HOME/hidden")" "the secret answers"
 assert_file_exists "$HOME/device/saved" "to_card does not save"
 [[ "$output" == *"ssb>"* ]] || fail "to_card does not show the moved keys: $output"
-[[ "$output" == *"set-touch"* ]] || fail "to_card does not point to the touch policy: $output"
+[[ "$output" == *"sca security_key openpgp_key touch all on"* ]] || fail "to_card does not point to openpgp_key touch: $output"
 grep -q -- "--pinentry-mode loopback --edit-key $master" "$HOME/calls" || fail "to_card does not use loopback mode: $(cat "$HOME/calls")"
 grep -q -- "--passphrase" "$HOME/calls" && fail "to_card passes --passphrase to gpg"
 grep -q "ykman --device 12345678 info" "$HOME/calls" || fail "to_card does not check the firmware"
@@ -532,6 +572,196 @@ for file in "$HOME/secrets/empty" "$HOME/secrets/two-lines" "$HOME/secrets/missi
   assert_fails sca security_key openpgp_key to_card --admin-pin-file "$file" --passphrase-file "$HOME/secrets/passphrase"
 done
 assert_eq "" "$(cat "$HOME/calls")" "gpg calls with bad secret files"
+
+################################################################################
+# to_card --from-backup: the backup goes into a temporary GNUPGHOME, which is
+# gone afterwards; the user's keyring and the backup are never written
+user_home="$HOME/user-gnupg"
+# reset_backup_state - the user's keyring holds only stubs for another card,
+# so a to_card run in it would find nothing to move
+reset_backup_state() {
+  reset_state
+  rm -rf "$user_home" "$HOME/tmp"
+  mkdir -p "$user_home/private-keys-v1.d" "$HOME/tmp"
+  chmod 700 "$user_home"
+  sed '/^ssb/s/:+:/:D2760001240103040006876543210000:/' "$HOME/device/listing" > "$user_home/listing"
+  echo "pubring" > "$user_home/pubring.kbx"
+  echo "stub" > "$user_home/private-keys-v1.d/A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1.key"
+  printf '%s\n' disable-ccid pcsc-shared > "$user_home/scdaemon.conf"
+  echo "backup of $master" > "$HOME/.sca/keys/openpgp/$master/subkeys.asc"
+}
+# snapshot - every file of the user's GNUPGHOME and the backup, with its hash
+snapshot() {
+  (cd "$HOME" && find user-gnupg .sca/keys -type f -exec md5sum {} + | sort)
+}
+# from_backup ARGS... - to_card --from-backup with the user's GNUPGHOME and a
+# TMPDIR to look into afterwards
+from_backup() {
+  GNUPGHOME="$user_home" TMPDIR="$HOME/tmp" sca security_key openpgp_key to_card --from-backup "$@"
+}
+# assert_tmp_gone NAME - the temporary GNUPGHOME is deleted, its daemons stopped
+assert_tmp_gone() {
+  [ -z "$(ls -A "$HOME/tmp")" ] || fail "$1: the temporary GNUPGHOME is left: $(ls -A "$HOME/tmp")"
+  grep -q "^$HOME/tmp/[^ ]* gpgconf --kill all$" "$HOME/homes" || fail "$1: the temporary gpg-agent is not stopped"
+}
+
+# --- the happy path, unattended
+reset_backup_state
+before="$(snapshot)"
+output="$(GNUPGHOME="$user_home" TMPDIR="$HOME/tmp" sca -d security_key openpgp_key to_card \
+  --from-backup --device 12345678 "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "to_card --from-backup exit code: $output"
+assert_eq "$moves" "$(cat "$HOME/commands")" "the edit-key commands, --from-backup"
+assert_file_exists "$HOME/device/saved" "to_card --from-backup does not save"
+assert_eq "$before" "$(snapshot)" "the user's GNUPGHOME and the backup after --from-backup"
+assert_tmp_gone "--from-backup"
+assert_eq 700 "$(cat "$HOME/device/import_home_mode" 2>/dev/null)" "mode of the temporary GNUPGHOME"
+assert_eq "$(cat "$user_home/scdaemon.conf")" "$(cat "$HOME/device/import_scdaemon_conf" 2>/dev/null)" "scdaemon.conf in the temporary GNUPGHOME"
+grep -q -- "--pinentry-mode loopback --passphrase-file $HOME/secrets/passphrase --import $HOME/.sca/keys/openpgp/$master/subkeys.asc" "$HOME/calls" \
+  || fail "--from-backup does not import subkeys.asc with the passphrase file: $(grep -- --import "$HOME/calls")"
+# with the user's GNUPGHOME: only reads, and stopping its scdaemon
+user_calls="$(awk -v home="$user_home" '$1 == home { $1 = ""; sub(/^ /, ""); print }' "$HOME/homes")"
+assert_eq "gpg --batch --show-keys --with-colons $HOME/.sca/keys/openpgp/$master/subkeys.asc
+gpgconf --list-dirs homedir
+gpgconf --kill scdaemon" "$user_calls" "the calls with the user's GNUPGHOME"
+awk '{ print $1 }' "$HOME/homes" | grep -qx 'gpg\|gpgconf\|gpg-connect-agent' && fail "--from-backup runs something without GNUPGHOME"
+[[ "$output" == *"on the card 12345678"*"were not changed"*"use_card --device 12345678"* ]] || fail "--from-backup closing message: $output"
+assert_no_secrets "to_card --from-backup"
+
+# --- master-and-subkeys.asc when there is no subkeys.asc; --backup-dir
+reset_backup_state
+rm "$HOME/.sca/keys/openpgp/$master/subkeys.asc"
+output="$(from_backup --device 12345678 "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "--from-backup with master-and-subkeys.asc: $output"
+grep -q -- "--import $HOME/.sca/keys/openpgp/$master/master-and-subkeys.asc" "$HOME/calls" || fail "--from-backup does not fall back to master-and-subkeys.asc"
+reset_backup_state
+mkdir -p "$HOME/elsewhere2"
+mv "$HOME/.sca/keys/openpgp/$master/subkeys.asc" "$HOME/elsewhere2/"
+rm -r "$HOME/.sca/keys/openpgp/$master"
+output="$(from_backup --backup-dir "$HOME/elsewhere2" --fingerprint "${master,,}" "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "--from-backup --backup-dir: $output"
+grep -q -- "--import $HOME/elsewhere2/subkeys.asc" "$HOME/calls" || fail "--from-backup ignores --backup-dir"
+# no secret files: no loopback, pinentry asks
+reset_backup_state
+output="$(from_backup 2>&1)"
+assert_eq 0 "$?" "--from-backup without secret files: $output"
+grep -q -- "--pinentry-mode" "$HOME/calls" && fail "--from-backup without secret files uses loopback mode"
+assert_tmp_gone "--from-backup without secret files"
+
+# --- a missing or wrong backup: an error, and nothing imported or created
+for case in no-folder no-files two-folders mismatch two-keys none; do
+  reset_backup_state
+  args=()
+  case "$case" in
+    no-folder ) args=(--backup-dir "$HOME/nowhere"); expected="'$HOME/nowhere' does not exist" ;;
+    no-files )
+      rm "$HOME/.sca/keys/openpgp/$master/"*.asc
+      args=(--fingerprint "$master"); expected="neither subkeys.asc nor master-and-subkeys.asc is in '$HOME/.sca/keys/openpgp/$master'" ;;
+    two-folders )
+      mkdir -p "$HOME/.sca/keys/openpgp/$other"
+      echo "backup of $other" > "$HOME/.sca/keys/openpgp/$other/subkeys.asc"
+      expected="more than one backup*$other*--fingerprint FPR" ;;
+    mismatch ) args=(--backup-dir "$HOME/.sca/keys/openpgp/$master" --fingerprint "$other"); expected="is not a backup of the key $other" ;;
+    two-keys )
+      echo "two keys" > "$HOME/.sca/keys/openpgp/$master/subkeys.asc"
+      expected="exactly one key, but gpg finds 2" ;;
+    none )
+      rm -r "$HOME/.sca/keys/openpgp/$master"
+      expected="no backup*--backup-dir" ;;
+  esac
+  before="$(snapshot)"
+  output="$(from_backup "${args[@]}" "${secret_opts[@]}" 2>&1)" && fail "--from-backup exits 0: $case"
+  # shellcheck disable=SC2053 # expected is a pattern on purpose
+  [[ "$output" == *$expected* ]] || fail "--from-backup, $case message: $output"
+  grep -q -- "--import" "$HOME/calls" && fail "--from-backup imports: $case"
+  grep -q -- "--card-status" "$HOME/calls" && fail "--from-backup reads the card: $case"
+  [ -z "$(ls -A "$HOME/tmp")" ] || fail "--from-backup creates a temporary GNUPGHOME: $case"
+  assert_eq "$before" "$(snapshot)" "the user's GNUPGHOME and the backup: $case"
+done
+
+# --- failures after the temporary GNUPGHOME exists still delete it
+for case in import edit-key filled term; do
+  reset_backup_state
+  case "$case" in
+    import ) touch "$HOME/device/import_fails"; expected="could not import*nothing was moved" ;;
+    edit-key ) echo 99999999 > "$HOME/device/admin_pin"; expected="refused the admin PIN" ;;
+    filled )
+      sed -i "s/^fpr:.*/fpr:$other:::/" "$HOME/device/card_status"
+      expected="already hold a key*--force" ;;
+    term ) touch "$HOME/device/term_on_import"; expected='' ;;
+  esac
+  before="$(snapshot)"
+  output="$(from_backup --device 12345678 "${secret_opts[@]}" 2>&1)" && fail "--from-backup exits 0: $case"
+  # shellcheck disable=SC2053
+  [[ "$output" == *$expected* ]] || fail "--from-backup, $case message: $output"
+  [ ! -e "$HOME/device/saved" ] || fail "--from-backup saves: $case"
+  assert_tmp_gone "--from-backup, $case"
+  assert_eq "$before" "$(snapshot)" "the user's GNUPGHOME and the backup: $case"
+  assert_no_secrets "--from-backup, $case"
+done
+
+# --- the to_card guards apply to --from-backup too
+reset_backup_state
+output="$(from_backup --device 87654321 "${secret_opts[@]}" 2>&1)" && fail "--from-backup exits 0 for another card"
+[[ "$output" == *"serial '12345678', not 87654321"* ]] || fail "--from-backup serial mismatch message: $output"
+assert_tmp_gone "--from-backup, another card"
+reset_backup_state
+printf '%s\n' 12345678 87654321 > "$HOME/device/serials"
+output="$(from_backup "${secret_opts[@]}" 2>&1)" && fail "--from-backup exits 0 with two keys"
+[[ "$output" == *"more than one YubiKey"*"--device"* ]] || fail "--from-backup two keys message: $output"
+grep -q -- "--edit-key" "$HOME/calls" && fail "--from-backup edits with two keys"
+reset_backup_state
+echo 5.1.2 > "$HOME/device/firmware"
+output="$(from_backup "${secret_opts[@]}" 2>&1)" && fail "--from-backup exits 0 on firmware 5.1.2"
+[[ "$output" == *"firmware 5.1.2"* ]] || fail "--from-backup old firmware message: $output"
+assert_tmp_gone "--from-backup, old firmware"
+
+################################################################################
+# use_card: learn the card plugged in now, and say which one it is
+reset_use_card() {
+  reset_state
+  sed -i "s/^fpr:.*/fpr:$sig:$enc:$aut:/" "$HOME/device/card_status"
+  cat > "$HOME/device/public" <<PUBLIC
+pub:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA::::::23::0:
+fpr:::::::::$master:
+uid:u::::1700000000::HASH::Test User <test@example.org>::::::::::0:
+sub:u:255:22:1111111111111111:1700000000:1800000000:::::s::::::23:
+fpr:::::::::$sig:
+sub:u:255:18:2222222222222222:1700000000:1800000000:::::e::::::23:
+fpr:::::::::$enc:
+sub:u:255:22:3333333333333333:1700000000:1800000000:::::a::::::23:
+fpr:::::::::$aut:
+PUBLIC
+}
+reset_use_card
+output="$(sca -d security_key openpgp_key use_card --device 012345678 2>&1)"
+assert_eq 0 "$?" "use_card exit code: $output"
+assert_file_exists "$HOME/device/learned" "use_card does not send learn --force"
+[[ "$output" == *"card 12345678 for the key $master"*"[S] $sig"*"[E] $enc"*"[A] $aut"* ]] || fail "use_card output: $output"
+assert_eq "gpg-connect-agent scd serialno /bye" "$(grep -m1 gpg-connect-agent "$HOME/calls")" "use_card switches scdaemon first"
+grep -q -- "--edit-key\|--import\|set-touch\|--pinentry" "$HOME/calls" && fail "use_card changes something: $(cat "$HOME/calls")"
+[ ! -e "$config_file" ] || fail "use_card creates a sca config"
+# without --device and one key attached
+reset_use_card
+sca security_key openpgp_key use_card >/dev/null 2>&1 || fail "use_card without --device"
+# --device mismatch, two keys, an empty card, keys not in the keyring, learn fails
+for case in mismatch two-keys empty no-public learn; do
+  reset_use_card
+  args=()
+  case "$case" in
+    mismatch ) args=(--device 87654321); expected="serial '12345678', not 87654321" ;;
+    two-keys ) printf '%s\n' 12345678 87654321 > "$HOME/device/serials"; expected="more than one YubiKey*--device" ;;
+    empty ) sed -i 's/^fpr:.*/fpr::::/' "$HOME/device/card_status"; expected="holds no OpenPGP keys*--from-backup" ;;
+    no-public ) rm "$HOME/device/public"; expected="import the public key*public.asc" ;;
+    learn ) touch "$HOME/device/learn_fails"; expected="could not learn the card 12345678: ERR" ;;
+  esac
+  output="$(sca security_key openpgp_key use_card "${args[@]}" 2>&1)" && fail "use_card exits 0: $case"
+  # shellcheck disable=SC2053
+  [[ "$output" == *$expected* ]] || fail "use_card, $case message: $output"
+  [ "$case" = learn ] || ! grep -q "learn --force" "$HOME/calls" || fail "use_card learns: $case"
+done
+assert_fails sca security_key openpgp_key use_card extra
+sca security_key openpgp_key use_card -h >/dev/null 2>&1 || fail "use_card -h fails"
 
 # --- missing gpg names sca install --openpgp
 reset_state

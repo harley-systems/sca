@@ -4,7 +4,6 @@ approve_options:
                     this help.
   -f, --force     - optional. if an existing certificate, pub or pub_ssh file
                     exists, back it up and generate a new one.
-  -s, --sign-by   - optional. if used, specifies the entity to use for signing
-                    on the issued certificate. valid values are the ids of the
-                    existing entities with certificates capable of signing
-                    other certificates. normally, those are ca and subca ids.
+  -s, --sign-by   - optional. the entity whose key signs the issued
+                    certificate: ca or subca. defaults to ca when approving a
+                    subca, otherwise subca.

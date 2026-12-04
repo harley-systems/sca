@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-ubuntu-key check-armbian-image integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image integration docs docs-check
 
 all: sca
 
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := fido2_ssh get_crt id info init openpgp_git openpgp_key openpgp_ssh otp_chalresp unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -373,6 +373,13 @@ clean:
 # builds the 'sca test' subcommand.
 check: sca
 	./scripts/run-tests.sh
+
+# Hardware tests, not part of 'check': every test in tests/hw/suite, run
+# through the fixture broker from the pushed HEAD (so no 'sca' prerequisite).
+# Skips when there is no broker. See CONTRIBUTING.md (YubiKey tests through
+# the fixture broker).
+check-hw:
+	./tests/hw/run-all.sh
 
 # Integration tests, not part of 'check': they need the network and, for
 # 'integration', privileged docker and ~15 GB. See CONTRIBUTING.md (Tests).

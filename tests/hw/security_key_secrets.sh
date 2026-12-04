@@ -15,14 +15,11 @@ echo "yubico-piv-tool: $(yubico-piv-tool --version 2>&1 | head -n 1)"
 echo "opensc: $(opensc-tool --info 2>&1 | head -n 1)"
 echo "ykman: $(ykman --version 2>&1 | head -n 1)"
 
-# the source is read-only, so sca is built in a copy (in /tmp, which is
-# mounted noexec: the Makefile runs its scripts with bash, so that's fine)
-work="$(mktemp -d)"
-cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "${work}/sca"
-make -C "${work}/sca" >/dev/null || fail "building sca"
+build_sca
 sca() {
-  bash "${work}/sca/build/sca.sh" -d "$@"
+  bash "${SCA_BUILD}/build/sca.sh" -d "$@"
 }
+work="$(exec_dir secrets)" || exit 1
 
 # every yubico-piv-tool and pkcs11-tool call sca makes is recorded with its
 # argv, then handed to the real tool
@@ -60,7 +57,17 @@ file_of() {
   find "$HOME/.sca" -name "*-subca-yubikey-$1.txt"
 }
 
+# check_format NAME - the pin is 6 digits, the puk 8 digits and the management
+# key 48 uppercase hex characters
+check_format() {
+  [[ "$(cat "$(file_of pin)")" =~ ^[0-9]{6}$ ]] || fail "$1: pin is not 6 digits"
+  [[ "$(cat "$(file_of puk)")" =~ ^[0-9]{8}$ ]] || fail "$1: puk is not 8 digits"
+  [[ "$(cat "$(file_of key)")" =~ ^[0-9A-F]{48}$ ]] || \
+    fail "$1: management key is not 48 hex characters"
+}
+
 step "security_key init subca" sca security_key init subca
+check_format "init"
 step "create key subca (uploads the key)" sca create key subca
 key_file="$(find "$HOME/.sca" -name '*-subca-key.pem')"
 crt_file="$(dirname "$(dirname "${key_file}")")/$(basename "${key_file%key.pem}")crt.pem"
@@ -88,10 +95,12 @@ block_pin
 step "security_key unblock_pin subca" sca security_key unblock_pin subca
 step "security_key verify subca (after a new pin)" sca security_key verify subca
 grep -q SUCCESS "${work}/out" || fail "verify after unblock_pin"
+check_format "unblock_pin"
 
 step "security_key init --roll-keys subca" sca security_key init --roll-keys subca
 step "security_key verify subca (after --roll-keys)" sca security_key verify subca
 grep -q SUCCESS "${work}/out" || fail "verify after init --roll-keys"
+check_format "init --roll-keys"
 
 echo "== command lines"
 cat "${ARGV_LOG}"

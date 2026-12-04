@@ -14,7 +14,7 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_key|openpgp_ssh|otp_chalresp|unblock_pin|upload|verify|wait_for )
+    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
@@ -22,8 +22,8 @@ security_key() {
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
 supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
-'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'unblock_pin', 'upload', 'verify', and
-'wait_for'.
+'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'unblock_pin', 'upload',
+'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -301,6 +301,53 @@ security_key_require_stdin_input() {
   fi
 }
 ################################################################################
+# prints exactly count random decimal digits, with no newline, for a new pin or
+# puk. bytes are read from /dev/urandom with od (coreutils, busybox and BSD all
+# take these flags), and each digit is a byte below 250 taken mod 10: bytes
+# 250-255 are thrown away, so every digit is equally likely. the digits are
+# only ever kept in shell variables and printed by builtins, never put on a
+# command line.
+#
+# on failure (od missing, /dev/urandom unreadable, nothing read) prints nothing
+# and returns 1, leaving the error message to the caller.
+#
+# parameters
+#   count - the number of digits
+security_key_random_digits() {
+  local count="$1"
+  local digits='' bytes byte read_any
+  while [ ${#digits} -lt "$count" ]; do
+    bytes=$(od -An -v -tu1 -N $((2 * count)) /dev/urandom 2>/dev/null) || return 1
+    read_any=false
+    for byte in $bytes; do
+      read_any=true
+      [ "$byte" -lt 250 ] && digits+=$((byte % 10))
+    done
+    # a read that gives nothing would loop forever
+    [ $read_any = true ] || return 1
+  done
+  printf '%s' "${digits:0:count}"
+}
+################################################################################
+# prints exactly count random uppercase hex characters, with no newline, for a
+# new management key. count must be even. read from /dev/urandom with od, as in
+# security_key_random_digits, and like it prints nothing and returns 1 on
+# failure.
+#
+# parameters
+#   count - the number of hex characters
+security_key_random_hex() {
+  local count="$1"
+  local hex='' bytes byte
+  bytes=$(od -An -v -tu1 -N $((count / 2)) /dev/urandom 2>/dev/null) || return 1
+  for byte in $bytes; do
+    printf -v byte '%02X' "$byte"
+    hex+=$byte
+  done
+  [ ${#hex} -eq "$count" ] || return 1
+  printf '%s' "$hex"
+}
+################################################################################
 # pkcs11-tool is given the pin as --pin env:NAME, so that the pin itself is not
 # on its command line. an OpenSC that does not know env: would send the text
 # 'env:NAME' as the pin and spend one of its retries, so the version is checked
@@ -456,4 +503,77 @@ security_key_select_device() {
   local reader_name
   reader_name=$(security_key_reader_name "$reader_slot_number") || exit $?
   printf '%s\t%s\n' "$serial" "$reader_name"
+}
+################################################################################
+# exits, naming the first missing one, unless all the given tools are found.
+# shared by the security_key openpgp_* commands.
+#
+# parameters
+#   command - the command name the messages start with, e.g.
+#             security_key_openpgp_ssh
+#   tool... - gpg, gpgconf, git, ykman, ...
+security_key_openpgp_need_tools() {
+  local command="$1"
+  shift
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 && continue
+    if [ "$tool" = git ]; then
+      error "$command: git not found. install git (e.g. "\
+"sudo apt install git)." 1
+    fi
+    error "$command: $tool not found. install the OpenPGP "\
+"packages with sca install --openpgp." 1
+  done
+}
+################################################################################
+# reads gpg's current OpenPGP card into security_key_openpgp_card_status
+# (gpg --card-status --with-colons), or exits with what to do.
+# shared by the security_key openpgp_* commands.
+#
+# parameters
+#   command - the command name the message starts with, e.g.
+#             security_key_openpgp_ssh
+#   mode    - the mode (setup, public_key), or empty for a command without one
+security_key_openpgp_read_card() {
+  local command="$1"
+  local mode="$2"
+  security_key_openpgp_card_status=$(gpg --batch --card-status --with-colons 2>/dev/null) || \
+    error "$command${mode:+ $mode}: no OpenPGP card found. plug in "\
+"the YubiKey, check that pcscd or scdaemon can reach it ('gpg --card-status'), "\
+"and that the OpenPGP packages are installed (sca install --openpgp)." 1
+}
+################################################################################
+# selects the yubikey an OpenPGP command acts on with ykman alone, and prints
+# its serial. it follows security_key_select_device, but doesn't need the
+# opensc and PIV tools, which an OpenPGP-only setup may not have: no key found
+# is an error, more than one without --device is refused with the serials
+# listed, and --device must name an attached key.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_openpgp_select_device() {
+  local command="$1"
+  local device="$2"
+  local attached
+  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
+  log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
+  local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
+  [ "$count" -eq 0 ] && \
+    error "$command: no YubiKey found ('ykman list --serials' lists none). "\
+"plug one in and retry." 1
+  if [ -z "$device" ]; then
+    if [ "$count" -gt 1 ]; then
+      error "$command: more than one security key is attached (serials: "\
+"$serials). choose one with --device SERIAL." 1
+    fi
+    printf '%s\n' "$attached"
+    return 0
+  fi
+  printf '%s\n' "$attached" | grep -qxF -- "$device" || \
+    error "$command: no security key with serial '$device' is attached "\
+"(attached: $serials)." 1
+  printf '%s\n' "$device"
 }
