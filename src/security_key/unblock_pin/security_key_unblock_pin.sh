@@ -57,11 +57,12 @@ security_key_unblock_pin() {
 "'$entity_pin_file' is missing or empty. nothing was tried on the security key." 1
     pin=$(cat "$entity_pin_file")
   else
-    pin=`dd if=/dev/random bs=1 count=6 2>/dev/null | hexdump -v -e '/1 "%u"'|cut -c1-6`
-    # an empty value (dd or hexdump missing) would be set on the key as-is
+    pin=$(security_key_random_digits 6)
+    # an empty value (od missing, /dev/urandom unreadable) would be set on the
+    # key as-is
     [ ${#pin} -eq 6 ] || \
-      error "security_key_unblock_pin: could not generate a new pin (are dd and "\
-"hexdump installed?). nothing was tried on the security key." 1
+      error "security_key_unblock_pin: could not generate a new pin (is od "\
+"installed and /dev/urandom readable?). nothing was tried on the security key." 1
   fi
   # the key is waited for once, and then named on the yubico-piv-tool call:
   # left to itself, yubico-piv-tool uses the first reader it finds, which with

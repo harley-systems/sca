@@ -101,13 +101,15 @@ security_key_init() {
   mkdir -p "$entity_private_folder" && chmod 700 "$entity_private_folder" || \
     error "security_key_init: could not create the private folder "\
 "'$entity_private_folder'. nothing was changed on the security key." 1
-  local management_key=`dd if=/dev/random bs=1 count=24 2>/dev/null | hexdump -v -e '/1 "%02X"'`
-  local pin=`dd if=/dev/random bs=1 count=6 2>/dev/null | hexdump -v -e '/1 "%u"'|cut -c1-6`
-  local puk=`dd if=/dev/random bs=1 count=6 2>/dev/null | hexdump -v -e '/1 "%u"'|cut -c1-8`
-  # an empty value (dd or hexdump missing) would be set on the key as-is
-  [ ${#management_key} -eq 48 ] && [ ${#pin} -eq 6 ] && [ ${#puk} -ge 6 ] || \
-    error "security_key_init: could not generate the new access keys (are dd "\
-"and hexdump installed?). nothing was changed on the security key." 1
+  local management_key pin puk
+  management_key=$(security_key_random_hex 48)
+  pin=$(security_key_random_digits 6)
+  puk=$(security_key_random_digits 8)
+  # an empty value (od missing, /dev/urandom unreadable) would be set on the key
+  # as-is
+  [ ${#management_key} -eq 48 ] && [ ${#pin} -eq 6 ] && [ ${#puk} -eq 8 ] || \
+    error "security_key_init: could not generate the new access keys (is od "\
+"installed and /dev/urandom readable?). nothing was changed on the security key." 1
   # the new values go to temporary files next to the final ones before the key
   # is touched, so that if the run is cut short there is still a record of them
   # on disk. they are moved into place only once it is known what the key holds.
