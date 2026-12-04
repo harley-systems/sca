@@ -53,30 +53,30 @@ echo "== reset PIV on the test key"
 yk piv reset -f > /dev/null || fail "reset: ykman piv reset"
 
 echo "== config"
-step config sca config create all
-step config sca config set ca test "Test Inc"
-step config sca config set subca subca ops
-step config sca config set service service web
-step config sca config set ca use_security_key false
-step config sca config set subca use_security_key true
-step config sca config set subca security_key_type yubikey
-step config sca config set subca security_key_id "${YUBIKEY_FIXTURE_SERIAL}"
-step config sca config set subca pkcs11_id 02
-step config sca config set subca yubikey_slot 9c
+step config config create all
+step config config set ca test "Test Inc"
+step config config set subca subca ops
+step config config set service service web
+step config config set ca use_security_key false
+step config config set subca use_security_key true
+step config config set subca security_key_type yubikey
+step config config set subca security_key_id "${YUBIKEY_FIXTURE_SERIAL}"
+step config config set subca pkcs11_id 02
+step config config set subca yubikey_slot 9c
 # the default is always: never also shows that sca applies the configured policy
-step config sca config set subca yubikey_touch_policy never
+step config config set subca yubikey_touch_policy never
 
 echo "== root CA (software)"
-step "root CA" sca create key ca
-step "root CA" sca create csr ca
-step "root CA" sca create crt ca
+step "root CA" create key ca
+step "root CA" create csr ca
+step "root CA" create crt ca
 
 echo "== sub-CA on the test key"
-step "security_key init" sca security_key init "${device[@]}" subca
+step "security_key init" security_key init "${device[@]}" subca
 # create key uploads the key to 9c, approve uploads the certificate
-step "sub-CA key" sca create key subca
-step "sub-CA csr" sca create csr subca
-step "sub-CA crt" sca approve subca
+step "sub-CA key" create key subca
+step "sub-CA csr" create csr subca
+step "sub-CA crt" approve subca
 key_info="$(yk piv keys info 9c 2>&1)" || { printf '%s\n' "${key_info}" >&2; fail "sub-CA key: no key in slot 9c"; }
 grep -qiE '^touch[^:]*: *never' <<< "${key_info}" \
   || { printf '%s\n' "${key_info}" >&2; fail "sub-CA key: slot 9c touch policy is not NEVER"; }
@@ -92,8 +92,8 @@ yk piv certificates export 9c /tmp/9c-crt.pem > /dev/null 2>&1 \
 mv "${subca_key}" /tmp/subca-key.pem || fail "sub-CA key: moving the key file away"
 
 echo "== service, signed by the sub-CA on the test key"
-step "service key" sca create key service
-step "service csr" sca create csr service
+step "service key" create key service
+step "service csr" create csr service
 # a wrong PIN first: approve must fail with an error, not hang or sign
 cp "${subca_pin_file}" /tmp/subca-pin.txt || fail "approve service: saving the PIN file"
 wrong_pin=000000
@@ -110,14 +110,14 @@ if [ -e "${service_crt}" ]; then
   rm -f "${service_crt}"
 fi
 cp /tmp/subca-pin.txt "${subca_pin_file}" || fail "approve service: restoring the PIN file"
-step "approve service" sca approve service
+step "approve service" approve service
 [ -s "${service_crt}" ] || fail "approve service: no service certificate"
 output="$(openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" "${service_crt}" 2>&1)" \
   || { printf '%s\n' "${output}" >&2; fail "approve service: the service certificate does not chain to the sub-CA"; }
 echo "${output}"
 
 echo "== security_key verify"
-step "verify" sca security_key verify "${device[@]}" subca
+step "verify" security_key verify "${device[@]}" subca
 
 echo "== block the PIN, then unblock_pin"
 for _ in 1 2 3 4 5; do
@@ -131,9 +131,9 @@ if output="$(sca security_key verify "${device[@]}" subca 2>&1)"; then
 fi
 echo "with the PIN blocked, verify failed as it should:"
 printf '%s\n' "${output}" | sed 's/^/  /'
-step "unblock_pin" sca security_key unblock_pin "${device[@]}" subca
+step "unblock_pin" security_key unblock_pin "${device[@]}" subca
 [ "$(pin_tries)" = 3 ] || fail "unblock_pin: $(yk piv info | grep -i 'pin tries')"
-step "verify after unblock_pin" sca security_key verify "${device[@]}" subca
+step "verify after unblock_pin" security_key verify "${device[@]}" subca
 
 echo "took $((SECONDS - started)) s"
 echo "PASS"
