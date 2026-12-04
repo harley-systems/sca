@@ -260,6 +260,39 @@ appliance_gather_journal() {
   [[ "$previous" =~ ^[0-9]+$ ]] && appliance_previous_boot_epoch=$previous
   return 0
 }
+# the first-boot state of the root account, without reading or keeping any
+# password hash: sets appliance_first_boot_armed (yes or no, whether
+# /root/.not_logged_in_yet is there), appliance_root_password (set, empty or
+# locked) and appliance_root_password_expired (yes or no, /etc/shadow field 3
+# is 0), or appliance_first_boot_error and returns 1. both need root to read.
+appliance_gather_first_boot() {
+  appliance_first_boot_armed='' appliance_root_password=''
+  appliance_root_password_expired='' appliance_first_boot_error=''
+  local root_folder=$(appliance_path /root) shadow_file=$(appliance_path /etc/shadow)
+  if [ ! -r "$root_folder" ] || [ ! -x "$root_folder" ] || [ ! -r "$shadow_file" ]; then
+    appliance_first_boot_error="cannot read /root or /etc/shadow: run with sudo"
+    return 1
+  fi
+  if [ -e "${root_folder}/.not_logged_in_yet" ]; then
+    appliance_first_boot_armed=yes
+  else
+    appliance_first_boot_armed=no
+  fi
+  local state
+  state=$(awk -F: '$1 == "root" {
+      if ($2 == "") password = "empty"
+      else if ($2 ~ /^[!*]/) password = "locked"
+      else password = "set"
+      print password, ($3 == "0" ? "yes" : "no"); exit
+    }' "$shadow_file")
+  if [ -z "$state" ]; then
+    appliance_first_boot_error="no root entry in /etc/shadow"
+    return 1
+  fi
+  appliance_root_password=${state% *}
+  appliance_root_password_expired=${state#* }
+  return 0
+}
 # the value of the platform's probe: the probe_file with NULs stripped, or the
 # output of probe_command. sets appliance_probe_value, or appliance_probe_error
 # and returns 1.

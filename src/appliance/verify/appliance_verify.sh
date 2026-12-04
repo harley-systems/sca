@@ -4,8 +4,10 @@
 #
 # five checks read only /proc, /sys, systemd and the journal, and so work on
 # any platform. the sixth is the platform profile's probe, or n/a on a platform
-# that needs no boot preparation. every check runs, even after one has failed,
-# so one run shows everything that is wrong.
+# that needs no boot preparation. the seventh, firstboot, reads /root and
+# /etc/shadow on a platform whose image has a first-login wizard
+# (first_boot=armbian), and is n/a on the others. every check runs, even after
+# one has failed, so one run shows everything that is wrong.
 #
 # options
 #   --platform PLATFORM - use this platform profile instead of detecting it
@@ -62,6 +64,13 @@ appliance_verify() {
   appliance_verify_row hwclock "$detail" $?
   appliance_verify_power_cut
   appliance_verify_row "power cut" "$detail" $?
+  local first_boot=$(appliance_profile_get "$platform" first_boot)
+  if [ -z "$first_boot" ] || [ "$first_boot" = none ]; then
+    appliance_verify_row firstboot "image has no first-login wizard" n/a
+  else
+    appliance_verify_first_boot
+    appliance_verify_row firstboot "$detail" $?
+  fi
 
   log_detailed "appliance_verify: finished (platform:'$platform', failed:'$failed')"
   if [ $failed -gt 0 ]; then
@@ -226,6 +235,30 @@ appliance_verify_power_cut() {
     return 1
   fi
   detail="clock kept through power-off"
+  return 0
+}
+# the first-login wizard is not armed and root has a password of its own:
+# the module was commissioned (docs/air-gapped-appliance.md 4.7). a locked
+# root is fine once the wizard is gone. a /root or /etc/shadow that cannot be
+# read fails: it must never read as commissioned
+appliance_verify_first_boot() {
+  if ! appliance_gather_first_boot; then
+    detail=$appliance_first_boot_error
+    return 1
+  fi
+  if [ "$appliance_first_boot_armed" = yes ]; then
+    detail="first-login wizard armed (/root/.not_logged_in_yet)"
+    return 1
+  fi
+  if [ "$appliance_root_password" = empty ]; then
+    detail="root has no password"
+    return 1
+  fi
+  if [ "$appliance_root_password_expired" = yes ]; then
+    detail="root password not set: still the initial one, expired"
+    return 1
+  fi
+  detail="commissioned: no wizard, root password set"
   return 0
 }
 appliance_verify_help() {

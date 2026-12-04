@@ -68,15 +68,35 @@ init_sca_usb_stick() {
   )
 }
 
-# reset - a stand-in armbian image and root file system, and no sca image
+# reset - a stand-in armbian image and root file system, and no sca image. its
+# first-login wizard is armed as on armbian 26.11.0-trunk.137: the marker, the
+# getty autologin drop-ins, root with the initial password not expired, and
+# /etc/default/locale a link to ../locale.conf. the timezone is another zone,
+# as a wizard run leaves it
 reset() {
   rm -rf "${downloads}" "${rootfs}" "${calls}" "$HOME/.sca/armbian_image"
-  mkdir -p "${downloads}" "${rootfs}etc/default" "${rootfs}var/lib/dpkg"
+  mkdir -p "${downloads}" "${rootfs}etc/default" "${rootfs}var/lib/dpkg" "${rootfs}root" \
+    "${rootfs}etc/systemd/system/getty@.service.d" "${rootfs}etc/systemd/system/serial-getty@.service.d"
   echo "not really an armbian image" > "${armbian_image_file}"
   echo "BOARD=rock64" > "${rootfs}etc/armbian-release"
   printf 'ENABLED=true\nSIZE=50M\n' > "${rootfs}etc/default/armbian-ramlog"
   printf 'Package: openssl\nStatus: install ok installed\n' > "${rootfs}var/lib/dpkg/status"
+  touch "${rootfs}root/.not_logged_in_yet"
+  # shellcheck disable=SC2016 # the drop-ins' own $TERM
+  printf '[Service]\nExecStart=-/sbin/agetty --noissue --autologin root %%I $TERM\n' \
+    > "${rootfs}etc/systemd/system/getty@.service.d/override.conf"
+  # shellcheck disable=SC2016
+  printf '[Service]\nExecStart=-/usr/lib/armbian/armbian-autologin-agetty %%I $TERM\n' \
+    > "${rootfs}etc/systemd/system/serial-getty@.service.d/override.conf"
+  printf 'root:%s:20777:0:99999:7:::\ndaemon:*:20776:0:99999:7:::\n' "${root_hash}" > "${rootfs}etc/shadow"
+  ln -s /usr/share/zoneinfo/Pacific/Niue "${rootfs}etc/localtime"
+  echo "Pacific/Niue" > "${rootfs}etc/timezone"
+  printf 'LANGUAGE=en_US.UTF-8\nLANG=en_US.UTF-8\n' > "${rootfs}etc/locale.conf"
+  ln -s ../locale.conf "${rootfs}etc/default/locale"
 }
+# a yescrypt hash, of no password anybody uses
+# shellcheck disable=SC2016 # a literal hash
+root_hash='$y$j9T$c2NhdGVzdHNhbHQ$9ZbqJ3Xz4yM0b6p1oQe8nVfS2tLdWcKuR7hAiGxE5s1'
 
 # expect_error MESSAGE ARGS... - init sca_usb_stick ARGS fails and says MESSAGE,
 # downloading nothing
@@ -199,6 +219,24 @@ assert_eq "$(printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxF
   "rock64: persistent journal"
 assert_eq "$(printf 'ENABLED=false\nSIZE=50M')" "$(cat "${rootfs}etc/default/armbian-ramlog")" \
   "rock64: armbian-ramlog disabled"
+# no network wait at boot
+for unit in systemd-networkd-wait-online.service NetworkManager-wait-online.service; do
+  assert_eq "/dev/null" "$(readlink "${rootfs}etc/systemd/system/${unit}")" "rock64: ${unit} masked"
+done
+# the first-login wizard is disarmed, and nothing logs root in by itself
+for file in root/.not_logged_in_yet etc/systemd/system/getty@.service.d/override.conf \
+    etc/systemd/system/serial-getty@.service.d/override.conf; do
+  [ -e "${rootfs}${file}" ] && fail "rock64: ${file} left in the image"
+done
+# root keeps the image's password, expired, so the first login must change it
+assert_eq "$(printf 'root:%s:0:0:99999:7:::\ndaemon:*:20776:0:99999:7:::' "${root_hash}")" \
+  "$(cat "${rootfs}etc/shadow")" "rock64: root password expired"
+[[ "${output}" == *"${root_hash}"* ]] && fail "rock64: root's password hash printed"
+# the timezone and the locale are fixed
+assert_eq "/usr/share/zoneinfo/Etc/UTC" "$(readlink "${rootfs}etc/localtime")" "rock64: localtime"
+assert_eq "Etc/UTC" "$(cat "${rootfs}etc/timezone")" "rock64: timezone"
+assert_eq "LANG=C.UTF-8" "$(cat "${rootfs}etc/default/locale")" "rock64: locale"
+assert_eq "../locale.conf" "$(readlink "${rootfs}etc/default/locale")" "rock64: /etc/default/locale link"
 # the write instructions: the medium the board boots, the usb prerequisite,
 # and never a concrete device
 [[ "${output}" == *"written: ${sca_image}"* ]] || fail "rock64: image not named: ${output}"
@@ -231,5 +269,18 @@ assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${cal
   "rock64 layout: mounts and unmounts"
 grep -q "^sudo losetup -d /dev/loop7" "${calls}" || fail "rock64 layout: loop device not detached"
 [ -e "${sca_image}" ] || [ -e "${sca_image}.part" ] && fail "rock64 layout: image left"
+
+# root without a usable password: with the wizard disarmed nobody could log
+# in, so the build fails and leaves no image
+# shellcheck disable=SC2016 # a literal locked hash
+for locked in '*' '!' '!$y$j9T$abc' ''; do
+  reset
+  printf 'root:%s:20777:0:99999:7:::\n' "${locked}" > "${rootfs}etc/shadow"
+  output="$(init_sca_usb_stick -y --board rock64 2>&1)" && fail "rock64: built with root password '${locked}'"
+  [[ "${output}" == *"root has no usable password"* ]] || fail "rock64 root '${locked}': ${output}"
+  [ -e "${sca_image}" ] || [ -e "${sca_image}.part" ] && fail "rock64 root '${locked}': image left"
+  assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${calls}")" \
+    "rock64 root '${locked}': mounts and unmounts"
+done
 
 test_done

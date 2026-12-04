@@ -23,6 +23,7 @@ comments. Values that are regular expressions are POSIX EREs (`grep -E`).
 | `rtc_method`, `i2c_bus` | info (init, later) | for `rtc=i2c-ds3231`: how the RTC is enabled, and the I2C bus of header pins 3/5 |
 | `root_transports` | verify | space-separated `lsblk` TRAN values the root disk may have |
 | `rtc_name` | verify | ERE for `/sys/class/rtc/rtc0/name` |
+| `first_boot` | verify, info | `armbian` if the image has Armbian's first-login wizard: verify's `firstboot` row then fails while `/root/.not_logged_in_yet` is there or root's password is still the expired initial one. Leave it out, or `none`, on other images: the row is then `n/a` |
 | `masked_units` | verify, info | space-separated systemd units that must be masked (or absent) |
 | `probe_label` | verify, info | row label of the platform-specific check |
 | `probe_file` or `probe_command` | verify, info | where the platform-specific value comes from: a file (NULs stripped), or a command split into words and run without a shell. Required unless `boot_prep=none` |

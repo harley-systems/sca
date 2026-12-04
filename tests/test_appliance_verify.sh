@@ -73,11 +73,14 @@ export -f findmnt lsblk timedatectl systemctl journalctl uname vcgencmd
 
 # a ROCK64 set up as intended: U-Boot from SPI, root on a USB stick, the
 # DS3231 as rtc0, no NTP, fake-hwclock masked, the clock kept through a
-# power cut
+# power cut, and commissioned: no first-login wizard, root's password set
 setup_rock64() {
+  [ -d "${SCA_APPLIANCE_ROOT}/root" ] && chmod 700 "${SCA_APPLIANCE_ROOT}/root"
   rm -rf "${SCA_APPLIANCE_ROOT}" "$stub_state"
   mkdir -p "$stub_state" "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen" \
-    "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0" "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc1"
+    "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0" "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc1" \
+    "${SCA_APPLIANCE_ROOT}/root" "${SCA_APPLIANCE_ROOT}/etc"
+  set_root_password "${root_hash}" 20791
   printf 'pine64,rock64\0rockchip,rk3328\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/compatible"
   printf 'Pine64 Rock64\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/model"
   printf '2026.04\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
@@ -102,6 +105,14 @@ setup_x86() {
       > "$stub_state/unit.${unit}"
   done
 }
+# set_root_password HASH CHANGED - root's /etc/shadow entry, CHANGED its field 3
+set_root_password() {
+  printf 'root:%s:%s:0:99999:7:::\ndaemon:*:20776:0:99999:7:::\n' "$1" "$2" \
+    > "${SCA_APPLIANCE_ROOT}/etc/shadow"
+}
+# a yescrypt hash, of no password anybody uses
+# shellcheck disable=SC2016 # a literal hash
+root_hash='$y$j9T$c2NhdGVzdHNhbHQ$9ZbqJ3Xz4yM0b6p1oQe8nVfS2tLdWcKuR7hAiGxE5s1'
 set_rtc() {
   echo "$2" > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/name"
   echo "$3" > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/hctosys"
@@ -112,16 +123,19 @@ row() {
   awk -v label="$1" 'index($0, "  " label " ") == 1 { print $NF }' "${HOME}/out"
 }
 # expect_fail LABEL - verify exits non-zero, LABEL is FAIL and the other rows
-# still print
+# still print. the firstboot row is n/a, not ok, while firstboot_na is set: on
+# a profile without first_boot
 expect_fail() {
-  local label=$1 other
+  local label=$1 other expected
   if sca appliance verify > "${HOME}/out" 2>&1; then
     fail "$label: verify exited 0"
   fi
   assert_eq FAIL "$(row "$label")" "$label row"
-  for other in boot root rtc clock hwclock "power cut"; do
+  for other in boot root rtc clock hwclock "power cut" firstboot; do
     [ "$other" = "$label" ] && continue
-    assert_eq ok "$(row "$other")" "$label: $other row"
+    expected=ok
+    [ "$other" = firstboot ] && [ -n "${firstboot_na:-}" ] && expected=n/a
+    assert_eq "$expected" "$(row "$other")" "$label: $other row"
   done
   grep -q "appliance verify: 1 check(s) failed" "${HOME}/out" \
     || fail "$label: no failure summary"
@@ -133,9 +147,10 @@ if ! sca appliance verify > "${HOME}/out" 2>&1; then
   fail "verify failed on a platform set up as intended"
   cat "${HOME}/out" >&2
 fi
-for label in boot root rtc clock hwclock "power cut"; do
+for label in boot root rtc clock hwclock "power cut" firstboot; do
   assert_eq ok "$(row "$label")" "all ok: $label row"
 done
+grep -qF 'commissioned: no wizard, root password set' "${HOME}/out" || fail "all ok: no firstboot detail"
 [ -e "${HOME}/.sca" ] && fail "verify wrote to ~/.sca"
 
 # U-Boot from the microSD, not SPI: the boot ROM skipped SPI
@@ -256,6 +271,48 @@ sca appliance verify > "${HOME}/out" 2>&1 && fail "skipped: verify exited 0 with
 assert_eq skipped "$(row "power cut")" "skipped with a failure: power cut row"
 grep -q "appliance verify: 1 check(s) failed" "${HOME}/out" || fail "skipped counted as a failure"
 
+# the first-login wizard still armed: written, not commissioned
+setup_rock64
+touch "${SCA_APPLIANCE_ROOT}/root/.not_logged_in_yet"
+expect_fail firstboot
+grep -qF 'first-login wizard armed (/root/.not_logged_in_yet)' "${HOME}/out" || fail "armed: no detail"
+
+# root's password still the initial one, expired as the image sets it
+setup_rock64
+set_root_password "${root_hash}" 0
+expect_fail firstboot
+grep -qF 'root password not set: still the initial one, expired' "${HOME}/out" || fail "expired: no detail"
+
+# root with no password at all
+setup_rock64
+set_root_password '' 20791
+expect_fail firstboot
+grep -qF 'root has no password' "${HOME}/out" || fail "empty: no detail"
+
+# a root locked after commissioning is fine
+setup_rock64
+set_root_password '!' 20791
+sca appliance verify > "${HOME}/out" 2>&1 || fail "locked root: verify exited non-zero"
+assert_eq ok "$(row firstboot)" "locked root: firstboot row"
+
+# the hash is never printed, by verify or info
+setup_rock64
+sca appliance verify > "${HOME}/out" 2>&1
+sca appliance info >> "${HOME}/out" 2>&1
+grep -qF "${root_hash}" "${HOME}/out" && fail "root's password hash printed"
+
+# /root or /etc/shadow the user cannot read fails, never passes silently
+if [ "$(id -u)" -ne 0 ]; then
+  setup_rock64
+  chmod 000 "${SCA_APPLIANCE_ROOT}/root"
+  expect_fail firstboot
+  grep -qF 'cannot read /root or /etc/shadow: run with sudo' "${HOME}/out" || fail "unreadable /root: no sudo hint"
+  setup_rock64
+  chmod 000 "${SCA_APPLIANCE_ROOT}/etc/shadow"
+  expect_fail firstboot
+  grep -qF 'run with sudo' "${HOME}/out" || fail "unreadable /etc/shadow: no sudo hint"
+fi
+
 # a journal the user cannot read fails, never passes silently
 setup_rock64
 touch "$stub_state/journal_denied"
@@ -312,6 +369,10 @@ for label in root rtc clock hwclock "power cut"; do
   assert_eq ok "$(row "$label")" "x86: $label row"
 done
 grep -qF 'rtc_cmos is rtc0, hctosys=1' "${HOME}/out" || fail "x86: rtc_cmos not reported as rtc0"
+# x86 images have no first-login wizard: n/a, even with an expired root
+assert_eq n/a "$(row firstboot)" "x86: firstboot row"
+set_root_password "${root_hash}" 0
+assert_succeeds sca appliance verify
 # n/a does not hide a real failure elsewhere
 echo yes > "$stub_state/ntp_synced"
 sca appliance verify > "${HOME}/out" 2>&1 && fail "x86: verify exited 0 with NTP synced"
@@ -339,7 +400,7 @@ echo 0xf14 > "$stub_state/boot_order"
 sca appliance verify > "${HOME}/out" 2>&1 || { fail "raspberrypi verify failed"; cat "${HOME}/out" >&2; }
 assert_eq "profile raspberrypi is a proposal (unverified)" "$(head -n 1 "${HOME}/out")" "unverified banner"
 echo 0xf41 > "$stub_state/boot_order"
-expect_fail boot
+firstboot_na=1 expect_fail boot
 
 # info shows what it finds and exits 0, even where verify fails
 setup_rock64
@@ -352,7 +413,8 @@ if ! sca appliance info > "${HOME}/out" 2>&1; then
 fi
 for expected in 'model     Pine64 Rock64' 'profile   rock64' 'irreversible: no' \
     'rtc1 rtc-ds1307 0-0068 hctosys=0' 'root      /dev/mmcblk1p1 on mmcblk1, transport: none' \
-    'NTP=no NTPSynchronized=no' 'fake-hwclock-load.service enabled' 'boot      2026.04'; do
+    'NTP=no NTPSynchronized=no' 'fake-hwclock-load.service enabled' 'boot      2026.04' \
+    'first_boot: armbian' 'firstboot wizard armed: no, root password: set, expired: no'; do
   grep -qF -- "$expected" "${HOME}/out" || fail "info lacks '$expected'"
 done
 # the profile keys of the platform model are shown
@@ -369,7 +431,7 @@ grep -qF -- 'gpg signature' "${HOME}/out" && fail "info claims a gpg signature f
 setup_x86
 sca appliance info > "${HOME}/out" 2>&1 || fail "x86: info exited non-zero"
 for expected in 'profile   x86' 'arch: amd64' 'boot_prep: none' 'rtc: builtin' \
-    'boot      n/a - platform boots USB natively'; do
+    'boot      n/a - platform boots USB natively' 'firstboot n/a - image has no first-login wizard'; do
   grep -qF -- "$expected" "${HOME}/out" || fail "x86: info lacks '$expected'"
 done
 # and without a matching profile

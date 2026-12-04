@@ -532,6 +532,74 @@ previous boot's last entry on disk can be a few minutes before the actual cut.
 That only makes the `power cut` row more lenient by those minutes; it never
 fails a good clock.
 
+### 4.7 First boot and commissioning
+
+**Symptom:** the stock Armbian image runs an interactive wizard on its first
+boot. Before anyone types anything, the console logs root in by itself, waits
+for a network (`IP address: Network connection timeout!`), and then asks for a
+root password, a user, a locale from a list of about 300 and a timezone through
+`tzselect`
+([#242](https://github.com/harley-systems/sca/issues/242)).
+
+**Why it matters for a CA:** the operator configures the machine at the moment
+they are least able to check their answers, and the answers end up different on
+every module. On the board where this was found, a typo in the timezone step
+left the appliance on `Pacific/Niue`, UTC-11, 13 hours off the operator's own
+time, on a machine whose output is timestamped certificates. The root password was also made up
+at the console rather than recorded as a step of a procedure.
+
+**What the image does instead.** `sca init sca_usb_stick --board rock64` builds
+an image that is the same on every module and asks nothing at the console:
+
+- **No wizard and no autologin.** `/root/.not_logged_in_yet`, which arms the
+  wizard, is removed, and so are the getty drop-ins that log root in on the
+  console and the serial port while it is there. The console asks for a login
+  like any other.
+- **Timezone `Etc/UTC`.** A deliberate choice: certificates carry UTC times, logs
+  in UTC compare across machines without conversion, and UTC has no daylight
+  saving changes. `/etc/localtime` points to `/usr/share/zoneinfo/Etc/UTC` and
+  `/etc/timezone` reads `Etc/UTC`. Where the RTC itself keeps UTC or local time
+  is a separate setting, `/etc/adjtime`, which this step does not change.
+- **Locale `C.UTF-8`.** It is built into glibc, so nothing has to be generated
+  and every module gets the same. `/etc/locale.conf` holds `LANG=C.UTF-8`, and
+  `/etc/default/locale` is a link to it, as on stock Armbian.
+- **No network wait at boot.** `systemd-networkd-wait-online.service` and
+  `NetworkManager-wait-online.service` are masked. The network stack itself is
+  still there, as SSH is used during bring-up; nothing at boot waits for it.
+- **Root keeps Armbian's initial password, expired.** The image's root password
+  is Armbian's initial `1234`. The build marks it expired (`/etc/shadow` field 3
+  is `0`), so the first login must set a new one. The build fails if the image's
+  root has no usable password, as nobody could then log in.
+
+An uncommissioned module therefore accepts `root` / `1234` on its console, and
+over SSH if it is on a network, and asks for a new password straight away. That
+is acceptable for an offline box in physical custody, and the `firstboot` row of
+[`sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify) fails
+until the module is commissioned. Modules written with an older image keep the
+wizard until they are rewritten.
+
+**Commissioning.** Once per module, after writing it:
+
+1. Boot the module, with no network cable.
+2. Log in on the console as `root` with the initial password, `1234`.
+3. PAM makes you set a new root password at once. Choose it and record it as
+   your procedure requires; it is the root credential of this appliance.
+4. Create the operator account, which the wizard used to create:
+
+   ```bash
+   adduser operator
+   usermod -aG sudo,systemd-journal operator
+   ```
+
+   sca installs itself into the home of whoever logs in, from the packages on
+   the image, so log in as the operator once to install it there.
+5. Run `sudo sca appliance verify` and check that `firstboot` reads
+   `commissioned: no wizard, root password set`.
+
+**Check:** `locale` shows `LANG=C.UTF-8`, `timedatectl` shows
+`Time zone: Etc/UTC (UTC, +0000)`, and `systemctl is-enabled
+systemd-networkd-wait-online.service` prints `masked`.
+
 ## 5. Checking the appliance: `sca appliance verify`
 
 Every step in [4.1](#41-the-ds3231-rtc) can fail **silently**: the board boots,
@@ -540,15 +608,17 @@ checks for each of those failures in one run, prints one row per check and
 exits non-zero if any check fails, so it can also be used from a script:
 
 ```bash
-sudo sca appliance verify      # or as a member of the systemd-journal group
+sudo sca appliance verify      # root reads the kernel log, /root and /etc/shadow
 sca appliance info             # the raw values behind every row, always exits 0
 ```
 
 Neither command changes anything on the appliance or needs an sca
 configuration.
-Root, or the `systemd-journal` group, is needed only to read the kernel log.
-Without it, the `power cut` row fails and says how to fix it; it never passes
-silently.
+Run verify with `sudo`. Root, or the `systemd-journal` group, is needed to
+read the kernel log; and on a platform whose image has a first-login wizard
+(the ROCK64), only root can read `/root` and `/etc/shadow`. Without it, the
+`power cut` row and the `firstboot` row fail and say how to fix it; neither
+passes silently. Neither command prints a password or its hash.
 
 A check that applies but could not run this time reads `skipped`. That is not
 a failure, so it does not change the exit status, and it is not a pass either.
@@ -565,7 +635,9 @@ Five checks read only `/proc`, `/sys`, systemd and the journal, so they work
 the same on every platform. The sixth, `boot`, is the one check that comes from
 the platform profile. On a platform that boots USB out of the box
 (`boot_prep=none`, an x86 mini PC) there is nothing to check, and the row shows
-`n/a - platform boots USB natively` rather than a failure.
+`n/a - platform boots USB natively` rather than a failure. The seventh,
+`firstboot`, applies to a platform whose image has Armbian's first-login wizard
+(`first_boot=armbian`, the ROCK64), and reads `n/a` on the others.
 
 | Row | Reads | Fails when | The trap |
 |-----|-------|------------|----------|
@@ -575,6 +647,7 @@ the platform profile. On a platform that boots USB out of the box
 | `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
 | `hwclock` | `systemctl is-enabled` | a `fake-hwclock` unit is neither masked nor absent | [Clock walks backwards at boot](#clock-walks-backwards-at-boot-remove-fake-hwclock) |
 | `power cut` | `journalctl -k -b 0`, `journalctl -b -1` | the time the kernel read from `rtc0` at boot is earlier than the previous boot's last log entry, or the line is missing. `skipped`, not failed, when the journal holds no previous boot: see [Persistent journal](#46-persistent-journal) | The RTC lost time while the power was off: a flat or missing cell, on the DS3231 or in a mini PC's CMOS |
+| `firstboot` | `/root/.not_logged_in_yet`, `/etc/shadow` (fields 2 and 3 of root, never printed) | the first-login wizard is still armed; root has no password; root's password is still the expired initial one; or `/root` or `/etc/shadow` cannot be read (run with sudo). A root locked after commissioning passes | A module written but never [commissioned](#47-first-boot-and-commissioning): its console still accepts the initial password |
 
 ### 5.2 Platform profiles, and what is verified
 
@@ -604,6 +677,7 @@ values.
 | `clock` | Verified on hardware, 2026-11-06: acceptance test with the network disconnected | Proposal | Proposal |
 | `hwclock` | Verified on hardware, 2026-11-06: the three units masked | Proposal: Raspberry Pi OS ships `fake-hwclock` too | Proposal: Ubuntu does not ship `fake-hwclock`, and an absent unit passes |
 | `power cut` | Verified on hardware, 2026-11-06: the [acceptance test](#acceptance-test). Again on 2026-11-07: after about five minutes unpowered, the clock came from the DS3231 500 s after the previous boot's last journal entry | Proposal | Proposal |
+| `firstboot` | Proposal: Armbian 26.11.0-trunk.137's wizard and shadow entry were read from the image; not yet run on a commissioned board ([#242](https://github.com/harley-systems/sca/issues/242)) | `n/a` | `n/a` |
 
 "Verified" means the state the row expects was set up and observed on that
 board. `sca appliance verify` itself has run on the ROCK64 booted from a USB
