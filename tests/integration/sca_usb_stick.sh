@@ -23,8 +23,9 @@
 # edits /etc/hosts, so it refuses to run outside a container.
 #
 # needs: --privileged (loop mounts), network (releases.ubuntu.com and the ubuntu
-# apt archive), ~15 GB of disk, the sca source tree at /src (read-only), the
-# downloads cache volume at /home/sca/.sca/downloads and UBUNTU_VERSION_ID.
+# apt archive), ~15 GB of disk, the sca source tree at /src (copied in by
+# run.sh), the downloads cache volume at /home/sca/.sca/downloads and
+# UBUNTU_VERSION_ID.
 
 if [ ! -f /.dockerenv ] || [ "$(id -u)" != 0 ]; then
   echo "error: run this through tests/integration/run.sh ('make integration'), not directly" >&2
