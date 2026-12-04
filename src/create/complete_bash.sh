@@ -73,7 +73,7 @@ _sca_create_crt_complete() {
     case  "${COMP_WORDS[$entity_index]}" in
       ca|subca|host|service|user)
         if [ $COMP_CWORD == $sign_by_index ]; then
-          suggestions=($(compgen -W "ca subca user" -- "$current_word"))
+          suggestions=($(compgen -W "ca subca" -- "$current_word"))
         fi
         ;;
       *)

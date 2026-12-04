@@ -4,11 +4,11 @@
 # parameters
 #   entity
 #       the entity for which to create the certificate
-#       allowed values are 'ca' 'user' 'host' and 'service'
+#       allowed values are 'ca' 'subca' 'user' 'host' and 'service'
 #   sign_by_entity
 #       the entity to use to sign the issued certificate
 #       allowed values are 'ca' and 'subca'
-#     default value - 'subca'
+#     default value - 'ca' for the ca and the subca, 'subca' for the others
 #
 # options
 #   --device SERIAL
@@ -49,14 +49,24 @@ create_crt() {
   # resolve sign_by_entity
   local sign_by_entity="${2:-none}"
   if [ "${sign_by_entity}" == "none" ]; then
-    if [ "$1" == "ca" ] || [ "$1" == "subca" ]; then
+    if [ "$entity" == "ca" ] || [ "$entity" == "subca" ]; then
       # if not specified, and the entity is either ca or subca, than use ca as sign_by_entity default
       sign_by_entity="ca"
     else
-      # if not specified, and the entity is subca, than use ca as sign_by_entity default
+      # if not specified, and the entity is user, host or service, than use subca as sign_by_entity default
       sign_by_entity="subca"
     fi
   fi
+  # check the arguments before they reach eval, a file or a security key:
+  # only these entities exist, and only the ca and the subca keys can sign
+  case "$entity" in
+    ca|subca|user|host|service) ;;
+    *) error "invalid value '${entity}' for entity. supported values are 'ca' 'subca' 'user' 'host' 'service'." 1 ;;
+  esac
+  case "$sign_by_entity" in
+    ca|subca) ;;
+    *) error "invalid value '${sign_by_entity}' for sign_by_entity. supported values are 'ca' and 'subca'." 1 ;;
+  esac
   log_detailed "create_crt: start (entity='${entity}', "\
 "sign_by_entity='${sign_by_entity}', force='$force', device='$device')"
   local selfsign=""
