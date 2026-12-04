@@ -39,6 +39,15 @@ card, and never att, so with it touch only sets those: run to_card first.
 sca does not set fixed or cached-fixed, which only an OpenPGP reset undoes:
 use ykman openpgp keys set-touch for them.
 
+extend sets a new expiry (default 2 years from now) on every subkey of the
+key that isn't revoked, expired ones included, and leaves the master key's
+alone. It needs the master key's secret, so run it on the offline machine. It
+writes the updated public key to a new public-<time>.asc in the backup folder,
+and says how to import it on your other machines: the keys on the card don't
+change, so there is no to_card to redo. master-and-subkeys.asc and
+subkeys.asc keep the old dates. extend --show prints each subkey's expiry and
+the days left on any machine with the public key, and changes nothing.
+
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
 them to gpg through a pipe, never on a command line or to the log. touch asks

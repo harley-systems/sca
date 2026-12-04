@@ -279,8 +279,9 @@ code, to an encrypted USB drive (or two) that stays offline. Only `public.asc`
 leaves the offline machine.
 
 Keep a copy of the whole `$GNUPGHOME` too: you will need it to rotate subkeys
-or extend expiry dates. A backup YubiKey can be loaded from the `.asc` files
-alone ([section 6](#6-backup-yubikey)).
+or extend expiry dates (`sca security_key openpgp_key extend`, see
+[Rotate or extend subkeys](#rotate-or-extend-subkeys)). A backup YubiKey can be
+loaded from the `.asc` files alone ([section 6](#6-backup-yubikey)).
 
 #### 3.4 Move the subkeys to the card
 
@@ -661,16 +662,39 @@ gpg --armor --export <FPR>    # publish this
 
 ### Rotate or extend subkeys
 
-To extend all subkeys by another two years (on the offline machine, with the
-master key):
+To see when the subkeys expire, on any machine with the public key:
 
 ```bash
-gpg --quick-set-expire <FPR> 2y '*'
-gpg --armor --export <FPR> > public.asc     # publish the updated key
+sca security_key openpgp_key extend --show
+#   [S] <SUBFPR> expires 2028-12-04 (730 days left)
 ```
 
-The keys on the card don't change, so there is no need to run `keytocard`
-again. Import the new `public.asc` on each machine you use.
+To extend all subkeys to two years from now, run this on the offline machine,
+with the master key (the `$GNUPGHOME` you kept in section 3.3):
+
+```bash
+sca security_key openpgp_key extend --expire 2y
+```
+
+It extends every subkey that isn't revoked, including ones that have already
+expired, and leaves the master key alone. It writes the updated public key to a
+new `public-<time>.asc` in the backup folder (`~/.sca/keys/openpgp/<FPR>/`);
+`public.asc` is not changed. Copy that file off the offline machine, run
+`gpg --import public-<time>.asc` on each machine you use, and update the key on
+your Git host. The keys on the card don't change, so there is no need to run
+`keytocard` (or `to_card`) again.
+
+`master-and-subkeys.asc` and `subkeys.asc` still hold the old expiry dates: a
+keyring or backup YubiKey loaded from them needs `extend` again.
+
+By hand, name the subkeys: `'*'` only changes subkeys that haven't expired
+yet.
+
+```bash
+gpg --list-keys --with-subkey-fingerprints <FPR>   # the subkey fingerprints
+gpg --quick-set-expire <FPR> 2y <SUBFPR> <SUBFPR> <SUBFPR>
+gpg --armor --export <FPR> > public.asc     # publish the updated key
+```
 
 ### Reset the OpenPGP applet
 

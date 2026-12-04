@@ -2,15 +2,15 @@
 # create an OpenPGP identity (an offline certify-only master key with sign,
 # encrypt and authenticate subkeys) and back it up, then move the subkeys to
 # the OpenPGP applet of a yubikey (from the keyring, or from the backup to a
-# second yubikey), point gpg at the yubikey plugged in now, and set the touch
-# policies of its keys
+# second yubikey), point gpg at the yubikey plugged in now, set the touch
+# policies of its keys, and extend the expiry of its subkeys
 #
 # no mode reads the sca configuration. without --passphrase-file and
 # --admin-pin-file, create and to_card handle no secret: gpg's pinentry asks
-# for them. with them, the secrets go to gpg through a file it reads (create)
-# or the --command-fd pipe (to_card), never through argv, the environment or
-# the log. touch sends the admin PIN to ykman on its stdin. use_card needs no
-# secret.
+# for them. with them, the secrets go to gpg through a file it reads (create,
+# and extend's --passphrase-file) or the --command-fd pipe (to_card), never
+# through argv, the environment or the log. touch sends the admin PIN to ykman
+# on its stdin. use_card and extend --show need no secret.
 security_key_openpgp_key() {
   local mode="$1"
   case "$mode" in
@@ -18,14 +18,14 @@ security_key_openpgp_key() {
       security_key_openpgp_key_help
       return
       ;;
-    create|to_card|use_card|touch )
+    create|to_card|use_card|touch|extend )
       shift
       log_detailed "security_key_openpgp_key: start (mode=${mode})"
       security_key_openpgp_key_$mode "$@"
       ;;
     * )
       error "security_key_openpgp_key: invalid value '$mode' for the mode. supported "\
-"values are 'create', 'to_card', 'use_card' and 'touch'. use sca security_key openpgp_key -h for help." 1
+"values are 'create', 'to_card', 'use_card', 'touch' and 'extend'. use sca security_key openpgp_key -h for help." 1
       ;;
   esac
 }
@@ -102,10 +102,7 @@ security_key_openpgp_key_create() {
       ;;
   esac
   # checked here: a value gpg refuses would leave a master key without subkeys
-  [[ "$expire" =~ ^(never|[1-9][0-9]*[dwmy]?|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || \
-    error "security_key_openpgp_key create: invalid value '$expire' for --expire. "\
-"use never, a number of days, weeks, months or years (e.g. 2y), or a date "\
-"(YYYY-MM-DD)." 1
+  security_key_openpgp_key_check_expire create "$expire"
   security_key_openpgp_need_tools security_key_openpgp_key gpg gpgconf
   local secret_opts=()
   if [ -n "$passphrase_file" ]; then
@@ -132,9 +129,9 @@ security_key_openpgp_key_create() {
 "'$backup_dir/$file' already exists and is never overwritten. nothing was "\
 "created. choose another --backup-dir." 1
     done
-    security_key_openpgp_key_make_dir "$backup_dir"
+    security_key_openpgp_key_make_dir "$backup_dir" create
   else
-    security_key_openpgp_key_make_dir "$HOME/.sca/keys/openpgp"
+    security_key_openpgp_key_make_dir "$HOME/.sca/keys/openpgp" create
   fi
 
   local status fingerprint
@@ -201,8 +198,9 @@ encrypted USB drive (or two) that stays offline. only public.asc leaves the
 offline machine. the secret key backups are protected by the key's
 passphrase: keep the passphrase with them, or they can't be restored. to load
 a backup YubiKey from them later, run 'sca security_key openpgp_key to_card
---from-backup'. keep a copy of the whole GNUPGHOME too, to rotate subkeys or
-extend their expiry later.
+--from-backup'. keep a copy of the whole GNUPGHOME too, to rotate subkeys
+later, or run 'sca security_key openpgp_key extend' there to extend their
+expiry.
 
 next, move the subkeys to the YubiKey:
 
@@ -971,6 +969,254 @@ security_key_openpgp_key_touch_policies() {
   printf '%s\n' "$policies"
 }
 ################################################################################
+# sca security_key openpgp_key extend
+#
+# sets the expiry of every subkey of a key that isn't revoked, expired ones
+# included, with gpg --quick-set-expire and their fingerprints ('*' would skip
+# the expired ones), and exports the public key to a new public-<time>.asc in
+# the backup folder. it needs the master key's secret, so it runs on the
+# offline machine; the keys on the card don't change. --show prints each
+# subkey's expiry, and needs only the public key.
+security_key_openpgp_key_extend() {
+  local command='security_key_openpgp_key extend'
+  local fingerprint='' expire=2y expire_given=false backup_dir='' passphrase_file='' show=false
+  local OPTS
+  OPTS=`getopt -o h --long help,fingerprint:,expire:,backup-dir:,passphrase-file:,show -n "sca security_key openpgp_key extend" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --fingerprint )
+        fingerprint=$2
+        shift;shift
+      ;;
+      --expire )
+        expire=$2
+        expire_given=true
+        shift;shift
+      ;;
+      --backup-dir )
+        backup_dir=$2
+        shift;shift
+      ;;
+      --passphrase-file )
+        passphrase_file=$2
+        shift;shift
+      ;;
+      --show )
+        show=true
+        shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  [ $# -gt 0 ] && error "$command: unexpected argument '$1'. "\
+"use sca security_key openpgp_key -h for help." 1
+  if [ $show = true ]; then
+    [ $expire_given = true ] || [ -n "$backup_dir" ] || [ -n "$passphrase_file" ] && \
+      error "$command: --show changes nothing, so it takes only --fingerprint: "\
+"leave out --expire, --backup-dir and --passphrase-file." 1
+  else
+    security_key_openpgp_key_check_expire extend "$expire"
+  fi
+  security_key_openpgp_need_tools security_key_openpgp_key gpg gpgconf
+  local secret_opts=()
+  if [ -n "$passphrase_file" ]; then
+    # only checked: gpg reads the file itself
+    security_key_openpgp_key_read_secret '' "$passphrase_file" --passphrase-file
+    secret_opts=(--pinentry-mode loopback --passphrase-file "$passphrase_file")
+  fi
+  log_detailed "security_key_openpgp_key_extend: started (fingerprint='$fingerprint', "\
+"show=$show, expire=$expire, backup_dir='$backup_dir', passphrase_file='$passphrase_file')"
+
+  if [ $show = true ]; then
+    security_key_openpgp_key_pick_master "$command" "$fingerprint" false
+    fingerprint=$security_key_openpgp_key_master_fpr
+    echo "the subkeys of $fingerprint:"
+    security_key_openpgp_key_subkeys "$fingerprint" | security_key_openpgp_key_show_subkeys
+    log_detailed "security_key_openpgp_key_extend: finished (show, fingerprint=$fingerprint)"
+    return 0
+  fi
+
+  security_key_openpgp_key_pick_master "$command" "$fingerprint" true
+  fingerprint=$security_key_openpgp_key_master_fpr
+  # <caps> <fingerprint> <validity> <expiry> per subkey; revoked ones stay
+  local subkeys targets=()
+  subkeys=$(security_key_openpgp_key_subkeys "$fingerprint")
+  mapfile -t targets < <(printf '%s\n' "$subkeys" | awk '$3 !~ /r/ && $2 != "" { print $2 }')
+  log_detailed "security_key_openpgp_key_extend: subkeys of $fingerprint: ${subkeys//$'\n'/; }"
+  [ ${#targets[@]} -gt 0 ] || error "$command: the key $fingerprint has no "\
+"subkey that isn't revoked. nothing was changed." 1
+
+  # checked before the keyring changes, so a refusal changes nothing
+  [ -z "$backup_dir" ] && backup_dir="$HOME/.sca/keys/openpgp/$fingerprint"
+  security_key_openpgp_key_make_dir "$backup_dir" extend
+  local file
+  file="$backup_dir/public-$(date -u +%Y%m%dT%H%M%SZ).asc"
+  [ -e "$file" ] && error "$command: '$file' already exists and is never "\
+"overwritten. nothing was changed. wait a second and retry." 1
+
+  log_detailed "security_key_openpgp_key_extend: gpg --quick-set-expire $fingerprint $expire ${targets[*]}"
+  gpg --batch "${secret_opts[@]}" --quick-set-expire "$fingerprint" "$expire" "${targets[@]}" || \
+    error "$command: gpg could not set the expiry of the subkeys of "\
+"$fingerprint to '$expire' (see its message above; a date in the past, or a "\
+"wrong passphrase?). nothing was exported." 1
+
+  # read back from gpg: each one must now expire as asked
+  subkeys=$(security_key_openpgp_key_subkeys "$fingerprint")
+  log_detailed "security_key_openpgp_key_extend: now: ${subkeys//$'\n'/; }"
+  local now stale
+  now=$(date -u +%s)
+  stale=$(printf '%s\n' "$subkeys" | awk -v now="$now" -v never="$([ "$expire" = never ] && echo 1)" '
+    $3 ~ /r/ { next }
+    (never && $4 != "-") || (!never && ($4 == "-" || $4 + 0 <= now + 0)) { printf "%s ", $2 }')
+  [ -z "$stale" ] || error "$command: gpg ran, but these subkeys of "\
+"$fingerprint don't expire as asked ('$expire'): $stale. check them with "\
+"'gpg --list-keys $fingerprint'. nothing was exported." 1
+
+  if ! security_key_openpgp_key_write_backup "$file" gpg --batch --armor --export "$fingerprint"; then
+    error "$command: the subkeys' expiry was changed in this keyring, but the "\
+"public key could not be written to '$file'. export it by hand: gpg --armor "\
+"--export $fingerprint > public.asc" 1
+  fi
+
+  echo "the subkeys of $fingerprint now expire as follows:"
+  printf '%s\n' "$subkeys" | security_key_openpgp_key_show_subkeys
+  cat <<EXTEND_DONE
+the updated public key is in $file
+
+next:
+  1. copy it off this offline machine.
+  2. on each machine that uses the key, run: gpg --import $(basename "$file")
+  3. update the public key on your Git host (and any key server you use).
+no to_card is needed: the keys on the card don't change.
+
+master-and-subkeys.asc and subkeys.asc in the backup still hold the old
+expiry dates. a keyring or backup YubiKey loaded from them needs extend again.
+EXTEND_DONE
+  log_detailed "security_key_openpgp_key_extend: finished (fingerprint=$fingerprint, "\
+"expire=$expire, file='$file')"
+}
+################################################################################
+# finds the key extend works on, or exits with what to do. sets
+# security_key_openpgp_key_master_fpr.
+#
+# with need_secret, the master key's secret must be on disk in this GNUPGHOME
+# (field 15 of its sec line is +), not a stub (#) or on a card (a serial).
+# without, any key in the keyring will do: with no fingerprint, the only key
+# with a secret or stub, or else the only key at all.
+#
+# parameters
+#   command     - for the error messages
+#   fingerprint - the key to use, or empty for the only one that fits
+#   need_secret - true or false
+security_key_openpgp_key_pick_master() {
+  local command="$1" wanted="$2" need_secret="$3"
+  # <fingerprint> <secret> per master key: + on disk, # stub, serial on a card
+  local secrets publics
+  secrets=$(gpg --batch --no-auto-check-trustdb --list-secret-keys --with-colons ${wanted:+"$wanted"} 2>/dev/null | awk -F: '
+    $1 == "sec" { secret = ($15 == "") ? "#" : $15; want = 1; next }
+    $1 == "fpr" && want { print toupper($10), secret; want = 0 }')
+  log_detailed "security_key_openpgp_key_pick_master: secret keys: ${secrets//$'\n'/; }"
+  local on_disk=() stubs=() fpr secret
+  while read -r fpr secret; do
+    [ -z "$fpr" ] && continue
+    if [ "$secret" = + ]; then on_disk+=("$fpr"); else stubs+=("$fpr"); fi
+  done <<< "$secrets"
+  local found=("${on_disk[@]}" "${stubs[@]}")
+  if [ "$need_secret" = false ] && [ ${#found[@]} = 0 ]; then
+    publics=$(gpg --batch --no-auto-check-trustdb --list-keys --with-colons ${wanted:+"$wanted"} 2>/dev/null | awk -F: '
+      $1 == "pub" { want = 1; next }
+      $1 == "fpr" && want { print toupper($10); want = 0 }')
+    mapfile -t found < <(printf '%s\n' "$publics" | grep .)
+  fi
+  [ "$need_secret" = true ] && found=("${on_disk[@]}")
+  if [ ${#found[@]} = 1 ]; then
+    security_key_openpgp_key_master_fpr=${found[0]}
+    return 0
+  fi
+  if [ ${#found[@]} -gt 1 ]; then
+    {
+      if [ -n "$wanted" ]; then
+        echo "'$wanted' matches more than one key:"
+      else
+        echo "more than one key could be extended:"
+      fi
+      printf '  %s\n' "${found[@]}"
+    } >&2
+    error "$command: choose the key with --fingerprint FPR (the full fingerprint)." 1
+  fi
+  # none
+  if [ "$need_secret" = false ]; then
+    error "$command: no key${wanted:+ '$wanted'} in this machine's keyring "\
+"(gpg --list-keys). import its public key, or check GNUPGHOME." 1
+  fi
+  if [ ${#stubs[@]} -gt 0 ]; then
+    {
+      echo "this GNUPGHOME has only stubs of the master key (on a card, or moved away) of:"
+      printf '  %s\n' "${stubs[@]}"
+    } >&2
+  elif [ -n "$wanted" ] && gpg --batch --no-auto-check-trustdb --list-keys "$wanted" >/dev/null 2>&1; then
+    >&2 echo "this GNUPGHOME has only the public key of '$wanted'."
+  fi
+  error "$command: the master key's secret${wanted:+ of '$wanted'} is not in "\
+"this GNUPGHOME, so the expiry can't be changed here. nothing was changed. run "\
+"it on the offline machine that holds the master key, or point GNUPGHOME at a "\
+"copy of the GNUPGHOME made with the key. --show works without it." 1
+}
+################################################################################
+# prints the subkeys of a key, one "<caps> <fingerprint> <validity> <expiry>"
+# line each: the subkey's own capabilities (s, e, a, ...), gpg's validity
+# field (r revoked, e expired), and the expiry in seconds since the epoch, or
+# - when it never expires
+#
+# parameters
+#   fingerprint - the key
+security_key_openpgp_key_subkeys() {
+  gpg --batch --no-auto-check-trustdb --list-keys --with-colons "$1" 2>/dev/null | awk -F: '
+    $1 == "pub" { inkey++; next }
+    $1 == "sub" && inkey == 1 { caps = $12; gsub(/[A-Z]/, "", caps); valid = $2
+                                expiry = ($7 == "") ? "-" : $7; want = 1; next }
+    $1 == "fpr" && want { print (caps == "" ? "-" : caps), toupper($10), (valid == "" ? "-" : valid), expiry; want = 0 }'
+}
+################################################################################
+# reads security_key_openpgp_key_subkeys lines on stdin and prints one line
+# per subkey: "  [S] <fingerprint> expires 2028-12-04 (730 days left)", or
+# "never expires", "expired 2024-12-04 (365 days ago)", "revoked"
+security_key_openpgp_key_show_subkeys() {
+  local now caps fpr valid exp when days
+  now=$(date -u +%s)
+  while read -r caps fpr valid exp; do
+    [ -z "$fpr" ] && continue
+    if [[ "$valid" == *r* ]]; then
+      when='revoked'
+    elif [ "$exp" = - ]; then
+      when='never expires'
+    else
+      # GNU date, or BSD date
+      when=$(date -u -d "@$exp" +%Y-%m-%d 2>/dev/null || date -u -r "$exp" +%Y-%m-%d)
+      if [ "$exp" -gt "$now" ]; then
+        days=$(( (exp - now) / 86400 ))
+        when="expires $when ($days days left)"
+      else
+        days=$(( (now - exp) / 86400 ))
+        when="expired $when ($days days ago)"
+      fi
+    fi
+    echo "  [${caps^^}] $fpr $when"
+  done
+}
+################################################################################
 # finds the key to move and one movable subkey per card slot, or exits with
 # what to do. sets security_key_openpgp_key_fpr, and the arrays (signature,
 # encryption, authentication) security_key_openpgp_key_index (N in the gpg
@@ -1164,14 +1410,28 @@ security_key_openpgp_key_read_secret() {
   [ -z "$1" ] || printf -v "$1" '%s' "$__content"
 }
 ################################################################################
+# checks a subkey expiry as gpg --quick-add-key and --quick-set-expire take
+# it, or exits: never, N days, Nd, Nw, Nm, Ny, or YYYY-MM-DD
+#
+# parameters
+#   mode   - the mode it is checked for, for the error message
+#   expire - the value
+security_key_openpgp_key_check_expire() {
+  [[ "$2" =~ ^(never|[1-9][0-9]*[dwmy]?|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || \
+    error "security_key_openpgp_key $1: invalid value '$2' for --expire. "\
+"use never, a number of days, weeks, months or years (e.g. 2y), or a date "\
+"(YYYY-MM-DD)." 1
+}
+################################################################################
 # creates a folder (and its parents) only the user can read, or exits
 #
 # parameters
-#   dir - the folder
+#   dir  - the folder
+#   mode - the mode it is created for, for the error message
 security_key_openpgp_key_make_dir() {
   [ -d "$1" ] || (umask 077; mkdir -p "$1") || \
-    error "security_key_openpgp_key create: could not create the folder '$1'." 1
-  [ -w "$1" ] || error "security_key_openpgp_key create: the folder '$1' is "\
+    error "security_key_openpgp_key $2: could not create the folder '$1'." 1
+  [ -w "$1" ] || error "security_key_openpgp_key $2: the folder '$1' is "\
 "not writable." 1
 }
 ################################################################################
