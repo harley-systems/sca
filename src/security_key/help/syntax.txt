@@ -15,6 +15,7 @@ The security key command is one of the following:
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
+  openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
