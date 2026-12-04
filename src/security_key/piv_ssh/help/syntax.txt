@@ -1,0 +1,10 @@
+sca [<sca_options>] security_key [<security_key_options>] piv_ssh public_key [<public_key_options>] [<entity>]
+sca [<sca_options>] security_key [<security_key_options>] piv_ssh setup [<setup_options>] [<entity>]
+
+@@@SCA OPTIONS@@@
+
+@@@SECURITY_KEY OPTIONS@@@
+
+@@@OPTIONS@@@
+
+The entity is one of ca, subca, user, host or service, and defaults to user.

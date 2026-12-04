@@ -9,7 +9,7 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
       fido2_ssh )
@@ -42,6 +42,9 @@ _sca_security_key_complete() {
       otp_chalresp )
         _sca_security_key_otp_chalresp_complete $subcommand_index
       ;;
+      piv_ssh )
+        _sca_security_key_piv_ssh_complete $subcommand_index
+      ;;
       unblock_pin )
         _sca_security_key_unblock_pin_complete $subcommand_index
       ;;
@@ -55,7 +58,7 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp piv_ssh unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
@@ -383,6 +386,43 @@ _sca_security_key_otp_chalresp_complete() {
       suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
     ;;
   esac
+}
+_sca_security_key_piv_ssh_complete() {
+  local piv_ssh_index=$1
+  local mode_index=$((piv_ssh_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help setup public_key" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+      return
+    ;;
+    -o|--output )
+      [ "$mode" = public_key ] && suggestions=($(compgen -f -- "$current_word"))
+      return
+    ;;
+  esac
+  local options
+  case "$mode" in
+    setup )
+      options="-h --help --device --agent -n --dry-run"
+    ;;
+    public_key )
+      options="-h --help --device -o --output"
+    ;;
+    * )
+      return
+    ;;
+  esac
+  if [[ "$current_word" == -* ]]; then
+    suggestions=($(compgen -W "$options" -- "$current_word"))
+  else
+    suggestions=($(compgen -W "$options ca subca user host service" -- "$current_word"))
+  fi
 }
 _sca_security_key_unblock_pin_complete() {
   local unblock_pin_index=$1
