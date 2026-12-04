@@ -58,6 +58,10 @@ ykpgp() {
 }
 
 echo "== versions"
+for tool in gpg gpg-agent gpgconf git ssh-add ssh-keygen; do
+  command -v "${tool}" >/dev/null \
+    || fail "setup: the test image has no ${tool}; rebuild it with tools/yubikey-touch/broker/install.sh"
+done
 info="$(yk info)" || fail "versions: ykman info"
 printf '%s\n' "${info}" | grep -E '^(Device type|Firmware version):'
 gpg --version | head -n 1
@@ -71,7 +75,8 @@ firmware="$(printf '%s\n' "${info}" | awk -F': *' '/^Firmware version/ { print $
   || fail "versions: firmware ${firmware} has no ed25519/cv25519; this test needs 5.2.3 or later"
 
 echo "== sca and the scdaemon config of sca install --openpgp --configure-scdaemon"
-cp -a /src "${work}/sca" || fail "setup: copying /src"
+# the container drops all capabilities, so root can't keep /src's owners
+cp -r /src "${work}/sca" || fail "setup: copying /src"
 make -s -C "${work}/sca" >"${work}/out" 2>&1 || { cat "${work}/out" >&2; fail "setup: building sca"; }
 sca() {
   bash "${work}/sca/build/sca.sh" "$@"
@@ -88,22 +93,26 @@ for line in disable-ccid pcsc-shared; do
 done
 
 # gpg-agent asks this stub for the user PIN; anything else (the admin PIN, a
-# passphrase) is refused, so a mistake fails fast instead of using up retries
+# passphrase) is refused, so a mistake fails fast instead of using up retries.
+# the user and admin PIN prompts are both "PIN"; only the description differs.
 cat >"${stub_dir}/pinentry" <<STUB
 #!/bin/bash
 prompt=''
+desc=''
 echo "OK stub pinentry"
 while IFS= read -r line; do
   case "\${line}" in
     "SETPROMPT "* ) prompt="\${line#SETPROMPT }"; echo OK ;;
+    "SETDESC "* ) desc="\${line#SETDESC }"; echo OK ;;
     GETPIN )
-      echo "GETPIN \${prompt}" >>"${work}/pinentry.log"
-      if [[ "\${prompt}" =~ ^PIN:?\$ ]]; then
+      echo "GETPIN \${prompt} | \${desc}" >>"${work}/pinentry.log"
+      if [[ "\${prompt}" =~ ^PIN:?\$ ]] && ! [[ "\${desc}" =~ Admin|Reset|PUK ]]; then
         printf 'D %s\nOK\n' "${user_pin}"
       else
         echo "ERR 83886179 Operation cancelled <Pinentry>"
       fi
       ;;
+    RESET ) prompt=''; desc=''; echo OK ;;
     BYE ) echo OK; exit 0 ;;
     * ) echo OK ;;
   esac

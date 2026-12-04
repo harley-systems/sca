@@ -592,7 +592,7 @@ None of these steps has been run on hardware yet. To run the first four rows
 on a test key:
 
 ```bash
-yubikey-fixture run tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
+yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
 ```
 
 It prints the key model, firmware and tool versions to fill in here.
