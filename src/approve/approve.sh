@@ -70,6 +70,9 @@ approve() {
       error "invalid value '${sign_by_entity}' for --sign-by. supported values are 'ca' and 'subca'." 1
       ;;
   esac
+  # before the config is switched: create crt checks again, but exiting from
+  # there would leave the config switched to the other entity
+  [[ $entity == ca ]] || check_signing_clock "approve" "$sign_by_entity"
   log_detailed "approve: start (entity=${entity}, entity_id=${entity_id}, sign_by_entity=${sign_by_entity}, device=${device})"
 
   # in case entity id and possibly other info was passed, we want to

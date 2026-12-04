@@ -60,6 +60,8 @@ document_type of interest.
 The create crl command help
 
 Generate a certificate revocation list (CRL) for the specified entity.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**
@@ -111,6 +113,8 @@ sca create crl ca
 The create certificate command help
 
 Create certificate for the provided entity.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**
