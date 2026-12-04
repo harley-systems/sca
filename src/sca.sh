@@ -103,21 +103,7 @@ sca() {
 
   # fail if sca_config is not present, otherwise load it
   if [ ! -f ${config_file} ]; then
-    # install (the bootstrap command) and completion (only prints a script)
-    # need no configuration, whatever their options. nor do security_key
-    # openpgp_ssh, openpgp_git, openpgp_key, openpgp_init and
-    # openpgp_unblock_pin, which use gpg
-    # (and git or ykman), and otp_chalresp, which uses ykman, and no CA
-    # settings; every other security_key command does.
-    case "$verb" in
-      config|scrub_log|appliance|install|completion ) ;;
-      * )
-        if [ -n "$verb" ] && [ -n "$2" ] && [ "$2" != create ] && \
-            ! { [ "$verb" = security_key ] && \
-                { [ "$2" = openpgp_ssh ] || [ "$2" = openpgp_git ] || \
-                  [ "$2" = openpgp_key ] || [ "$2" = openpgp_init ] || \
-                  [ "$2" = openpgp_unblock_pin ] || [ "$2" = otp_chalresp ]; }; }; then
-          error "the sca configuration file ${config_file} doesn't
+    sca_needs_no_config "$@" || error "the sca configuration file ${config_file} doesn't
 exist. if this is the first time run, make sure to run
 
   sca config create all
@@ -129,9 +115,6 @@ otherwise,
 exiting.
 
 " 1
-        fi
-        ;;
-    esac
     log_detailed "sca: configuration file ${config_file} doesn't exist but creating it now."
   else
     log_detailed "sca: ${config_file} found. loading config from it."
@@ -163,6 +146,42 @@ ____EOM
   esac
   log_detailed "sca:  finish (verb=${verb}, rc=${rc})"
   return $rc
+}
+################################################################################
+# tell whether an invocation can run without a sca configuration file
+#
+# parameters
+#   the verb, the subcommand and their arguments, as passed to sca
+# returns
+#   0 when the invocation needs no configuration, 1 otherwise
+#
+sca_needs_no_config() {
+  case "$1" in
+    # install (the bootstrap command) and completion (only prints a script)
+    # need no configuration, whatever their options
+    config|scrub_log|appliance|install|completion ) return 0 ;;
+  esac
+  # with no subcommand the dispatcher prints its own message, and 'create'
+  # as the subcommand (config create, security_key create...) needs none
+  if [ -z "$1" ] || [ -z "$2" ] || [ "$2" = create ]; then return 0; fi
+  case "$1 $2" in
+    # these use gpg, git, ykman or ssh-keygen, and no CA settings
+    "security_key fido2_ssh"|"security_key openpgp_ssh"|\
+    "security_key openpgp_git"|"security_key openpgp_key"|\
+    "security_key openpgp_init"|"security_key openpgp_unblock_pin"|\
+    "security_key otp_chalresp" ) return 0 ;;
+  esac
+  # a help request only prints text. only the first option after the verb
+  # counts: a later -h can be an option's value (export p12 -p -h)
+  local arg
+  shift
+  for arg in "$@"; do
+    case "${arg}" in
+      -h|--help ) return 0 ;;
+      -* ) return 1 ;;
+    esac
+  done
+  return 1
 }
 sca_help() {
   cat <<'SCA_HELP'

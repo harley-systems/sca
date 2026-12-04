@@ -40,6 +40,38 @@ for command in "create key ca" "test --skip-air-gapped-tests"; do
     || fail "sca ${command} does not report the missing config: ${output}"
 done
 
+# an option value of -h is not a help request: export p12 -p -h would
+# otherwise run with -h as the password and no config
+output="$(sca export p12 -p -h 2>&1)" && fail "sca export p12 -p -h exits 0 without a config"
+[[ "${output}" == *"${config_file} doesn't"* ]] \
+  || fail "sca export p12 -p -h does not report the missing config: ${output}"
+output="$(sca security_key verify subca 2>&1)" \
+  && fail "sca security_key verify subca exits 0 without a config"
+[[ "${output}" == *"${config_file} doesn't"* ]] \
+  || fail "sca security_key verify subca does not report the missing config: ${output}"
+
+# help only prints text, so every command and subcommand shows it without a
+# config, and leaves nothing behind
+assert_help() {
+  local output
+  output="$(sca "$@" 2>&1)" || fail "sca $* fails without a config: ${output}"
+  [ -n "${output}" ] || fail "sca $* prints nothing without a config"
+  [[ "${output}" != *"doesn't"*"exist"* ]] \
+    || fail "sca $* reports the missing config: ${output}"
+}
+for verb in create display export import init request security_key appliance \
+    approve revoke scrub_log config list completion install test; do
+  assert_help "${verb}" --help
+done
+for subcommand in fido2_ssh get_crt id info init openpgp_git openpgp_init \
+    openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh \
+    unblock_pin upload verify wait_for; do
+  assert_help security_key "${subcommand}" -h
+  assert_help security_key "${subcommand}" --help
+done
+assert_help create crt -h
+[ ! -e "${config_file}" ] || fail "a help request creates a config"
+
 # completion only prints a script, so it works without a config. make deploy
 # runs it right after copying sca
 output="$(sca completion bash 2>&1)" \
