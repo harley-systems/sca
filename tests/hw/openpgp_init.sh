@@ -23,7 +23,13 @@ if [ "$serial" != "$test_serial" ]; then
   echo "error: this check only runs on the test key $test_serial, not '$serial'." >&2
   exit 2
 fi
-for tool in gpg gpgconf gpg-connect-agent ykman make; do
+# GnuPG is missing from images built before it was added to the Dockerfile:
+# that's a skip until the image is rebuilt, not a failure
+for tool in gpg gpgconf gpg-connect-agent scdaemon; do
+  command -v "$tool" >/dev/null 2>&1 || [ -x "$(gpgconf --list-dirs libexecdir 2>/dev/null)/$tool" ] ||
+    skip "$tool is not in the test image; rebuild it with tools/yubikey-touch/broker/install.sh"
+done
+for tool in ykman make; do
   command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool not found." >&2; exit 2; }
 done
 if ! ykman list --serials | grep -qx "$serial"; then

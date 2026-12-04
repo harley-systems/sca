@@ -20,7 +20,7 @@ $(if $(2),build/$(1)/$(2)/help/help.txt,build/$(1)/help/help.txt): build/common/
 		$(addprefix src/$(1)$(if $(2),/$(2))/help/,$(HELP_SOURCES)) src/help/options.txt \
 		$(if $(2),$(wildcard src/$(1)/help/options.txt src/$(1)/help/further_read.txt))
 	@mkdir -p $$(dir $$@)
-	./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
+	bash ./scripts/build-help.sh $$@ src/$(1)$(if $(2),/$(2))/help $(if $(2),$(1),)
 endef
 
 #------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ build/common/help/help.txt: src/common/help/help.txt src/common/help/title.txt
 build/help/help.txt: build/common/help/help.txt src/help/command_title.txt \
 		src/help/abstract.txt src/help/syntax.txt src/help/options.txt src/help/further_read.txt
 	@mkdir -p build/help
-	./scripts/build-help.sh $@ src/help
+	bash ./scripts/build-help.sh $@ src/help
 
 #------------------------------------------------------------------------------
 # CREATE command and subcommands
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh otp_chalresp unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -335,7 +335,7 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
