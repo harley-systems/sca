@@ -10,11 +10,13 @@
 
 # one yubikey in reader 0, serial 12345678
 opensc-tool() {
+  echo opensc-tool >> "$HOME/calls"
   [ "$1" = "--list-readers" ] || return 1
   printf 'Nr.  Card  Features  Name\n'
   printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
 }
 ykman() {
+  echo ykman >> "$HOME/calls"
   echo "Serial number: ${STUB_SERIAL-12345678}"
 }
 # a minimal PIV device kept in $HOME/device. an action fails if it is named in
@@ -23,6 +25,7 @@ ykman() {
 # when given --stdin-input, in the order the action asks for it, and a bare -k
 # means "read the management key".
 yubico-piv-tool() {
+  echo yubico-piv-tool >> "$HOME/calls"
   local key='' action='' old='' new='' slot='' input='' stdin_input=false
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -82,7 +85,7 @@ export -f hexdump
 
 # reset to a factory-fresh key and an empty ~/.sca with the default config
 reset_state() {
-  rm -rf "$HOME/.sca" "$HOME/device"
+  rm -rf "$HOME/.sca" "$HOME/device" "$HOME/calls"
   mkdir -p "$HOME/device"
   printf '%s' 010203040506070801020304050607080102030405060708 > "$HOME/device/key"
   printf '%s' 123456 > "$HOME/device/pin"
@@ -161,6 +164,87 @@ unset -f od
 [[ "$stderr" == *"is od installed"* ]] || fail "stderr names od: '$stderr'"
 assert_eq "" "$(credential_files)" "no files when the values can not be generated"
 assert_eq 123456 "$(cat "$HOME/device/pin")" "pin on the key unchanged when od fails"
+
+# --- files left empty by an older sca (#89): init stops before any tool is
+# called, names the files and says they can be deleted
+files_state() {
+  local f
+  for f in $(credential_files); do echo "$f"; cat "$f"; echo; done
+}
+# the paths init uses, from a run that writes them
+reset_state
+sca security_key init subca >/dev/null 2>&1
+key_file="$(file_of key)"
+pin_file="$(file_of pin)"
+puk_file="$(file_of puk)"
+[ -n "$key_file" ] && [ -n "$pin_file" ] && [ -n "$puk_file" ] || fail "credential paths"
+reset_state
+mkdir -p "$(dirname "$pin_file")"
+touch "$key_file" "$pin_file" "$puk_file"
+rm -f "$HOME/calls"
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "empty files: exit code"
+assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "empty files: no tool called"
+for f in "$key_file" "$pin_file" "$puk_file"; do
+  [[ "$stderr" == *"'$f'"* ]] || fail "empty files: stderr names '$f': '$stderr'"
+  assert_file_exists "$f" "empty files: $f kept"
+  [ -s "$f" ] && fail "empty files: $f still empty"
+done
+[[ "$stderr" == *"rm '$key_file' '$pin_file' '$puk_file'"* ]] || \
+  fail "empty files: stderr gives the rm: '$stderr'"
+[[ "$stderr" == *"sca security_key init subca"* ]] || \
+  fail "empty files: stderr gives init: '$stderr'"
+[[ "$stderr" == *"--roll-keys"* ]] && fail "empty files: suggests --roll-keys: '$stderr'"
+[[ "$stderr" == *"security_key reset"* ]] && fail "empty files: suggests reset: '$stderr'"
+
+# --- only an empty pin file: only that file is named
+reset_state
+mkdir -p "$(dirname "$pin_file")"
+touch "$pin_file"
+stderr="$(sca security_key init subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "empty pin file: exit code"
+assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "empty pin file: no tool called"
+[[ "$stderr" == *"rm '$pin_file'"$'\n'* ]] || fail "empty pin file: rm of the pin file only: '$stderr'"
+[[ "$stderr" == *"$key_file"* || "$stderr" == *"$puk_file"* ]] && \
+  fail "empty pin file: names a missing file: '$stderr'"
+
+# --- files holding values: init stops before any tool is called, offers
+# --roll-keys, reset and moving them by hand, and never prints a value
+reset_state
+mkdir -p "$(dirname "$pin_file")"
+printf '%s' 987654 > "$pin_file"
+printf '%s' 13572468 > "$puk_file"
+printf '%s' A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6 > "$key_file"
+before="$(files_state)"
+stderr="$(sca security_key init subca 2>&1)"
+assert_eq 1 "$?" "files with values: exit code"
+assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "files with values: no tool called"
+assert_eq "$before" "$(files_state)" "files with values: unchanged"
+for f in "$key_file" "$pin_file" "$puk_file"; do
+  [[ "$stderr" == *"'$f'"* ]] || fail "files with values: output names '$f': '$stderr'"
+done
+for expected in 'sca security_key init --roll-keys subca' 'sca security_key reset subca' \
+  'erases every PIV key' 'sca security_key init subca'; do
+  [[ "$stderr" == *"$expected"* ]] || fail "files with values: output has '$expected': '$stderr'"
+done
+for value in 987654 13572468 A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6; do
+  [[ "$stderr" == *"$value"* ]] && fail "files with values: output has a secret value"
+done
+
+# --- only a pin file with a value: --roll-keys would fail, so only reset and
+# moving it aside are offered
+reset_state
+mkdir -p "$(dirname "$pin_file")"
+printf '%s' 987654 > "$pin_file"
+stderr="$(sca security_key init subca 2>&1)"
+assert_eq 1 "$?" "pin file with a value: exit code"
+assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "pin file with a value: no tool called"
+[[ "$stderr" == *"'$pin_file'"* ]] || fail "pin file with a value: names it: '$stderr'"
+[[ "$stderr" == *"--roll-keys"* ]] && fail "pin file with a value: suggests --roll-keys: '$stderr'"
+[[ "$stderr" == *"sca security_key reset subca"* ]] || \
+  fail "pin file with a value: suggests reset: '$stderr'"
+[[ "$stderr" == *"987654"* ]] && fail "pin file with a value: output has the pin"
+assert_eq 987654 "$(cat "$pin_file")" "pin file with a value: unchanged"
 
 # --- the first step fails on a fresh key: no files are left behind
 reset_state

@@ -78,7 +78,7 @@ The `sca security_key init <entity>` command:
   ~/.sca/keys/<ca>/<subca>/private/<prefix>yubikey-key.txt   # management key
   ```
 
-It refuses to run if those files already exist. To replace existing credentials, use `sca security_key init --roll-keys <entity>`; the old files are kept as `*.bak`. Run init in an air-gapped environment.
+It refuses to run if those files already exist. To replace existing credentials, use `sca security_key init --roll-keys <entity>`; the old files are kept as `*.bak`. If the YubiKey was reset or replaced, the files no longer match it: run `sca security_key reset <entity>` (it erases the PIV keys and moves the files aside) or move them aside by hand, then run init again; the error message says which applies. Run init in an air-gapped environment.
 
 Init supports `security_key_type` `yubikey` only. For a `pkcs11` token it refuses and changes nothing: set the PIN, PUK and management key with the token's own tools and write them to these files yourself.
 
