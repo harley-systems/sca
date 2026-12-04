@@ -10,6 +10,11 @@
 #
 # needs docker (your user in the docker group) and the udev rule that keeps the
 # host's pcscd off the test key. see README.md, "Fixture broker".
+#
+# that rule hides the test key from every PC/SC consumer on the host, gpg
+# included when scdaemon.conf sets disable-ccid. keep your own yubikey plugged
+# in while it is installed, or git commit signing stops working. the README's
+# setup step 2 explains it and how to undo it.
 
 set -euo pipefail
 

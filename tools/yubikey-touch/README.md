@@ -358,6 +358,33 @@ touches and power commands (see [Client](#client)); without one they are refused
    ```
 
    Then unplug the test key and plug it in again.
+
+   > **This hides the test key from everything on the host, not just `pcscd`.** The rule gives the key's
+   > USB node to group `root`, overriding the `GROUP="pcscd"` that `92-libccid.rules` sets, so the host's
+   > `pcscd` (which runs as the unprivileged `pcscd` user) can no longer open it. Every host consumer of
+   > PC/SC loses that key with it: `ykman piv`, `yubico-piv-tool`, `pkcs11-tool`, `sca` itself — and
+   > **`gpg`, if your `scdaemon.conf` sets `disable-ccid`**, because scdaemon then reaches cards through
+   > PC/SC rather than driving them itself.
+   >
+   > The practical consequence: **while this rule is installed, keep your own YubiKey plugged in too.** If
+   > the test key is the only one inserted, `gpg --card-status` fails with
+   > `selecting card failed: No such device` and git commit signing stops working. The rule matches one
+   > serial, so your own key is unaffected — but it cannot stand in for a key that is not there.
+   >
+   > Symptoms when this is the cause: `opensc-tool --list-readers` does not list the YubiKey, and
+   > `ls -l /dev/bus/usb/<bus>/<dev>` shows group `root` instead of `pcscd`. Restarting `pcscd`, replugging
+   > the key and killing `scdaemon` all fail to fix it, because none of them changes the node's group.
+   >
+   > To hand the key back to the host, set the rule's `GROUP` to `pcscd`, reload, and replug:
+   >
+   > ```bash
+   > sudo sed -i 's/GROUP="root"/GROUP="pcscd"/' /etc/udev/rules.d/93-sca-yubikey-fixture.rules
+   > sudo udevadm control --reload && sudo udevadm trigger
+   > ```
+   >
+   > The broker's containers run as root and can still open the node, so they keep working — but the host's
+   > `pcscd` may then claim the reader first and a test run can fail. Only the host or the broker can hold
+   > a given key at a time; this rule is how that choice is currently made.
 3. Run the install script:
 
    ```bash
