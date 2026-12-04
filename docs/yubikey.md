@@ -62,7 +62,7 @@ ykman piv info
 First select the entity the YubiKey is for. Init writes the credentials to that entity's files, so it must come after `config set`:
 
 ```bash
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 sca security_key init subca
 ```
 

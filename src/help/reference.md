@@ -86,7 +86,7 @@ sca export crt_pub_ssh service
 sca security_key init
 
 # 2. Configure sub-CA name
-sca config set subca newadmin
+sca config set subca newadmin "New Admin" Admin New N.A.
 
 # 3. Create sub-CA key and CSR. create key also puts the key on the YubiKey;
 #    back up the key file it leaves in ~/.sca/keys/<ca>/<subca>/private/

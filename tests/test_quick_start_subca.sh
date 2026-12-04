@@ -105,8 +105,10 @@ assert_eq "${readme_steps}" "${procedures_steps}" \
 config="${HOME}/.sca/config/sca.config"
 fake_ykcs11="${HOME}/libykcs11.so"
 : > "${fake_ykcs11}"
-for args in "config create all" "config set ca mycompany" "config set ca domain .com" \
-  "config set ca use_security_key false" "create key ca" "create csr ca" "create crt ca"; do
+sca config create all >/dev/null 2>&1 || fail "step 1: sca config create all"
+sca config set ca mycompany "My Company" >/dev/null 2>&1 || fail "step 1: sca config set ca mycompany"
+for args in "config set ca domain .com" "config set ca use_security_key false" \
+  "create key ca" "create csr ca" "create crt ca"; do
   # shellcheck disable=SC2086 # split on purpose
   sca ${args} >/dev/null 2>&1 || fail "step 1: sca ${args}"
 done

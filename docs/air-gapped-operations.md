@@ -278,7 +278,7 @@ the request.
 On the sub-CA host, with its YubiKey initialised (`sca security_key init subca`):
 
 ```bash
-sca config set subca <subca>
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
 
 # create key puts the key on the YubiKey; back up the key file it leaves and
 # delete it, as in procedures.md (Add New Administrator)

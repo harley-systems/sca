@@ -38,6 +38,9 @@ display_crt() {
   local entity=$1
   local entity_id=$2
   local -a old_entity=()
+  # switch to entity_id only to find its files: clear the name fields not
+  # given rather than stop for them (see config_set_positional)
+  local config_set_missing_names=empty
   log_detailed "display_crt: start (entity=${entity}, entity_id=${entity_id}, from_disk=${from_disk}, from_security_key=${from_security_key})"
   local current_entity_id=$(get_current_entity_id $entity)
   log_detailed "display_crt: current_entity_id $current_entity_id"

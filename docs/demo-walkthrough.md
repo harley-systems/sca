@@ -165,7 +165,7 @@ First select the sub-CA name (see [5.1](#51-configure-sub-ca)), because init wri
 the credentials to that sub-CA's files:
 
 ```bash
-sca config set subca admin
+sca config set subca admin "Admin User" User Admin A.U.
 
 sca security_key init subca
 ```
@@ -190,14 +190,9 @@ The Sub-CA will be stored on the YubiKey. This means:
 ### 5.1 Configure Sub-CA
 
 ```bash
-# Set sub-CA name (typically your name or role)
-sca config set subca admin
-
-# Configure your details for the certificate
-sca config set subca name "Admin"
-sca config set subca surname "User"
-sca config set subca given_name "Admin"
-sca config set subca initials "A.U."
+# Set the sub-CA id (typically your name or role) and your details for the
+# certificate: name, surname, given name and initials
+sca config set subca admin "Admin User" User Admin A.U.
 ```
 
 ### 5.2 Create Sub-CA Private Key
@@ -287,14 +282,9 @@ Now we'll issue a user certificate, signed by the Sub-CA on the YubiKey.
 ### 6.1 Configure User Details
 
 ```bash
-# Set user identifier
-sca config set user johndoe
-
-# Set user details for certificate
-sca config set user name "John"
-sca config set user surname "Doe"
-sca config set user given_name "John"
-sca config set user initials "J.D."
+# Set the user id and the details for the certificate: name, surname, given
+# name and initials
+sca config set user johndoe "John Doe" Doe John J.D.
 ```
 
 ### 6.2 Create User Private Key
@@ -465,9 +455,9 @@ sca security_key verify ca  # if CA is on YubiKey
 
 ```bash
 # Configuration
-sca config set ca <name>
-sca config set subca <name>
-sca config set user <name>
+sca config set ca <name> "<caps_name>"
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
+sca config set user <user> "<name>" "<surname>" "<given_name>" "<initials>"
 sca config get
 
 # Create certificates

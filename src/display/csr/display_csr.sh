@@ -29,6 +29,9 @@ display_csr() {
   local entity=$1
   local entity_id=$2
   local -a old_entity=()
+  # switch to entity_id only to find its files: clear the name fields not
+  # given rather than stop for them (see config_set_positional)
+  local config_set_missing_names=empty
   log_detailed "display_csr: start (entity=${entity}, entity_id=${entity_id})"
 
 
