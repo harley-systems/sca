@@ -142,9 +142,8 @@ sca create key subca
 sca create csr subca
 sca approve subca
 
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ### 3. Issue Certificates

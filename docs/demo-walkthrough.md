@@ -229,14 +229,18 @@ You should see:
 - `CA:TRUE` in Basic Constraints
 - Key Usage: Certificate Sign, CRL Sign
 
-### 5.6 Upload Sub-CA to YubiKey
+### 5.6 The Sub-CA on the YubiKey
+
+Nothing to upload: `sca create key subca` put the private key in the sub-CA's slot, and `sca approve subca` put the certificate next to it. The slot is 9c (Digital Signature) with the default `pkcs11_id` of `02`.
+
+To upload by hand, for example to a second (backup) YubiKey with `--device SERIAL`, the key goes first, then the certificate:
 
 ```bash
-sca security_key upload subca crt
 sca security_key upload subca key
+sca security_key upload subca crt
 ```
 
-Each call uploads one document: `crt` uploads the certificate and `key` uploads the private key. Both go to the sub-CA's slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`.
+`upload` refuses to replace a key already in the slot unless given `--force`, and refuses a certificate that isn't for the slot's key.
 
 ### 5.7 Verify YubiKey Contents
 
@@ -451,8 +455,8 @@ sca approve <entity>    # also writes the certificate
 # YubiKey operations
 sca security_key info
 sca security_key verify <entity>
-sca security_key upload <entity> crt
 sca security_key upload <entity> key
+sca security_key upload <entity> crt
 
 # Display and export
 sca display crt <entity>

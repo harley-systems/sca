@@ -1171,9 +1171,19 @@ The security documents that are stored in security keys include private keys and
 certificates. Each security key device can hold one or more private key - certificate
 pairs. For example, yubikey 4 can keep 25 such pairs.
 
-Unless the force flag had been specified, the upload will fail in case the
-target security key storage slot has been already occupied by certificate/key.
-Forcing replacing the current values in the security key storage slot.
+On a YubiKey, the upload first reads what the target slot holds (the slot
+metadata, from firmware 5.3), and never needs the PIN for it:
+
+- A private key is refused when the slot already holds one, unless the force
+  flag is given. The key now in the slot is then replaced for good, which
+  can't be undone.
+- A certificate is refused when the slot holds no private key (upload the key
+  first), or when the certificate is not for the slot's key: their public keys
+  differ. This is refused with the force flag too. A certificate for the
+  slot's key is refused when the slot already holds a certificate, unless the
+  force flag is given.
+- On a YubiKey older than firmware 5.3 (or with no ykman), the slot can't be
+  checked: the upload says so in a warning, and goes on.
 
 After a certificate upload to a YubiKey, the slot's key is usable through
 PKCS#11, for example for TLS client authentication. The command then prints,
@@ -1194,8 +1204,9 @@ security_key_options:
 upload_options:
 
   -h, --help      - print this help
-  -f, --force     - force will replace any existing key or certificate in the
-                    target security key storage slot.
+  -f, --force     - replace the key in the target slot (for good), or the
+                    certificate in it with one for the same key. A
+                    certificate for another key is refused even so.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
                     (backup) key of the same entity.
@@ -1210,10 +1221,12 @@ The target slot is derived from the entity's `pkcs11_id` setting (e.g. `02` → 
 
 **Example:**
 ```bash
-# Upload sub-CA certificate and private key to YubiKey
-sca security_key upload subca crt
+# Upload the sub-CA private key, then its certificate, to the YubiKey
 sca security_key upload subca key
+sca security_key upload subca crt
 ```
+
+The key goes first: a certificate goes only into a slot that holds its key. `sca create key` and `sca approve` already upload both for an entity with `use_security_key` set, so these calls are for a key made elsewhere, or a second (backup) YubiKey (`--device SERIAL`).
 
 After upload, the private key on disk can be securely deleted - all signing operations will use the YubiKey.
 

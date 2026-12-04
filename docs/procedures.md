@@ -75,9 +75,8 @@ sca create csr subca
 # Sign with root CA (requires root CA access)
 sca approve subca
 
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ---
@@ -575,8 +574,8 @@ sca export crt_pub_ssh subca
 ```bash
 # On new admin's machine
 sca import crt subca signed-subca.tar.gz
+# create key already put the key in the YubiKey: only the certificate goes up
 sca security_key upload subca crt
-sca security_key upload subca key
 ```
 
 ---

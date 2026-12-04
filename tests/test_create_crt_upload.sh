@@ -18,6 +18,7 @@ serial_b=22222222
 engine_log="${HOME}/openssl-engine.log"
 piv_log="${HOME}/yubico-piv-tool.log"
 soft_keys="${HOME}/soft-keys"
+stub_slots="${HOME}/slots"
 # shellcheck disable=SC2317 # the stubs are called by sca
 {
   opensc-tool() {
@@ -26,7 +27,22 @@ soft_keys="${HOME}/soft-keys"
     printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
     printf '1    Yes             Yubico YubiKey OTP+FIDO+CCID 01 00\n'
   }
+  # piv keys info/export answer from ${stub_slots}/SERIAL-SLOT.pub (the slot's
+  # public key; none: the slot is empty). ${stub_slots}/SERIAL.old: the key's
+  # firmware is older than 5.3, with no slot metadata.
   ykman() {
+    if [ "$1 $3 $4" = "--device piv keys" ]; then
+      if [ -f "${stub_slots}/$2.old" ]; then
+        echo "ERROR: This action requires YubiKey 5.3.0 or later." >&2
+        return 1
+      fi
+      [ -f "${stub_slots}/$2-$6.pub" ] || { echo "ERROR: No key stored in slot $6." >&2; return 1; }
+      case "$5" in
+        info ) echo "Algorithm:              RSA2048" ;;
+        export ) cat "${stub_slots}/$2-$6.pub" ;;
+      esac
+      return
+    fi
     [ "$1" = "--reader" ] || return 1
     case "$2" in
       *" 00 00" ) echo "Serial number: ${serial_a}" ;;
@@ -66,7 +82,7 @@ soft_keys="${HOME}/soft-keys"
     command openssl "${stub_args[@]}" -keyfile "${soft_keys}/${stub_signer}-key.pem"
   }
 }
-export serial_a serial_b engine_log piv_log soft_keys
+export serial_a serial_b engine_log piv_log soft_keys stub_slots
 export -f opensc-tool ykman yubico-piv-tool openssl
 # no security_key_wait_timeout: a wait for an absent key would take the default
 # 10 s (stdin is not a tty), which the 3 s limit below catches
@@ -154,6 +170,13 @@ assert_contains "$(cat "${engine_log}" 2>/dev/null)" "token=YubiKey%20PIV%20%23$
 [ -n "$(find "${HOME}/.sca" -name test-ops-alice-crt.pem.tgz)" ] || \
   fail "approve, user key not attached: export crt_pub_ssh did not run"
 
+# the slots of B: the user's key in 9a, the ca's in 82
+mkdir -p "${stub_slots}"
+openssl pkey -in "${user_dir}/private/test-ops-alice-key.pem" -pubout > "${stub_slots}/${serial_b}-9a.pub" 2>/dev/null || \
+  fail "setup: the user's public key in B's 9a"
+openssl pkey -in "${soft_keys}/ca-key.pem" -pubout > "${stub_slots}/${serial_b}-82.pub" 2>/dev/null || \
+  fail "setup: the ca's public key in B's 82"
+
 # --- (b) the user's key (B) is attached: uploaded through B's reader
 sca config set user security_key_id "${serial_b}" >/dev/null 2>&1 || fail "config set user security_key_id"
 run_sca approve -f user
@@ -164,6 +187,46 @@ assert_contains "$(grep import-certificate "${piv_log}" 2>/dev/null)" \
 [[ "${err}" == *"note: "* ]] && fail "approve, user key attached: a note: ${err}"
 assert_contains "${err}" "the certificate is in slot 9a" "approve, user key attached: the pkcs11 hint"
 [[ "${err}" == *"${mgm_key}"* ]] && fail "approve, user key attached: the management key is in the output"
+[[ "${err}" == *"warning: "* ]] && fail "approve, user key attached: a warning: ${err}"
+
+# --- (b2) B is attached, but its 9a holds another key (the sub-ca holder's
+# own, say): no upload, a note, and approve still finishes
+cp "${stub_slots}/${serial_b}-9a.pub" "${HOME}/user-9a.pub"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | \
+  openssl pkey -pubout > "${stub_slots}/${serial_b}-9a.pub" 2>/dev/null || fail "setup: another key in B's 9a"
+rm -f "${user_crt}" "${user_pub}" "${user_pub_ssh}"
+find "${HOME}/.sca" -name test-ops-alice-crt.pem.tgz -delete
+run_sca approve -f user
+assert_eq 0 "${status}" "approve, another key in B's 9a: exit status (${err})"
+assert_user_files "approve, another key in B's 9a"
+assert_contains "${err}" "note: user's security key (serial ${serial_b}) holds a different key in slot 9a, so the certificate was not uploaded." \
+  "approve, another key in B's 9a: the note"
+assert_eq 1 "$(grep -c "^note: " <<<"${err}")" "approve, another key in B's 9a: notes"
+assert_no_upload "approve, another key in B's 9a"
+grep -q delete-certificate "${piv_log}" 2>/dev/null && fail "approve, another key in B's 9a: a certificate was deleted"
+[[ "${err}" == *"warning: "* ]] && fail "approve, another key in B's 9a: a warning: ${err}"
+[ -n "$(find "${HOME}/.sca" -name test-ops-alice-crt.pem.tgz)" ] || \
+  fail "approve, another key in B's 9a: export crt_pub_ssh did not run"
+
+# --- (b3) B's 9a is empty: the same, with the reason
+rm -f "${stub_slots}/${serial_b}-9a.pub"
+run_sca approve -f user
+assert_eq 0 "${status}" "approve, B's 9a empty: exit status (${err})"
+assert_contains "${err}" "note: user's security key (serial ${serial_b}) holds no key in slot 9a, so the certificate was not uploaded." \
+  "approve, B's 9a empty: the note"
+assert_no_upload "approve, B's 9a empty"
+
+# --- (b4) B has no slot metadata (firmware before 5.3): one warning, and the
+# certificate is uploaded as before
+touch "${stub_slots}/${serial_b}.old"
+run_sca approve -f user
+assert_eq 0 "${status}" "approve, B before 5.3: exit status (${err})"
+assert_eq 1 "$(grep -c "^warning: could not check what slot 9a of the key ${serial_b} holds" <<<"${err}")" \
+  "approve, B before 5.3: the warning"
+grep -q import-certificate "${piv_log}" 2>/dev/null || fail "approve, B before 5.3: not uploaded"
+[[ "${err}" == *"note: "* ]] && fail "approve, B before 5.3: a note: ${err}"
+rm -f "${stub_slots}/${serial_b}.old"
+mv "${HOME}/user-9a.pub" "${stub_slots}/${serial_b}-9a.pub"
 
 # --- (c) no serial configured for the user: no upload, the other note
 sed -i 's|^export user_security_key_id_default=.*|export user_security_key_id_default=|' "${config}"
@@ -183,5 +246,17 @@ assert_contains "$(cat "${engine_log}" 2>/dev/null)" "token=YubiKey%20PIV%20%23$
 assert_contains "$(grep import-certificate "${piv_log}" 2>/dev/null)" \
   "--reader Yubico YubiKey OTP+FIDO+CCID 01 00" "create crt --device ${serial_b} ca: the upload's reader"
 [[ "${err}" == *"note: "* ]] && fail "create crt --device ${serial_b} ca: a note: ${err}"
+[[ "${err}" == *"warning: "* ]] && fail "create crt --device ${serial_b} ca: a warning: ${err}"
+
+# --- (e) the same with another key in B's 82: the self-signed upload fails,
+# --force or not, and nothing is deleted or imported
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | \
+  openssl pkey -pubout > "${stub_slots}/${serial_b}-82.pub" 2>/dev/null || fail "setup: another key in B's 82"
+run_sca create crt -f --device "${serial_b}" ca
+assert_eq 1 "${status}" "create crt --device ${serial_b} ca, another key in 82: exit status"
+assert_contains "${err}" "is not for the key in slot 82 of the security key ${serial_b}" \
+  "create crt --device ${serial_b} ca, another key in 82: the error"
+grep -qE "import-certificate|delete-certificate" "${piv_log}" 2>/dev/null && \
+  fail "create crt --device ${serial_b} ca, another key in 82: the slot was changed: $(cat "${piv_log}")"
 
 test_done
