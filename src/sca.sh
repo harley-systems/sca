@@ -60,17 +60,17 @@ sca() {
 
   # tighten a log left behind by an older version, which created it at the
   # caller's umask and so usually world-readable.
-  [ -f ${log_file} ] && { touch ${log_file}; chmod 600 ${log_file}; }
+  [ -f "${log_file}" ] && { touch "${log_file}"; chmod 600 "${log_file}"; }
 
   log_detailed "sca: start (verb=${verb})"
 
   # if sca_conf_folder not set, use the default /etc/ssl/ location
-  [ -z ${sca_conf_folder} ] && sca_conf_folder=~/.sca/config/
+  [ -z "${sca_conf_folder}" ] && sca_conf_folder=~/.sca/config/
 
   # if config file was not provided use the default location
-  if [ -z ${config_file} ]; then
+  if [ -z "${config_file}" ]; then
     log_detailed "sca: no config file specified. defaulting to sca.config"
-    config_file=${sca_conf_folder}sca.config
+    config_file="${sca_conf_folder}sca.config"
   fi
 
   # check if config file was specified in relative form
@@ -80,29 +80,29 @@ sca() {
   # as a parent folder for the config file. so we test both of them and if file
   # is found we use it. the ${sca_conf_folder} has precedance.
   log_detailed "sca: sca_conf_folder ${sca_conf_folder} sca_conf_folder_default ${sca_conf_folder_default}  demo_folder ${demo_folder} demo_folder_default ${demo_folder_default}"
-  if [ -f ${sca_conf_folder}${config_file} ]; then
-    config_file=${sca_conf_folder}${config_file}
+  if [ -f "${sca_conf_folder}${config_file}" ]; then
+    config_file="${sca_conf_folder}${config_file}"
     log_detailed "sca: the ${config_file} found in ${sca_conf_folder} folder. using ${config_file} ."
   else
-    if [ -z ${demo_folder} ] && [ -f ${sca_conf_folder}sca.config ]; then
+    if [ -z "${demo_folder}" ] && [ -f "${sca_conf_folder}sca.config" ]; then
         # pre-load default sca.config do resolve default demo
         log_detailed "sca: preloading ${sca_conf_folder}sca.config to resolve demo_folder"
-        . ${sca_conf_folder}sca.config
+        . "${sca_conf_folder}sca.config"
         demo_folder=$demo_folder_default
     fi
-    if [ -f ${demo_folder}${config_file} ]; then
-      config_file=${demo_folder}${config_file}
+    if [ -f "${demo_folder}${config_file}" ]; then
+      config_file="${demo_folder}${config_file}"
       log_detailed "sca: the ${config_file} found in ${demo_folder} folder. using ${config_file}."
     fi
   fi
   # if conventions file was not provided use the default location
-  if [ -z ${conventions_file} ]; then
-    conventions_file=${sca_conf_folder}sca.conventions
+  if [ -z "${conventions_file}" ]; then
+    conventions_file="${sca_conf_folder}sca.conventions"
     log_detailed "sca: conventions file was not provided. assuming  $conventions_file"
   fi
 
   # fail if sca_config is not present, otherwise load it
-  if [ ! -f ${config_file} ]; then
+  if [ ! -f "${config_file}" ]; then
     sca_needs_no_config "$@" || error "the sca configuration file ${config_file} doesn't
 exist. if this is the first time run, make sure to run
 
@@ -118,7 +118,7 @@ exiting.
     log_detailed "sca: configuration file ${config_file} doesn't exist but creating it now."
   else
     log_detailed "sca: ${config_file} found. loading config from it."
-    config_load ${config_file} ${conventions_file}
+    config_load "${config_file}" "${conventions_file}"
   fi
 
   log_detailed "sca: OPTS=${OPTS}"
@@ -274,5 +274,5 @@ log() {
   # the log can still hold a path, a subject or a serial, so it is created
   # 0600 rather than at the caller's umask -- which is what left it 0644.
   [ -e "${log_file}" ] || ( umask 077; : >> "${log_file}" )
-  echo "${message}" >> ${log_file}
+  echo "${message}" >> "${log_file}"
 }
