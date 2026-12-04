@@ -1,8 +1,9 @@
 #!/bin/bash
 # tests/hw/run-all.sh (make check-hw): skips cleanly without a broker or test
 # key, stops before any run when HEAD isn't pushed, runs tests/hw/suite in
-# order (a pair line as one run), and maps exit codes to PASS, SKIP and FAIL.
-# probe.sh's output is always shown, indented under its PASS line.
+# order (a pair line as one run), maps exit codes to PASS, SKIP and FAIL, and
+# warns when the broker's test image is stale or can't be checked. probe.sh's
+# output is always shown, indented under its PASS line.
 #
 # the broker client is a stub (YUBIKEY_FIXTURE_CLIENT) that logs its argv and
 # answers from files in ${STUB_DIR}: status (its output), status_exit, and for
@@ -24,6 +25,18 @@ present="$(for f in "${root}"/tests/hw/*.sh; do
 done | sort)"
 assert_eq "${present}" "$(sort -u <<<"${listed}")" "tests/hw/suite lists exactly the tests in tests/hw"
 assert_eq "$(sort -u <<<"${listed}")" "${listed}" "tests/hw/suite names each test once"
+
+# --- image_paths in run-all.sh lists the Dockerfile and every COPY source
+paths="$(sed -n 's/^image_paths=(\(.*\))$/\1/p' "${root}/tests/hw/run-all.sh" | tr ' ' '\n' | sort)"
+copied="$({
+  echo tools/yubikey-touch/broker/Dockerfile
+  awk '$1 == "COPY" { for (i = 2; i < NF; i++) print "tools/yubikey-touch/" $i }' \
+    "${root}/tools/yubikey-touch/broker/Dockerfile"
+} | sort -u)"
+assert_eq "${copied}" "${paths}" "image_paths is the Dockerfile and its COPY sources"
+for f in ${paths}; do
+  [ -e "${root}/${f}" ] || fail "image_paths names ${f}, which doesn't exist"
+done
 
 # --- no broker at all, with the real client: skip, exit 0
 out="$(YUBIKEY_FIXTURE_SOCK="${HOME}/missing.sock" make -s -C "${root}" check-hw 2>&1)"
@@ -51,8 +64,9 @@ export STUB_DIR="${stub}" YUBIKEY_FIXTURE_CLIENT=fixture_stub
 
 # --- a throwaway repo with the runner and a small suite, pushed to origin
 repo="${HOME}/repo"
-mkdir -p "${repo}/tests/hw"
+mkdir -p "${repo}/tests/hw" "${repo}/tools/yubikey-touch/broker"
 cp "${root}/tests/hw/run-all.sh" "${repo}/tests/hw/"
+echo "FROM debian:stable-slim" > "${repo}/tools/yubikey-touch/broker/Dockerfile"
 cat > "${repo}/tests/hw/suite" <<'SUITE'
 # a comment
 
@@ -82,8 +96,14 @@ run_all() {
   calls="$(cat "${stub}/log" 2>/dev/null)"
 }
 
+# present_status SLOT [BUSY] - the slot's key is present; the image line is
+# ${image}, after "image: sca-yubikey-fixture, " (none when it is empty)
+image="built from ${sha}"
 present_status() {
-  printf 'fixture: none attached\nslot %s: test key 38263298, present%s\n' "$1" "${2:-}" > "${stub}/status"
+  {
+    [ -z "${image}" ] || echo "image: sca-yubikey-fixture, ${image}"
+    printf 'fixture: none attached\nslot %s: test key 38263298, present%s\n' "$1" "${2:-}"
+  } > "${stub}/status"
   echo 0 > "${stub}/status_exit"
 }
 
@@ -180,6 +200,127 @@ assert_eq 0 "${status}" "HW_SLOT=7 exits 0"
 assert_eq "run tests/hw/probe.sh ${sha} 7" "$(sed -n 2p <<<"${calls}")" "HW_SLOT=7 in the runs"
 run_all HW_SLOT=4
 assert_eq "status" "${calls}" "HW_SLOT=4 skips when only slot 7 is present"
+
+# --- a suite whose last line has no newline still runs that line
+cp "${repo}/tests/hw/suite" "${stub}/suite"
+printf 'one.sh\nfour.sh' > "${repo}/tests/hw/suite"
+present_status 4
+run_all
+assert_eq 0 "${status}" "suite without a final newline exits 0"
+assert_eq "status
+run tests/hw/one.sh ${sha} 4
+run tests/hw/four.sh ${sha} 4" "${calls}" "the last line without a newline runs"
+cp "${stub}/suite" "${repo}/tests/hw/suite"
+
+# --- the test image. "old" built the current image; "new" changes the
+# Dockerfile, so an image built from old is stale; "later" changes nothing in
+# the image, so one built from new is still current
+old="${sha}"
+echo "RUN true" >> "${repo}/tools/yubikey-touch/broker/Dockerfile"
+git -C "${repo}" commit -q -am new
+new="$(git -C "${repo}" rev-parse HEAD)"
+git -C "${repo}" commit -q --allow-empty -m later
+git -C "${repo}" push -q origin HEAD:refs/heads/main 2>/dev/null
+git -C "${repo}" fetch -q origin
+sha="$(git -C "${repo}" rev-parse HEAD)"
+all_calls="status
+run tests/hw/probe.sh ${sha} 4
+run tests/hw/one.sh ${sha} 4
+run tests/hw/two.sh ${sha} 4
+run tests/hw/before.sh ${sha} 4 tests/hw/after.sh
+run tests/hw/three.sh ${sha} 4
+run tests/hw/four.sh ${sha} 4"
+all_passed="PASS  probe.sh
+    == versions
+    ykman 5.6.1
+    == counters
+    piv_pin_tries=3
+PASS  one.sh
+PASS  two.sh
+PASS  before.sh after.sh
+PASS  three.sh
+PASS  four.sh
+
+6 passed, 0 skipped, 0 failed"
+
+# current: built from a commit that has the last image change, but not HEAD
+image="built from ${new}"
+present_status 4
+run_all
+assert_eq 0 "${status}" "current image exits 0"
+assert_eq "${all_passed}" "${out}" "current image: output unchanged"
+
+# stale: warned before the first run and after the summary, still runs
+stale="STALE image built from ${old:0:7}; ${new:0:7} changed the image since: the owner must rerun tools/yubikey-touch/broker/install.sh"
+image="built from ${old}"
+present_status 4
+run_all
+assert_eq 0 "${status}" "stale image with passing tests exits 0"
+assert_eq "${stale}
+${all_passed}
+${stale}" "${out}" "stale image output"
+assert_eq "${all_calls}" "${calls}" "stale image still runs the suite"
+echo 1 > "${stub}/code/one.sh"
+run_all
+assert_eq 1 "${status}" "stale image with a failure exits 1"
+assert_eq "${stale}" "$(tail -n 1 <<<"${out}")" "stale warning after a failing summary"
+rm -f "${stub}/code/one.sh"
+
+# can't tell: the reason, before the runs and after the summary
+cannot="IMAGE?  cannot tell whether the test image is current:"
+missing="0123456789abcdef0123456789abcdef01234567"
+check_cannot() {   # check_cannot IMAGE REASON
+  image="$1"
+  present_status 4
+  run_all
+  assert_eq 0 "${status}" "can't tell ($2) exits 0"
+  assert_eq "${cannot} $2
+${all_passed}
+${cannot} $2" "${out}" "can't tell ($2) output"
+  assert_eq "${all_calls}" "${calls}" "can't tell ($2) still runs the suite"
+}
+check_cannot "built from ${new} (with uncommitted changes)" "image built from ${new:0:7} with uncommitted changes"
+check_cannot "commit unknown (unlabelled: rerun broker/install.sh)" "commit unknown"
+check_cannot "not built (run broker/install.sh)" "image not built"
+check_cannot "built from ${missing}" "image built from 0123456 is not in this clone"
+check_cannot "cannot tell (docker: not found)" "cannot tell (docker: not found)"
+check_cannot "" "the broker doesn't report its image"
+
+# HW_REQUIRE_CURRENT_IMAGE=1: anything but current stops before any run
+image="built from ${old}"
+present_status 4
+run_all HW_REQUIRE_CURRENT_IMAGE=1
+assert_eq 1 "${status}" "HW_REQUIRE_CURRENT_IMAGE=1 with a stale image exits 1"
+assert_eq "${stale}" "${out}" "HW_REQUIRE_CURRENT_IMAGE=1 with a stale image output"
+assert_eq "status" "${calls}" "HW_REQUIRE_CURRENT_IMAGE=1: no run with a stale image"
+image="commit unknown (unlabelled: rerun broker/install.sh)"
+present_status 4
+run_all HW_REQUIRE_CURRENT_IMAGE=1
+assert_eq 1 "${status}" "HW_REQUIRE_CURRENT_IMAGE=1 when it can't tell exits 1"
+assert_eq "${cannot} commit unknown" "${out}" "HW_REQUIRE_CURRENT_IMAGE=1 when it can't tell output"
+assert_eq "status" "${calls}" "HW_REQUIRE_CURRENT_IMAGE=1: no run when it can't tell"
+image="built from ${new}"
+present_status 4
+run_all HW_REQUIRE_CURRENT_IMAGE=1
+assert_eq 0 "${status}" "HW_REQUIRE_CURRENT_IMAGE=1 with a current image exits 0"
+assert_eq "${all_passed}" "${out}" "HW_REQUIRE_CURRENT_IMAGE=1 with a current image runs the suite"
+# the skips still come first
+present_status 5
+run_all HW_REQUIRE_CURRENT_IMAGE=1
+assert_eq 0 "${status}" "HW_REQUIRE_CURRENT_IMAGE=1 without the key still skips"
+
+# a branch that changes the image makes an image built from main stale
+image="built from ${sha}"
+echo "RUN false" >> "${repo}/tools/yubikey-touch/broker/Dockerfile"
+git -C "${repo}" commit -q -am branch
+git -C "${repo}" push -q origin HEAD:refs/heads/branch 2>/dev/null
+git -C "${repo}" fetch -q origin
+branch="$(git -C "${repo}" rev-parse HEAD)"
+present_status 4
+run_all
+assert_eq "STALE image built from ${sha:0:7}; ${branch:0:7} changed the image since: the owner must rerun tools/yubikey-touch/broker/install.sh" \
+  "$(head -n 1 <<<"${out}")" "an image change on HEAD's branch makes the image stale"
+image="built from ${branch}"
 
 # --- HEAD on no remote branch: push first, exit 2, no runs
 present_status 4
