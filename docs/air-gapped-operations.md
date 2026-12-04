@@ -256,9 +256,6 @@ sca import csr subca /mnt/subca-csr.tar.gz
 sca display csr subca
 sca approve subca
 
-# Create signed certificate
-sca create crt subca
-
 # Export for transfer back
 sca export crt subca
 cp ~/.sca/transfer/* /mnt/

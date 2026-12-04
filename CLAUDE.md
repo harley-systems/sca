@@ -66,7 +66,7 @@ make clean        # Remove build artifacts
 make deploy       # Install to ~/bin with bash completion
 make deploy INSTALL_DIR=/usr/local/bin  # Custom install location
 make docs         # Regenerate docs/commands.md and docs/commands/ from the help files
-make docs-check   # Fail if the committed command reference is stale, or README.md's Commands table misses a command
+make docs-check   # Fail if the committed command reference is stale, or README.md's Commands table misses a command, or a doc runs `create crt X` after `approve X`
 make check-ubuntu-key  # Live Ubuntu SHA256SUMS still signed by the pinned key (network)
 make integration  # Build the USB stick from a real ISO (privileged docker, ~15 GB)
 ```

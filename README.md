@@ -18,8 +18,7 @@ SCA provides a simple interface to do PKI properly:
 sca config set service myapp
 sca create key service
 sca create csr service
-sca approve service    # Signs with YubiKey
-sca create crt service
+sca approve service    # Signs with YubiKey, writes the certificate
 ```
 
 ## Features
@@ -141,7 +140,6 @@ sca security_key init subca
 sca create key subca
 sca create csr subca
 sca approve subca
-sca create crt subca
 
 # Upload to YubiKey
 sca security_key upload subca crt
@@ -158,11 +156,13 @@ sca config set service webapp
 sca create key service
 sca create csr service
 sca approve service    # Prompts for YubiKey PIN
-sca create crt service
 
 # Export for deployment
 sca export crt_pub_ssh service
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ## Commands
 

@@ -214,13 +214,10 @@ sca create csr subca
 sca approve subca
 ```
 
-### 5.5 Create Sub-CA Certificate
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
-```bash
-sca create crt subca
-```
-
-### 5.6 Verify Sub-CA Certificate
+### 5.5 Verify Sub-CA Certificate
 
 ```bash
 sca display crt subca
@@ -232,7 +229,7 @@ You should see:
 - `CA:TRUE` in Basic Constraints
 - Key Usage: Certificate Sign, CRL Sign
 
-### 5.7 Upload Sub-CA to YubiKey
+### 5.6 Upload Sub-CA to YubiKey
 
 ```bash
 sca security_key upload subca crt
@@ -241,7 +238,7 @@ sca security_key upload subca key
 
 Each call uploads one document: `crt` uploads the certificate and `key` uploads the private key. Both go to the sub-CA's slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`.
 
-### 5.8 Verify YubiKey Contents
+### 5.7 Verify YubiKey Contents
 
 ```bash
 # View all slots on YubiKey
@@ -251,7 +248,7 @@ sca security_key info
 sca security_key verify subca
 ```
 
-### 5.9 (Optional) Delete Local Private Key
+### 5.8 (Optional) Delete Local Private Key
 
 Once uploaded to YubiKey, you can delete the local copy:
 
@@ -301,13 +298,7 @@ sca approve user
 
 **Touch your YubiKey** if touch policy is enabled, and enter your PIN when prompted.
 
-### 6.5 Create User Certificate
-
-```bash
-sca create crt user
-```
-
-### 6.6 Verify User Certificate
+### 6.5 Verify User Certificate
 
 ```bash
 sca display crt user
@@ -319,7 +310,7 @@ You should see:
 - Extended Key Usage: Client Authentication, Email Protection
 - `CA:FALSE` in Basic Constraints
 
-### 6.7 Verify Certificate Chain
+### 6.6 Verify Certificate Chain
 
 ```bash
 # The certificate should chain back to the root CA
@@ -455,8 +446,7 @@ sca config get
 # Create certificates
 sca create key <entity>
 sca create csr <entity>
-sca approve <entity>
-sca create crt <entity>
+sca approve <entity>    # also writes the certificate
 
 # YubiKey operations
 sca security_key info
