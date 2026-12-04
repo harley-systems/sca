@@ -260,7 +260,7 @@ _sca_security_key_openpgp_key_complete() {
   local openpgp_key_index=$1
   local mode_index=$((openpgp_key_index+1))
   if [ $COMP_CWORD == $mode_index ]; then
-    suggestions=($(compgen -W "-h --help create to_card touch" -- "$current_word"))
+    suggestions=($(compgen -W "-h --help create to_card use_card touch" -- "$current_word"))
     return
   fi
   local mode=${COMP_WORDS[$mode_index]}
@@ -295,7 +295,17 @@ _sca_security_key_openpgp_key_complete() {
           suggestions=()
         ;;
         * )
-          suggestions=($(compgen -W "-h --help --device --fingerprint --backup-dir --force --no-backup-check --passphrase-file --admin-pin-file" -- "$current_word"))
+          suggestions=($(compgen -W "-h --help --device --fingerprint --backup-dir --force --no-backup-check --from-backup --passphrase-file --admin-pin-file" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    use_card )
+      case "$previous_word" in
+        --device )
+          suggestions=()
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
         ;;
       esac
     ;;

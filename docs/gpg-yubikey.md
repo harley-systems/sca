@@ -277,8 +277,9 @@ the master key is made. Copy these files, together with the admin PIN and reset
 code, to an encrypted USB drive (or two) that stays offline. Only `public.asc`
 leaves the offline machine.
 
-Keep a copy of the whole `$GNUPGHOME` too: you will need it to load a backup
-YubiKey, rotate subkeys or extend expiry dates.
+Keep a copy of the whole `$GNUPGHOME` too: you will need it to rotate subkeys
+or extend expiry dates. A backup YubiKey can be loaded from the `.asc` files
+alone ([section 6](#6-backup-yubikey)).
 
 #### 3.4 Move the subkeys to the card
 
@@ -497,12 +498,41 @@ sca security_key openpgp_ssh public_key      # for ~/.ssh/authorized_keys
 ## 6. Backup YubiKey
 
 Loading the same subkeys onto a second YubiKey means either card can sign and
-decrypt. Do this on the offline machine, with the copy of `$GNUPGHOME` from
+decrypt. Do this on the offline machine, with the backup from
 [section 3.3](#33-back-up). Set up the second card's PINs and retries first
 ([section 2](#2-set-up-the-card)).
 
+### With sca
+
+Plug in only the second YubiKey, then:
+
 ```bash
-export GNUPGHOME=/path/to/copy/of/gnupghome   # still has the secret subkeys
+sca security_key openpgp_key to_card --from-backup --device <serial2>
+```
+
+It imports `subkeys.asc` (or `master-and-subkeys.asc`) from
+`~/.sca/keys/openpgp/<FPR>/` (or `--backup-dir DIR`; `--fingerprint FPR` if
+there is more than one key there) into a temporary `GNUPGHOME`, moves the
+three subkeys to the card with the same checks as `to_card`, and deletes the
+temporary folder. Your keyring and the backup files are not changed.
+
+**The stub-switching caveat.** Each stub records the serial number of the card
+it was made for. When you plug in the other YubiKey, GnuPG asks you to
+"insert the card with serial number ..." and fails. Point the stubs at the
+card that is plugged in now:
+
+```bash
+sca security_key openpgp_key use_card --device <serial>
+```
+
+Run it each time you swap cards. It needs no PIN, does not change the card,
+and prints which card and key gpg now uses.
+
+### By hand
+
+```bash
+export GNUPGHOME="$(mktemp -d)"     # a throwaway home, not your own keyring
+gpg --import subkeys.asc            # or master-and-subkeys.asc
 
 # Insert the second YubiKey
 gpg --edit-key <FPR>
@@ -514,22 +544,22 @@ gpg --edit-key <FPR>
 # gpg> key 2
 # gpg> key 3
 # gpg> keytocard      # (3) Authentication key
-# gpg> quit           # do NOT save: keep the subkeys on disk for next time
+# gpg> quit           # or save: this home is deleted below anyway
+
+gpgconf --kill all
+rm -rf "$GNUPGHOME"; unset GNUPGHOME
 ```
 
-If you already ran `save` on this copy, re-import the backup first:
-`gpg --import subkeys.asc` (or `master-and-subkeys.asc`).
+If you do this in a copy of your `$GNUPGHOME` that still has the secret
+subkeys, `quit` without saving, so they stay on disk for next time.
 
-**The stub-switching caveat.** Each stub records the serial number of the card
-it was made for. When you plug in the other YubiKey, GnuPG asks you to
-"insert the card with serial number ..." and fails. Tell it to point the stubs
-at the card that is plugged in now:
+To switch cards by hand:
 
 ```bash
 gpg-connect-agent "scd serialno" "learn --force" /bye
 ```
 
-Run it each time you swap cards. If that doesn't help, delete the stubs and let
+If that doesn't help, delete the stubs and let
 `gpg --card-status` create them again:
 
 ```bash

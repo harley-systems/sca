@@ -556,6 +556,17 @@ from the disk. It refuses when more than one YubiKey is attached (unless
 step fails it quits without saving, so the subkeys stay on the disk. It does
 not change the touch policy: use touch for that.
 
+to_card --from-backup loads the same subkeys onto another card, such as a
+backup YubiKey, from subkeys.asc (or master-and-subkeys.asc) in the backup
+folder. It imports them into a temporary GNUPGHOME, moves them from there
+with the same checks, and deletes it, so your keyring and the backup files
+stay as they are. Run it on the offline machine.
+
+use_card points gpg at the card that is plugged in now, after swapping
+YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
+"learn --force"), and says which card and key gpg now uses. It needs no PIN
+and does not change the card.
+
 touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for
 each use: on, off, or cached (a touch is good for 15 seconds). It needs the
@@ -578,6 +589,7 @@ with sca install --openpgp.
 ```text
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key create --name NAME --email EMAIL [<create_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key to_card [<to_card_options>]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<touch_options>] <sig|dec|aut|att|all> <on|off|cached>
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
 
@@ -608,12 +620,26 @@ to_card_options:
                             if gpg does not pick them
   --fingerprint FPR       - the key whose subkeys to move. by default, the
                             only key with one [S], [E] and [A] subkey on disk
-  --backup-dir DIR        - where to look for master-and-subkeys.asc, rather
-                            than ~/.sca/keys/openpgp/<fingerprint>
+                            (with --from-backup: the only key backed up under
+                            ~/.sca/keys/openpgp)
+  --backup-dir DIR        - where to look for master-and-subkeys.asc (with
+                            --from-backup: subkeys.asc, else
+                            master-and-subkeys.asc), rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --from-backup           - load the subkeys from the backup, e.g. onto a
+                            backup YubiKey, through a temporary GNUPGHOME that
+                            is deleted afterwards. your keyring and the backup
+                            files are not changed
   --force                 - replace keys already in the card's slots
   --no-backup-check       - move the subkeys without a backup file
   --passphrase-file FILE  - read the key's passphrase from FILE (one line)
   --admin-pin-file FILE   - read the card's admin PIN from FILE (one line)
+
+use_card_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey gpg must use. gpg's card must have
+                            this serial
 
 touch_options:
 
@@ -632,6 +658,8 @@ touch_options:
 - `to_card` refuses, before writing anything, when: `--device` is not the serial of the card gpg sees; there is no `--device` and `ykman list --serials` shows more than one key (or ykman is missing); an ed25519 or cv25519 subkey meets firmware before 5.2.3 (`ykman info`); a target slot is filled and there is no `--force`; `master-and-subkeys.asc` in the backup folder is missing or holds another key and there is no `--no-backup-check`
 - `to_card` then runs one `gpg --edit-key <FPR> --command-fd 0 --status-fd 1` session: `key N`, `keytocard` and the slot (1 signature, 2 encryption, 3 authentication) for each subkey, then `save`. Any unexpected prompt, failure or repeated secret request makes it `quit` without saving, and it reports which slots were already written. Afterwards each subkey must be a card stub (`ssb>`)
 - Without `--passphrase-file` and `--admin-pin-file` sca never sees a secret: gpg's pinentry asks. With them, gpg runs with `--pinentry-mode loopback`; `create` passes the passphrase file to gpg, and `to_card` sends each secret through the `--command-fd` pipe only when gpg asks for it, never in argv, the environment of a command or `~/.sca/log`
+- `to_card --from-backup` finds the backup before anything else: `--backup-dir`, else `~/.sca/keys/openpgp/<FPR>` with `--fingerprint`, else the only folder under `~/.sca/keys/openpgp/` holding one. It uses `subkeys.asc`, or `master-and-subkeys.asc` when that is missing, which must hold exactly one key (the one `--fingerprint` names). It then imports it (`gpg --batch --import`, with `--pinentry-mode loopback --passphrase-file` when `--passphrase-file` is given) into a temporary `GNUPGHOME` (`mktemp -d`, mode 700, with a read-only copy of your `scdaemon.conf`), stops your scdaemon so the temporary one can reach the card, and runs the same checks and `--edit-key` session there. Its gpg-agent and scdaemon are stopped and the folder is deleted on success, on any error and on Ctrl-C. Your keyring and the backup files are never written
+- `use_card` runs `gpg-connect-agent "scd serialno" /bye`, reads the card (`--device` must be its serial; without it, more than one key in `ykman list --serials` is refused), checks that the card holds keys and that they are subkeys in your keyring, then runs `gpg-connect-agent "learn --force" /bye` and prints the card serial and the `[S]`, `[E]` and `[A]` fingerprints
 - `create` and `to_card` leave the touch policy alone
 - `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
 - `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
@@ -652,9 +680,13 @@ sca security_key openpgp_key create --name "CI Test" --email ci@example.com \
   --passphrase-file pass.txt --backup-dir ./backup
 sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \
   --passphrase-file pass.txt --admin-pin-file admin-pin.txt   # unattended
+# a backup YubiKey, on the offline machine (set its PINs first: openpgp_init)
+sca security_key openpgp_key to_card --from-backup --device 87654321
+# after swapping YubiKeys, on any machine
+sca security_key openpgp_key use_card --device 87654321
 ```
 
-See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, and [touch policies](../gpg-yubikey.md#4-touch-policies).
+See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies) and [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey).
 
 ---
 
