@@ -567,8 +567,10 @@ check_ubuntu_sha256sums_signature() {
   error "the signature ${signature_file} could not be checked with the ubuntu cd image signing key ${fingerprint}. ${sums_file} was removed with its signature." 1
 }
 ################################################################################
-# echoes the file name of the latest point release desktop iso image listed in
-# a SHA256SUMS file, for example ubuntu-26.04.1-desktop-amd64.iso
+# echoes the file name of the latest point release or re-spin desktop iso image
+# listed in a SHA256SUMS file, for example ubuntu-24.04.5.1-desktop-amd64.iso.
+# images are ordered by (point, respin), a missing component counting as 0, so
+# 26.04 < 26.04.1 < 26.04.1.1 < 26.04.2. echoes nothing when none is listed.
 #
 # parameters
 #     version   - the ubuntu version, of form <major>.<minor>
@@ -577,20 +579,26 @@ get_latest_ubuntu_iso_filename() {
   local version=$1
   local sums_file=$2
 
-  local iso_regex="^ubuntu-${version//./\\.}(\\.([0-9]+))?-desktop-amd64\\.iso$"
+  local iso_regex="^ubuntu-${version//./\\.}(\\.([0-9]+)(\\.([0-9]+))?)?-desktop-amd64\\.iso$"
   local latest_file=""
-  local latest_fix=-1
-  local file fix
+  local latest_point=-1
+  local latest_respin=-1
+  local file point respin
   while read -r _ file; do
     file=${file#\*}
     if [[ $file =~ $iso_regex ]]; then
-      fix=${BASH_REMATCH[2]:-0}
-      if [ $fix -gt $latest_fix ]; then
-        latest_fix=$fix
+      log_verbose "get_latest_ubuntu_iso_filename: candidate ${file}"
+      point=$((10#${BASH_REMATCH[2]:-0}))
+      respin=$((10#${BASH_REMATCH[4]:-0}))
+      if [ $point -gt $latest_point ] || \
+         { [ $point -eq $latest_point ] && [ $respin -gt $latest_respin ]; }; then
+        latest_point=$point
+        latest_respin=$respin
         latest_file=$file
       fi
     fi
   done < "$sums_file"
+  log_verbose "get_latest_ubuntu_iso_filename: picked ${latest_file:-none} (version=${version})"
   echo "$latest_file"
 }
 ################################################################################
