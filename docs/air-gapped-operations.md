@@ -243,24 +243,73 @@ sca create crt ca
 
 #### Sign Sub-CA Certificate
 
-When a sub-CA CSR is brought in (via second USB):
+A sub-CA's request comes in, and its certificate goes out, on a transfer USB
+stick (here mounted at `/mnt/transfer`), as `.tgz` archives in
+`~/.sca/transfer/`. The root and the sub-CA host must use the same `ca` name
+and organisation (`sca config set ca <ca> "<organisation>"`): the name is part
+of the archive paths, and the root signs only requests from its own
+organisation. The root needs no `config set subca`: `sca approve subca <subca>`
+picks the sub-CA for that one command, and the certificate's subject comes from
+the request.
+
+On the sub-CA host, with its YubiKey initialised (`sca security_key init subca`):
 
 ```bash
-# Mount the transfer USB
-sudo mount /dev/sdb1 /mnt
+sca config set subca <subca>
 
-# Import the CSR
-sca import csr subca /mnt/subca-csr.tar.gz
+# create key puts the key on the YubiKey; back up the key file it leaves and
+# delete it, as in procedures.md (Add New Administrator)
+sca create key subca
+sca create csr subca
 
-# Review and approve
-sca display csr subca
-sca approve subca
+# writes ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz
+sca export csr subca
+sudo mkdir -p /mnt/transfer
+sudo mount /dev/sdb1 /mnt/transfer
+sudo cp ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz /mnt/transfer/
+sudo umount /mnt/transfer
+```
 
-# Export for transfer back
-sca export crt subca
-cp ~/.sca/transfer/* /mnt/
+On the air-gapped root:
 
-sudo umount /mnt
+```bash
+sudo mkdir -p /mnt/transfer
+sudo mount /dev/sdb1 /mnt/transfer
+
+# import unpacks every .tgz in ~/.sca/transfer/ into ~/.sca/keys/, and moves
+# the archives to ~/.sca/transfer/imported/
+mkdir -p ~/.sca/transfer
+cp /mnt/transfer/*.tgz ~/.sca/transfer/
+sca import
+
+# review the request, then sign it. approve prints a note that the
+# certificate was not uploaded: that's expected, the sub-CA's YubiKey isn't
+# here. it writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz, with the
+# sub-CA certificate and the root CA certificate
+sca display csr subca <subca>
+sca approve subca <subca>
+
+# copy that archive only: ~/.sca/transfer/ also holds a <ca>/ folder and
+# imported/
+sudo cp ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz /mnt/transfer/
+sudo umount /mnt/transfer
+```
+
+Back on the sub-CA host, with its YubiKey attached:
+
+```bash
+sudo mount /dev/sdb1 /mnt/transfer
+cp /mnt/transfer/<ca>-<subca>-subca-crt.pem.tgz ~/.sca/transfer/
+sudo umount /mnt/transfer
+
+# puts ~/.sca/keys/<ca>/<ca>-ca-crt.pem and
+# ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem in place, and moves the
+# archives (the request's too) to ~/.sca/transfer/imported/
+sca import
+
+# put the certificate on the YubiKey, next to the key, and check them
+sca security_key upload subca crt
+sca security_key verify subca
 ```
 
 ### Data Transfer

@@ -409,8 +409,9 @@ docs:
 # (src/help/syntax.txt) is missing a command or lists one that doesn't exist.
 # See scripts/check-readme-commands.sh. And fail when a doc runs
 # 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) after 'sca approve X', or
-# 'sca security_key upload X key' after 'sca create key X'
-# (see scripts/check-docs-approve.sh).
+# 'sca security_key upload X key' after 'sca create key X', or runs
+# 'sca import' with an argument or 'sca export X' with X not crt_pub_ssh, csr
+# or p12 (see scripts/check-docs-approve.sh).
 docs-check: docs
 	@./scripts/check-readme-commands.sh
 	@./scripts/check-docs-approve.sh

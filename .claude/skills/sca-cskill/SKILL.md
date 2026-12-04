@@ -179,10 +179,12 @@ sca export p12 user              # Export PKCS#12 for browser import
 #### `sca import` - Import certificates
 
 ```bash
-sca import <entity>
+sca import
 ```
 
-Imports certificates from external sources (e.g., after remote CA signing).
+Takes no arguments: unpacks every `*.tgz` in `~/.sca/transfer/` (archives made
+by `sca export` or `sca approve` on another machine) into `~/.sca/keys/`, then
+moves them to `~/.sca/transfer/imported/`.
 
 #### `sca request` - Create signing requests for remote signing
 
@@ -429,19 +431,27 @@ sca approve user             # Signs CSR, creates crt + pub + pub_ssh, exports b
 
 ### Workflow 5: Air-Gapped Root CA Signing
 
-```bash
-# On the requesting machine:
-sca request subca          # Creates request package
+Both machines need the same `ca` name and organisation. See
+docs/air-gapped-operations.md (Sign Sub-CA Certificate) for the full steps.
 
-# Transfer package to air-gapped CA machine via USB
+```bash
+# On the requesting machine (YubiKey initialised with security_key init subca):
+sca create key subca
+sca create csr subca
+sca export csr subca       # Writes ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz
+
+# Copy that .tgz via USB into the CA machine's ~/.sca/transfer/
 
 # On the air-gapped CA machine:
-sca approve subca      # Signs with offline root CA key
+sca import                 # Unpacks every .tgz in ~/.sca/transfer/
+sca approve subca <subca>  # Writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz
 
-# Transfer signed cert back via USB
+# Copy that .tgz via USB back into the requesting machine's ~/.sca/transfer/
 
 # On the requesting machine:
-sca import subca           # Import signed certificate
+sca import                 # Puts the CA and sub-CA certificates in ~/.sca/keys/
+sca security_key upload subca crt
+sca security_key verify subca
 ```
 
 ### Workflow 6: Revoke a Certificate
