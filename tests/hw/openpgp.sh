@@ -5,8 +5,10 @@
 # extend subkeys"), set the touch policies to off (4), then sign, encrypt, sign git commits
 # and tags (5.2 to 5.4) and use the [A] key for SSH through gpg-agent (5.5).
 # then load a backup card from the backup files with to_card --from-backup and
-# switch gpg to it with use_card (6). there is one test key, so an OpenPGP
-# reset stands in for the second card, which then has the same serial.
+# switch gpg to it with use_card (6). then, as for a lost card, replace the
+# subkeys with rotate and load them onto a new card and a backup card (7,
+# "Lost or stolen card"). there is one test key, so an OpenPGP reset stands
+# in for each other card, which then has the same serial.
 # the scdaemon config comes from sca install's own install_scdaemon_config.
 #
 # only the OpenPGP applet is used: this script runs 'yk openpgp ...', gpg,
@@ -265,5 +267,55 @@ gpg --batch --status-fd 1 --verify "${work}/file2.asc" "${work}/file" 2>/dev/nul
 run "backup card encrypt" gpg --batch --yes -e -r "${email}" -o "${work}/file2.gpg" "${work}/file"
 run "backup card decrypt" gpg --batch --yes -o "${work}/file2.out" -d "${work}/file2.gpg"
 cmp -s "${work}/file" "${work}/file2.out" || fail "backup card decrypt: the decrypted file differs"
+
+echo "== 8. a lost card: rotate the subkeys, then a new card and a backup card (section 7)"
+run "rotate" sca security_key openpgp_key rotate --reason compromised --yes \
+  --passphrase-file "${HOME}/passphrase"
+# <capability> <fingerprint> per subkey that isn't revoked
+valid_subkeys="$(gpg --batch --with-colons -k "${fpr}" | awk -F: '
+  $1 == "sub" { cap = $12; want = ($2 !~ /r/); next }
+  $1 == "fpr" && want { print cap, $10; want = 0 }')"
+[ "$(gpg --batch --with-colons -k "${fpr}" | awk -F: '$1 == "sub" && $2 ~ /r/' | wc -l)" = 3 ] \
+  || fail "rotate: the three old subkeys are not revoked"
+# new_subkey CAP - the fingerprint of the only valid subkey with CAP, or fails
+new_subkey() {
+  local sub
+  sub="$(printf '%s\n' "${valid_subkeys}" | awk -v cap="$1" '$1 == cap { print $2 }')"
+  [ "$(printf '%s\n' "${sub}" | grep -c .)" = 1 ] || fail "rotate: not exactly one new [${1^^}] subkey"
+  printf '%s\n' "${sub}"
+}
+new_s="$(new_subkey s)" || exit 1
+new_e="$(new_subkey e)" || exit 1
+new_a="$(new_subkey a)" || exit 1
+[ "${new_s}" != "${fpr_s}" ] || fail "rotate: the [S] subkey is the old one"
+# the new card: moved from the keyring, checked against master-and-subkeys-<time>.asc
+run "new card" ykpgp reset -f
+run "new card" sca security_key openpgp_init --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --user-pin-file "${HOME}/user-pin" --admin-pin-file "${HOME}/admin-pin"
+run "new card" sca security_key openpgp_key to_card --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --passphrase-file "${HOME}/passphrase" --admin-pin-file "${HOME}/admin-pin"
+card_fpr="$(gpg --batch --card-status --with-colons | awk -F: '$1 == "fpr" { print $2 ":" $3 ":" $4; exit }')"
+[ "${card_fpr}" = "${new_s}:${new_e}:${new_a}" ] \
+  || fail "new card: the card holds ${card_fpr}, not the new subkeys ${new_s}:${new_e}:${new_a}"
+run "new card sign" gpg --batch --yes --armor --detach-sign -u "${fpr}" -o "${work}/file3.asc" "${work}/file"
+gpg --batch --status-fd 1 --verify "${work}/file3.asc" "${work}/file" 2>/dev/null | grep -q "VALIDSIG ${new_s} .* ${fpr}$" \
+  || fail "new card sign: the signature does not verify with the new [S] subkey"
+# the backup card, from the newest subkeys-<time>.asc
+run "backup card, rotated" ykpgp reset -f
+run "backup card, rotated" sca security_key openpgp_init --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --user-pin-file "${HOME}/user-pin" --admin-pin-file "${HOME}/admin-pin"
+before="$(snapshot)"
+run "backup card, rotated" sca security_key openpgp_key to_card --from-backup --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --passphrase-file "${HOME}/passphrase" --admin-pin-file "${HOME}/admin-pin"
+grep -q "subkeys-[0-9]*T[0-9]*Z.asc" "${work}/out" \
+  || { cat "${work}/out" >&2; fail "backup card, rotated: to_card --from-backup did not load subkeys-<time>.asc"; }
+[ "$(snapshot)" = "${before}" ] || fail "backup card, rotated: to_card --from-backup changed the keyring or the backup files"
+card_fpr="$(gpg --batch --card-status --with-colons | awk -F: '$1 == "fpr" { print $2 ":" $3 ":" $4; exit }')"
+[ "${card_fpr}" = "${new_s}:${new_e}:${new_a}" ] \
+  || fail "backup card, rotated: the card holds ${card_fpr}, not the new subkeys ${new_s}:${new_e}:${new_a}"
+run "backup card, rotated" sca security_key openpgp_key use_card --device "${YUBIKEY_FIXTURE_SERIAL}"
+run "backup card, rotated sign" gpg --batch --yes --armor --detach-sign -u "${fpr}" -o "${work}/file4.asc" "${work}/file"
+gpg --batch --status-fd 1 --verify "${work}/file4.asc" "${work}/file" 2>/dev/null | grep -q "VALIDSIG ${new_s} .* ${fpr}$" \
+  || fail "backup card, rotated sign: the signature does not verify with the new [S] subkey"
 
 echo "PASS"

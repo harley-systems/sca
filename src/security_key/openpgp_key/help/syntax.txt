@@ -5,6 +5,7 @@ sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<to
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [<extend_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [--fingerprint FPR] --show
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key rotate [<rotate_options>]
 
 @@@SCA OPTIONS@@@
 

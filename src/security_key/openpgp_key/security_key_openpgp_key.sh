@@ -3,13 +3,14 @@
 # encrypt and authenticate subkeys) and back it up, then move the subkeys to
 # the OpenPGP applet of a yubikey (from the keyring, or from the backup to a
 # second yubikey), point gpg at the yubikey plugged in now, set the touch
-# policies of its keys, and extend the expiry of its subkeys
+# policies of its keys, extend the expiry of its subkeys, and replace them
+# with new ones (rotate) when a card is lost or stolen
 #
 # no mode reads the sca configuration. without --passphrase-file and
 # --admin-pin-file, create and to_card handle no secret: gpg's pinentry asks
 # for them. with them, the secrets go to gpg through a file it reads (create,
-# and extend's --passphrase-file) or the --command-fd pipe (to_card), never
-# through argv, the environment or the log. touch sends the admin PIN to ykman
+# and extend's and rotate's --passphrase-file) or the --command-fd pipe
+# (to_card), never through argv, the environment or the log. touch sends the admin PIN to ykman
 # on its stdin. use_card and extend --show need no secret.
 security_key_openpgp_key() {
   local mode="$1"
@@ -18,14 +19,14 @@ security_key_openpgp_key() {
       security_key_openpgp_key_help
       return
       ;;
-    create|to_card|use_card|touch|extend )
+    create|to_card|use_card|touch|extend|rotate )
       shift
       log_detailed "security_key_openpgp_key: start (mode=${mode})"
       security_key_openpgp_key_$mode "$@"
       ;;
     * )
       error "security_key_openpgp_key: invalid value '$mode' for the mode. supported "\
-"values are 'create', 'to_card', 'use_card', 'touch' and 'extend'. use sca security_key openpgp_key -h for help." 1
+"values are 'create', 'to_card', 'use_card', 'touch', 'extend' and 'rotate'. use sca security_key openpgp_key -h for help." 1
       ;;
   esac
 }
@@ -87,20 +88,9 @@ security_key_openpgp_key_create() {
   [[ "$email" =~ ^[^[:space:]\<\>@]+@[^[:space:]\<\>@]+$ ]] || error \
 "security_key_openpgp_key create: '$email' is not an email address (name@domain)." 1
   local master_algo sub_algos
-  case "$algo" in
-    ed25519 )
-      master_algo=ed25519
-      sub_algos=(ed25519 cv25519 ed25519)
-      ;;
-    rsa4096 )
-      master_algo=rsa4096
-      sub_algos=(rsa4096 rsa4096 rsa4096)
-      ;;
-    * )
-      error "security_key_openpgp_key create: invalid value '$algo' for --algo. "\
-"supported values are 'ed25519' and 'rsa4096' (for firmware before 5.2.3)." 1
-      ;;
-  esac
+  security_key_openpgp_key_sub_algos create "$algo"
+  sub_algos=("${security_key_openpgp_key_algos[@]}")
+  master_algo=${sub_algos[0]}
   # checked here: a value gpg refuses would leave a master key without subkeys
   security_key_openpgp_key_check_expire create "$expire"
   security_key_openpgp_need_tools security_key_openpgp_key gpg gpgconf
@@ -415,19 +405,34 @@ security_key_openpgp_key_to_card() {
     >&2 printf '%s\n' "${filled[@]}"
   fi
 
-  # 6: a backup of this key, since save deletes the subkeys from the disk.
-  # with --from-backup, the backup is where they came from
+  # 6: a backup of this key and of the subkeys moved, since save deletes them
+  # from the disk: the newest master-and-subkeys-<time>.asc (after a rotate),
+  # or master-and-subkeys.asc. with --from-backup, the backup is where they
+  # came from
   [ -z "$backup_dir" ] && backup_dir="$HOME/.sca/keys/openpgp/$fingerprint"
   if [ $backup_check = true ] && [ $from_backup = false ]; then
-    local backup="$backup_dir/master-and-subkeys.asc"
-    [ -s "$backup" ] || error "security_key_openpgp_key to_card: no backup "\
-"'$backup' found. moving the subkeys deletes them from this machine, so back "\
-"them up first (docs/gpg-yubikey.md section 3.3), give its folder with "\
-"--backup-dir DIR, or skip this check with --no-backup-check." 1
-    gpg --batch --show-keys --with-colons "$backup" 2>/dev/null | \
-      awk -F: -v fpr="$fingerprint" '$1 == "fpr" && toupper($10) == fpr { found = 1 } END { exit !found }' || \
+    local backup
+    backup=$(security_key_openpgp_key_newest "$backup_dir" master-and-subkeys)
+    [ -n "$backup" ] || error "security_key_openpgp_key to_card: no backup "\
+"'$backup_dir/master-and-subkeys.asc' found. moving the subkeys deletes them "\
+"from this machine, so back them up first (docs/gpg-yubikey.md section 3.3), "\
+"give its folder with --backup-dir DIR, or skip this check with --no-backup-check." 1
+    local backup_fprs
+    backup_fprs=$(gpg --batch --show-keys --with-colons "$backup" 2>/dev/null | \
+      awk -F: '$1 == "fpr" { print toupper($10) }')
+    printf '%s\n' "$backup_fprs" | grep -qx "$fingerprint" || \
       error "security_key_openpgp_key to_card: '$backup' is not a backup of "\
 "the key $fingerprint. give the right folder with --backup-dir DIR, or skip "\
+"this check with --no-backup-check." 1
+    local not_backed_up=()
+    for slot in 1 2 3; do
+      printf '%s\n' "$backup_fprs" | grep -qx "${sub_fpr[$slot]}" || \
+        not_backed_up+=("${sub_fpr[$slot]}")
+    done
+    [ ${#not_backed_up[@]} = 0 ] || error "security_key_openpgp_key to_card: "\
+"'$backup' does not hold the subkeys ${not_backed_up[*]}, and moving them "\
+"deletes them from this machine. back them up first (docs/gpg-yubikey.md "\
+"section 3.3), give the folder of their backup with --backup-dir DIR, or skip "\
 "this check with --no-backup-check." 1
   fi
 
@@ -1040,7 +1045,7 @@ security_key_openpgp_key_extend() {
 "show=$show, expire=$expire, backup_dir='$backup_dir', passphrase_file='$passphrase_file')"
 
   if [ $show = true ]; then
-    security_key_openpgp_key_pick_master "$command" "$fingerprint" false
+    security_key_openpgp_key_pick_master "$command" "$fingerprint" false extended
     fingerprint=$security_key_openpgp_key_master_fpr
     echo "the subkeys of $fingerprint:"
     security_key_openpgp_key_subkeys "$fingerprint" | security_key_openpgp_key_show_subkeys
@@ -1048,7 +1053,8 @@ security_key_openpgp_key_extend() {
     return 0
   fi
 
-  security_key_openpgp_key_pick_master "$command" "$fingerprint" true
+  security_key_openpgp_key_pick_master "$command" "$fingerprint" true extended \
+    '--show works without it.'
   fingerprint=$security_key_openpgp_key_master_fpr
   # <caps> <fingerprint> <validity> <expiry> per subkey; revoked ones stay
   local subkeys targets=()
@@ -1108,7 +1114,423 @@ EXTEND_DONE
 "expire=$expire, file='$file')"
 }
 ################################################################################
-# finds the key extend works on, or exits with what to do. sets
+# sca security_key openpgp_key rotate
+#
+# replaces the subkeys of a key, when its card is lost or stolen or for a
+# planned rotation: revokes every subkey that isn't revoked yet (expired ones
+# included) in one gpg --edit-key session, adds a new sign, encrypt and
+# authenticate subkey with gpg --quick-add-key, and writes
+# master-and-subkeys-<time>.asc, subkeys-<time>.asc and public-<time>.asc to
+# the backup folder, never overwriting a file. it needs the master key's
+# secret, so it runs on the offline machine. everything is checked before the
+# keyring changes, and each step is read back from gpg. a failure after the
+# keyring changed says what was done, and whether rotate may run again: once
+# it added a subkey, a second run would revoke it.
+security_key_openpgp_key_rotate() {
+  local command='security_key_openpgp_key rotate'
+  local fingerprint='' reason=compromised algo='' expire=2y backup_dir=''
+  local passphrase_file='' yes=false
+  local OPTS
+  OPTS=`getopt -o h --long help,fingerprint:,reason:,algo:,expire:,backup-dir:,passphrase-file:,yes -n "sca security_key openpgp_key rotate" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --fingerprint )
+        fingerprint=$2
+        shift;shift
+      ;;
+      --reason )
+        reason=$2
+        shift;shift
+      ;;
+      --algo )
+        algo=$2
+        shift;shift
+      ;;
+      --expire )
+        expire=$2
+        shift;shift
+      ;;
+      --backup-dir )
+        backup_dir=$2
+        shift;shift
+      ;;
+      --passphrase-file )
+        passphrase_file=$2
+        shift;shift
+      ;;
+      --yes )
+        yes=true
+        shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  [ $# -gt 0 ] && error "$command: unexpected argument '$1'. "\
+"use sca security_key openpgp_key -h for help." 1
+  # the answer to gpg's revocation reason menu
+  local reason_code
+  case "$reason" in
+    compromised ) reason_code=1 ;;
+    superseded ) reason_code=2 ;;
+    * )
+      error "$command: invalid value '$reason' for --reason. supported values "\
+"are 'compromised' (the default) and 'superseded'." 1
+      ;;
+  esac
+  local sub_algos=()
+  if [ -n "$algo" ]; then
+    security_key_openpgp_key_sub_algos rotate "$algo"
+    sub_algos=("${security_key_openpgp_key_algos[@]}")
+  fi
+  security_key_openpgp_key_check_expire rotate "$expire"
+  security_key_openpgp_need_tools security_key_openpgp_key gpg gpgconf
+  local secret_opts=()
+  if [ -n "$passphrase_file" ]; then
+    # only checked: gpg reads the file itself
+    security_key_openpgp_key_read_secret '' "$passphrase_file" --passphrase-file
+    secret_opts=(--pinentry-mode loopback --passphrase-file "$passphrase_file")
+  fi
+  log_detailed "security_key_openpgp_key_rotate: started (fingerprint='$fingerprint', "\
+"reason=$reason, algo='$algo', expire=$expire, backup_dir='$backup_dir', "\
+"passphrase_file='$passphrase_file', yes=$yes)"
+
+  security_key_openpgp_key_pick_master "$command" "$fingerprint" true rotated \
+    "rotate must run where the master key is."
+  fingerprint=$security_key_openpgp_key_master_fpr
+  # <caps> <fingerprint> <validity> <expiry> per subkey. the ones to revoke
+  # are all that aren't revoked yet
+  local subkeys before targets=()
+  subkeys=$(security_key_openpgp_key_subkeys "$fingerprint")
+  before=$subkeys
+  mapfile -t targets < <(printf '%s\n' "$subkeys" | awk '$2 != "" && $3 !~ /r/ { print $2 }')
+  log_detailed "security_key_openpgp_key_rotate: subkeys of $fingerprint: ${subkeys//$'\n'/; }"
+
+  # without --algo, the algorithm of the [S] subkey being replaced, or else
+  # of the master key
+  if [ ${#sub_algos[@]} = 0 ]; then
+    local found
+    found=$(gpg --batch --no-auto-check-trustdb --list-keys --with-colons "$fingerprint" 2>/dev/null | awk -F: '
+      # RSA (1, 2, 3): rsa<bits>; ECC: the curve, as gpg names it
+      function name() {
+        if ($4 <= 3) return "rsa" $3
+        return ($17 != "") ? tolower($17) : "algorithm " $4
+      }
+      $1 == "pub" { inkey++; if (inkey == 1) master = name(); next }
+      $1 == "sub" && inkey == 1 && $2 !~ /r/ && $12 ~ /s/ && sign == "" { sign = name() }
+      END { print (sign != "" ? "[S] subkey:" sign : "master key:" master) }')
+    log_detailed "security_key_openpgp_key_rotate: algorithm of the $found"
+    case "${found#*:}" in
+      ed25519|rsa4096 ) algo=${found#*:} ;;
+      * )
+        error "$command: the ${found%%:*} of $fingerprint is ${found#*:}, and "\
+"sca makes only ed25519 and rsa4096 subkeys. choose the algorithm of the new "\
+"subkeys with --algo ed25519 or --algo rsa4096. nothing was changed." 1
+        ;;
+    esac
+    security_key_openpgp_key_sub_algos rotate "$algo"
+    sub_algos=("${security_key_openpgp_key_algos[@]}")
+  fi
+
+  # checked before the keyring changes, so a refusal changes nothing
+  [ -z "$backup_dir" ] && backup_dir="$HOME/.sca/keys/openpgp/$fingerprint"
+  security_key_openpgp_key_make_dir "$backup_dir" rotate
+  local time file files
+  time=$(date -u +%Y%m%dT%H%M%SZ)
+  files=("master-and-subkeys-$time.asc" "subkeys-$time.asc" "public-$time.asc")
+  for file in "${files[@]}"; do
+    [ -e "$backup_dir/$file" ] && error "$command: '$backup_dir/$file' already "\
+"exists and is never overwritten. nothing was changed. wait a second and retry." 1
+  done
+
+  # a second run by accident would revoke the subkeys just moved to a new card
+  if [ ${#targets[@]} -gt 0 ]; then
+    {
+      echo "these subkeys of $fingerprint will be revoked (reason: $reason):"
+      printf '%s\n' "$subkeys" | awk '$3 !~ /r/' | security_key_openpgp_key_show_subkeys
+      echo "this can't be undone once the public key is published."
+    } >&2
+    if [ $yes = false ]; then
+      [ -t 0 ] || error "$command: stdin is not a terminal to confirm this, "\
+"and --yes was not given. nothing was changed." 1
+      local answer=''
+      read -r -p "revoke them and add new subkeys? [y/N] " answer
+      [[ "$answer" =~ ^[yY]([eE][sS])?$ ]] || error "$command: not confirmed. "\
+"nothing was changed." 1
+    fi
+  fi
+
+  # 1: revoke. the keyring is read back, since a failure can come after save
+  local revoked=() added=() written=() fpr
+  if [ ${#targets[@]} -gt 0 ]; then
+    security_key_openpgp_key_revoke_subkeys "$fingerprint" "$reason_code" "$passphrase_file" "${targets[@]}"
+    local failure=$security_key_openpgp_key_revoke_failure not_revoked=()
+    subkeys=$(security_key_openpgp_key_subkeys "$fingerprint")
+    for fpr in "${targets[@]}"; do
+      if printf '%s\n' "$subkeys" | awk -v fpr="$fpr" '$2 == fpr && $3 ~ /r/ { found = 1 } END { exit !found }'; then
+        revoked+=("$fpr")
+      else
+        not_revoked+=("$fpr")
+      fi
+    done
+    log_detailed "security_key_openpgp_key_rotate: revoked='${revoked[*]}', not revoked='${not_revoked[*]}'"
+    if [ ${#not_revoked[@]} -gt 0 ]; then
+      [ ${#revoked[@]} = 0 ] && error "$command: ${failure:-gpg did not revoke "\
+"the subkeys (see its messages above)}. nothing was changed. fix the cause and "\
+"retry, or revoke them by hand (docs/gpg-yubikey.md section 7)." 1
+      security_key_openpgp_key_rotate_failed "$fingerprint" "${failure:-gpg "\
+"revoked only some of the subkeys}. not revoked: ${not_revoked[*]}" \
+        "${revoked[*]}" "" ""
+    fi
+  fi
+
+  # 2: the new subkeys
+  local usages=(sign encr auth) tags=('[S]' '[E]' '[A]') i
+  for i in 0 1 2; do
+    if ! gpg --batch "${secret_opts[@]}" --quick-add-key "$fingerprint" \
+        "${sub_algos[$i]}" "${usages[$i]}" "$expire"; then
+      security_key_openpgp_key_rotate_failed "$fingerprint" "gpg could not add "\
+"the ${tags[$i]} subkey (see its message above)" "${revoked[*]}" "${added[*]}" ""
+    fi
+    added+=("${tags[$i]}")
+  done
+
+  # 3: read back: every target revoked, and one new valid [S], [E] and [A]
+  subkeys=$(security_key_openpgp_key_subkeys "$fingerprint")
+  log_detailed "security_key_openpgp_key_rotate: now: ${subkeys//$'\n'/; }"
+  local new
+  new=$(printf '%s\n' "$subkeys" | awk -v before="$(printf '%s\n' "$before" | awk '{ print $2 }' | paste -sd' ' -)" '
+    BEGIN { n = split(before, fprs, " "); for (i = 1; i <= n; i++) old[fprs[i]] = 1 }
+    $2 != "" && !($2 in old)')
+  local new_caps
+  new_caps=$(printf '%s\n' "$new" | awk '$3 !~ /[re]/ && $1 != "" { print $1 }' | LC_ALL=C sort | paste -sd' ' -)
+  if [ "$new_caps" != "a e s" ] || [ "$(printf '%s\n' "$new" | grep -c .)" != 3 ]; then
+    security_key_openpgp_key_rotate_failed "$fingerprint" "gpg ran, but the key "\
+"doesn't have exactly one new valid [S], [E] and [A] subkey (new: ${new_caps:-none}). "\
+"check it with 'gpg --list-keys $fingerprint'" "${revoked[*]}" "${added[*]}" ""
+  fi
+
+  # 4: the backup
+  local missing=()
+  for file in "${files[@]}"; do
+    case "$file" in
+      master-and-subkeys-* )
+        set -- gpg --batch "${secret_opts[@]}" --armor --export-secret-keys "$fingerprint" ;;
+      subkeys-* )
+        set -- gpg --batch "${secret_opts[@]}" --armor --export-secret-subkeys "$fingerprint" ;;
+      public-* )
+        set -- gpg --batch --armor --export "$fingerprint" ;;
+    esac
+    if security_key_openpgp_key_write_backup "$backup_dir/$file" "$@"; then
+      written+=("$file")
+    else
+      missing+=("$file")
+    fi
+  done
+  log_detailed "security_key_openpgp_key_rotate: written='${written[*]}', missing='${missing[*]}'"
+  [ ${#missing[@]} -gt 0 ] && security_key_openpgp_key_rotate_failed "$fingerprint" \
+"not all of the backup was written to '$backup_dir' (not written: ${missing[*]})" \
+    "${revoked[*]}" "${added[*]}" "${written[*]}"
+
+  echo "rotated the subkeys of $fingerprint"
+  if [ ${#revoked[@]} -gt 0 ]; then
+    echo "revoked (reason: $reason):"
+    printf '%s\n' "$before" | awk '$3 !~ /r/' | security_key_openpgp_key_show_subkeys
+  else
+    echo "nothing was revoked: every subkey was revoked already."
+  fi
+  echo "new subkeys:"
+  printf '%s\n' "$new" | security_key_openpgp_key_show_subkeys
+  cat <<ROTATE_DONE
+the backup, in $backup_dir:
+  ${files[0]}  secret: keep it offline
+  ${files[1]}  secret: keep it offline
+  ${files[2]}  the public key to publish
+copy the secret ones to the offline backup drives, with the other backup
+files.
+
+next:
+  1. move the new subkeys to a new YubiKey:
+       sca security_key openpgp_key to_card --device <new serial>
+  2. a backup YubiKey still holds the revoked subkeys. load the new ones from
+     the backup, replacing them:
+       sca security_key openpgp_key to_card --from-backup --device <backup serial> --force
+  3. copy ${files[2]} off this offline machine. on each machine that
+     uses the key, run: gpg --import ${files[2]}
+  4. update the public key on your Git host (and any key server you use).
+ROTATE_DONE
+  log_detailed "security_key_openpgp_key_rotate: finished (fingerprint=$fingerprint, "\
+"reason=$reason, algo=$algo, expire=$expire, backup_dir='$backup_dir', time=$time)"
+}
+################################################################################
+# exits with what rotate did before it failed, once the keyring changed, and
+# what to do. once a subkey was added, running rotate again would revoke it,
+# so the rest is done by hand. before that, a second run revokes only the old
+# subkeys left, and adds the new ones
+#
+# parameters
+#   fingerprint - the key
+#   failure     - what went wrong
+#   revoked     - the fingerprints of the subkeys revoked, or empty
+#   added       - the subkeys added ([S] [E] [A]), or empty
+#   written     - the backup files written, or empty
+security_key_openpgp_key_rotate_failed() {
+  local what_now
+  if [ -z "$4" ]; then
+    what_now="no subkey was added, so fix the cause and run rotate again: it "\
+"revokes only the old subkeys left, and adds new ones."
+  else
+    what_now="don't run rotate again: it would revoke the subkeys it added. "\
+"finish by hand: add the missing subkeys (docs/gpg-yubikey.md section 3.2) and "\
+"back the key up (section 3.3)."
+  fi
+  error "security_key_openpgp_key rotate: $2. the keyring of $1 was changed. "\
+"revoked: ${3:-none}. added: ${4:-none}. backups written: ${5:-none}. $what_now" 1
+}
+################################################################################
+# revokes subkeys of a key in one gpg --edit-key session over --command-fd
+# and --status-fd, answering each prompt by its name, in the order gpg asks
+# them. anything it doesn't expect aborts the session without saving. no
+# secret goes down the pipe: pinentry asks for the passphrase, or in loopback
+# mode gpg reads it from --passphrase-file itself. sets
+# security_key_openpgp_key_revoke_failure to what went wrong, or empty. the
+# caller reads the keyring back to see what was revoked.
+#
+# parameters
+#   fingerprint     - the key
+#   reason          - the answer to gpg's revocation reason menu: 1 (key has
+#                     been compromised) or 2 (key is superseded)
+#   passphrase_file - gpg's --passphrase-file, or empty for pinentry
+#   subkey...       - the fingerprints of the subkeys to revoke
+security_key_openpgp_key_revoke_subkeys() {
+  local fingerprint="$1" reason="$2" passphrase_file="$3"
+  shift 3
+  local cmds=() fpr
+  # "key <fingerprint>" toggles the selection of that subkey
+  for fpr in "$@"; do cmds+=("key $fpr"); done
+  cmds+=(revkey save)
+  local gpg_opts=(--no-tty --no-greeting --command-fd 0 --status-fd 1)
+  [ -n "$passphrase_file" ] && \
+    gpg_opts+=(--pinentry-mode loopback --passphrase-file "$passphrase_file")
+  # stdin is the pipe, so tell pinentry which terminal to use
+  [ -z "$GPG_TTY" ] && [ -t 0 ] && GPG_TTY=$(tty) && export GPG_TTY
+  log_detailed "security_key_openpgp_key_revoke_subkeys: gpg ${gpg_opts[*]} --edit-key $fingerprint"
+  coproc SCA_OPENPGP_KEY_REVOKE { gpg "${gpg_opts[@]}" --edit-key "$fingerprint"; }
+  local gpg_pid=$SCA_OPENPGP_KEY_REVOKE_PID gpg_out gpg_in
+  # copies: bash closes the coproc's own descriptors as soon as gpg exits
+  exec {gpg_out}<&"${SCA_OPENPGP_KEY_REVOKE[0]}" {gpg_in}>&"${SCA_OPENPGP_KEY_REVOKE[1]}"
+  # stage: 0 selecting, 1 revkey sent, 2 confirmed, 3 reason given, 4
+  # description ended, 5 reason confirmed
+  local line words answer next=0 stage=0 failure='' prompts=0
+  while IFS= read -r line <&"$gpg_out"; do
+    [[ "$line" == "[GNUPG:] "* ]] || continue
+    log_detailed "security_key_openpgp_key_revoke_subkeys: gpg: ${line#\[GNUPG:\] }"
+    read -r -a words <<< "${line#\[GNUPG:\] }"
+    case "${words[0]}" in
+      ERROR|FAILURE )
+        # e.g. "ERROR keysig <code>" when gpg-agent can't sign (a wrong
+        # passphrase): nothing is saved after it
+        [ -z "$failure" ] && failure="gpg could not sign the revocation (${words[*]}; a wrong passphrase?)"
+        continue
+        ;;
+      GET_LINE|GET_BOOL|GET_HIDDEN ) prompts=$((prompts + 1)) ;;
+      * ) continue ;;
+    esac
+    answer=''
+    case "${words[0]} ${words[1]}:$stage" in
+      "GET_LINE keyedit.prompt:"[05] )
+        if [ -n "$failure" ]; then
+          answer=quit
+        elif [ "${cmds[$next]}" = save ] && [ $stage != 5 ]; then
+          failure="gpg did not ask for the revocation (see its messages above)"
+          answer=quit
+        else
+          answer=${cmds[$next]}
+          next=$((next + 1))
+          [ "$answer" = revkey ] && stage=1
+        fi
+        ;;
+      "GET_LINE keyedit.prompt:"* )
+        [ -z "$failure" ] && failure="gpg did not finish the revocation (see its messages above)"
+        answer=quit
+        ;;
+      "GET_BOOL keyedit.revoke.subkey.okay:1" )
+        answer=y
+        stage=2
+        ;;
+      "GET_LINE ask_revocation_reason.code:2" )
+        answer=$reason
+        stage=3
+        ;;
+      "GET_LINE ask_revocation_reason.text:3" )
+        # an empty line ends the description
+        stage=4
+        ;;
+      "GET_BOOL ask_revocation_reason.okay:4" )
+        answer=y
+        stage=5
+        ;;
+      "GET_BOOL keyedit.save.okay:"* )
+        answer=n
+        ;;
+      "GET_HIDDEN "* )
+        [ -z "$failure" ] && failure="gpg asked for the passphrase again, so "\
+"the one given was probably wrong. nothing more was sent"
+        answer=$'\x04'
+        ;;
+      * )
+        [ -z "$failure" ] && failure="gpg asked something sca does not expect (${words[0]} ${words[1]})"
+        if [ "${words[0]}" = GET_BOOL ]; then answer=n; else answer=$'\x04'; fi
+        ;;
+    esac
+    # after a failure, a prompt sca never saw means gpg is stuck in a loop
+    if [ $prompts -gt 100 ]; then
+      kill "$gpg_pid" 2>/dev/null
+      break
+    fi
+    log_detailed "security_key_openpgp_key_revoke_subkeys: answering '${answer//$'\x04'/^D}'"
+    printf '%s\n' "$answer" >&"$gpg_in"
+  done
+  exec {gpg_in}>&- {gpg_out}<&-
+  wait "$gpg_pid"
+  local rc=$?
+  log_detailed "security_key_openpgp_key_revoke_subkeys: gpg exited with $rc"
+  if [ -z "$failure" ] && { [ $next -lt ${#cmds[@]} ] || [ $rc != 0 ]; }; then
+    failure="gpg stopped before the revocation was saved (exit code $rc)"
+  fi
+  security_key_openpgp_key_revoke_failure=$failure
+}
+################################################################################
+# sets the array security_key_openpgp_key_algos to the algorithms of the
+# sign, encrypt and authenticate subkeys for an --algo value, or exits. the
+# first one is the master key's algorithm too.
+#
+# parameters
+#   mode - the mode it is set for, for the error message
+#   algo - ed25519 or rsa4096
+security_key_openpgp_key_sub_algos() {
+  case "$2" in
+    ed25519 ) security_key_openpgp_key_algos=(ed25519 cv25519 ed25519) ;;
+    rsa4096 ) security_key_openpgp_key_algos=(rsa4096 rsa4096 rsa4096) ;;
+    * )
+      error "security_key_openpgp_key $1: invalid value '$2' for --algo. "\
+"supported values are 'ed25519' and 'rsa4096' (for firmware before 5.2.3)." 1
+      ;;
+  esac
+}
+################################################################################
+# finds the key extend or rotate works on, or exits with what to do. sets
 # security_key_openpgp_key_master_fpr.
 #
 # with need_secret, the master key's secret must be on disk in this GNUPGHOME
@@ -1120,8 +1542,12 @@ EXTEND_DONE
 #   command     - for the error messages
 #   fingerprint - the key to use, or empty for the only one that fits
 #   need_secret - true or false
+#   verb        - what is done to the key's subkeys, for the error messages
+#                 (extended, rotated)
+#   hint        - appended to the message when the master key's secret is
+#                 missing, or empty
 security_key_openpgp_key_pick_master() {
-  local command="$1" wanted="$2" need_secret="$3"
+  local command="$1" wanted="$2" need_secret="$3" verb="$4" hint="$5"
   # <fingerprint> <secret> per master key: + on disk, # stub, serial on a card
   local secrets publics
   secrets=$(gpg --batch --no-auto-check-trustdb --list-secret-keys --with-colons ${wanted:+"$wanted"} 2>/dev/null | awk -F: '
@@ -1150,7 +1576,7 @@ security_key_openpgp_key_pick_master() {
       if [ -n "$wanted" ]; then
         echo "'$wanted' matches more than one key:"
       else
-        echo "more than one key could be extended:"
+        echo "more than one key could be $verb:"
       fi
       printf '  %s\n' "${found[@]}"
     } >&2
@@ -1170,9 +1596,9 @@ security_key_openpgp_key_pick_master() {
     >&2 echo "this GNUPGHOME has only the public key of '$wanted'."
   fi
   error "$command: the master key's secret${wanted:+ of '$wanted'} is not in "\
-"this GNUPGHOME, so the expiry can't be changed here. nothing was changed. run "\
+"this GNUPGHOME, so its subkeys can't be $verb here. nothing was changed. run "\
 "it on the offline machine that holds the master key, or point GNUPGHOME at a "\
-"copy of the GNUPGHOME made with the key. --show works without it." 1
+"copy of the GNUPGHOME made with the key.${hint:+ $hint}" 1
 }
 ################################################################################
 # prints the subkeys of a key, one "<caps> <fingerprint> <validity> <expiry>"
@@ -1310,10 +1736,11 @@ security_key_openpgp_key_pick() {
   done
 }
 ################################################################################
-# finds the backup to_card --from-backup loads, or exits with what to do:
-# subkeys.asc, or master-and-subkeys.asc when that is missing or empty, in the
-# folder given, or in ~/.sca/keys/openpgp/<fingerprint>, or in the only folder
-# under ~/.sca/keys/openpgp that holds one. the file must hold exactly one
+# finds the backup to_card --from-backup loads, or exits with what to do: the
+# newest subkeys-<time>.asc (rotate writes them), else subkeys.asc, else the
+# newest master-and-subkeys-<time>.asc, else master-and-subkeys.asc, skipping
+# empty files, in the folder given, or in ~/.sca/keys/openpgp/<fingerprint>,
+# or in the only folder under ~/.sca/keys/openpgp that holds one. the file must hold exactly one
 # key, and that the one asked for. sets security_key_openpgp_key_backup (the
 # file) and security_key_openpgp_key_backup_fpr (its fingerprint)
 #
@@ -1330,7 +1757,8 @@ security_key_openpgp_key_find_backup() {
     local candidates=() d
     for d in "$root"/*/; do
       d=${d%/}
-      if [ -s "$d/subkeys.asc" ] || [ -s "$d/master-and-subkeys.asc" ]; then
+      if [ -n "$(security_key_openpgp_key_newest "$d" subkeys)" ] || \
+          [ -n "$(security_key_openpgp_key_newest "$d" master-and-subkeys)" ]; then
         candidates+=("$d")
       fi
     done
@@ -1350,14 +1778,11 @@ security_key_openpgp_key_find_backup() {
   fi
   [ -d "$dir" ] || error "$command: the backup folder '$dir' does not exist. "\
 "give the folder of subkeys.asc with --backup-dir DIR. nothing was moved." 1
-  for file in subkeys.asc master-and-subkeys.asc; do
-    [ -s "$dir/$file" ] && break
-    file=''
-  done
+  file=$(security_key_openpgp_key_newest "$dir" subkeys)
+  [ -n "$file" ] || file=$(security_key_openpgp_key_newest "$dir" master-and-subkeys)
   [ -n "$file" ] || error "$command: neither subkeys.asc nor "\
 "master-and-subkeys.asc is in '$dir'. give the folder of the backup with "\
 "--backup-dir DIR. nothing was moved." 1
-  file="$dir/$file"
   # only reads the file: --show-keys imports nothing
   local keys
   keys=$(gpg --batch --show-keys --with-colons "$file" 2>/dev/null | awk -F: '
@@ -1376,6 +1801,24 @@ security_key_openpgp_key_find_backup() {
   fi
   security_key_openpgp_key_backup=$file
   security_key_openpgp_key_backup_fpr=$fpr
+}
+################################################################################
+# prints the newest non-empty <name>-<time>.asc in a folder, as rotate names
+# them, else <name>.asc if it is not empty, else nothing. <time> is
+# YYYYMMDDTHHMMSSZ: the names the pattern matches differ only in their
+# digits, so the glob sorts them oldest first in any locale.
+#
+# parameters
+#   dir  - the folder
+#   name - the backup's name, without .asc (subkeys, master-and-subkeys)
+security_key_openpgp_key_newest() {
+  local file newest=''
+  for file in "$1/$2"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.asc; do
+    [ -s "$file" ] && newest=$file
+  done
+  [ -z "$newest" ] && [ -s "$1/$2.asc" ] && newest="$1/$2.asc"
+  [ -n "$newest" ] && printf '%s\n' "$newest"
+  return 0
 }
 ################################################################################
 # stops the agent and scdaemon of to_card --from-backup's temporary GNUPGHOME
