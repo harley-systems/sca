@@ -171,14 +171,19 @@ sca export crt_pub_ssh service
 | `create` | Create keys, CSRs, certificates |
 | `request` | Create signing request |
 | `approve` | Approve/sign a CSR |
+| `revoke` | Revoke a certificate and regenerate the CRL |
 | `display` | Display certificate details |
 | `export` | Export certificate bundles |
 | `import` | Import certificates |
 | `list` | List CAs, certificates, configs |
 | `config` | Manage configuration |
-| `security_key` | YubiKey management |
+| `security_key` | Hardware security keys: YubiKey or any PKCS#11 token |
+| `init` | Set up a demo CA, or build the bootable sca USB stick |
+| `appliance` | Check the air-gapped appliance's platform (boot, clock) |
 | `install` | Install prerequisites |
 | `completion` | Shell completion scripts |
+| `scrub_log` | Redact PINs and keys from logs written by older versions |
+| `test` | Check that sca and its tools work, on the host and air-gapped |
 
 Run `sca <command> --help` for detailed usage.
 

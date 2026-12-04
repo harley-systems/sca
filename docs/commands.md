@@ -72,7 +72,7 @@ Each command has its own page, generated from the help that `sca <command> --hel
 | [export](commands/export.md) | export security documents |
 | [import](commands/import.md) | import security documents |
 | [init](commands/init.md) | initialize demo or sca usb stick |
-| [install](commands/install.md) | install sca and it's prerequisites |
+| [install](commands/install.md) | install sca and its prerequisites |
 | [list](commands/list.md) | list existing entities and configurations |
 | [request](commands/request.md) | create request for a security document |
 | [revoke](commands/revoke.md) | revoke a certificate and regenerate CRL |
