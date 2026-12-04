@@ -302,15 +302,42 @@ through the broker rather than sending the ticket to `human-qa`, and give QA
 the command to rerun it. If `yubikey-fixture status` can't reach the broker,
 say so on the ticket. Checks that still need a person are listed in the
 fixture README under "What still needs a person".
-### Live checks
 
-`tests/integration/` holds checks that need the network and are not part of
-`make check`:
+### Integration tests
 
+`make check` stubs `sudo`, `wget` and the ISO tools, so a green `make check`
+does **not** mean the SCA USB stick builds. That is only shown by the
+integration tests in `tests/integration/`, which `make check` never runs.
+They need the network:
+
+| Guarantee | `make check` | `make check-ubuntu-key` | `make integration` |
+|-----------|:---:|:---:|:---:|
+| The right commands are attempted (`mount`, `xorriso`, `apt-get`, ...) | ✓ | | |
+| Error paths that need a tool to fail, e.g. the failed ISO mount message | ✓ | | |
+| The signature and checksum logic, against fixtures | ✓ | | |
+| The live Ubuntu `SHA256SUMS` is signed by the pinned key, and the manual `gpgv` check in `docs/air-gapped-operations.md` works | | ✓ | ✓ |
+| The image really builds from a real Ubuntu ISO, keeps its boot setup and carries sca and the offline packages | | | ✓ |
+| A rebuild with the Ubuntu release servers unreachable uses the cached ISO and `SHA256SUMS` (the apt archive is still used) | | | ✓ |
+| A tampered local ISO stops the build before anything is mounted | | | ✓ |
+| The documented `sha256sum -c` check passes on the cached ISO | | | ✓ |
+
+- `make check-ubuntu-key` downloads a few kilobytes from `releases.ubuntu.com`
+  and needs `wget`, `gpg` and `gpgv`. No ISO, no `sudo`. It is the check that
+  fails first if Ubuntu ever re-signs with another key.
+- `make integration` needs Docker with `--privileged` (loop mounts), the
+  network and about 15 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
+  in an `ubuntu:<version>` container, as a non-root user with `sudo`. The ISO
+  and its `SHA256SUMS` pair are kept between runs in the Docker volume
+  `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
+  only the first run downloads the ~6 GB ISO. A privileged container is root on
+  the host: run it only on code you trust, never on pull requests.
 - `make check-armbian-image` reads the GitHub releases API record of the
   pinned ROCK64 image and fails if the asset is gone or its size or sha256
   digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
   no image.
+
+These are meant for a scheduled or manually started CI job on the self-hosted
+runner, not for every pull request.
 
 ## Moving the pinned ROCK64 image
 

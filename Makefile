@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-armbian-image docs docs-check
+.PHONY: all clean deploy check check-ubuntu-key check-armbian-image integration docs docs-check
 
 all: sca
 
@@ -52,7 +52,7 @@ build/help/help.txt: build/common/help/help.txt src/help/command_title.txt \
 #------------------------------------------------------------------------------
 # CREATE command and subcommands
 #------------------------------------------------------------------------------
-CREATE_SUBCMDS := key csr crt crl pub pub_ssh crt_pub_ssh
+CREATE_SUBCMDS := key csr crt crl pub pub_ssh crt_pub_ssh ssh_crt
 
 $(eval $(call build_help,create,))
 $(foreach s,$(CREATE_SUBCMDS),$(eval $(call build_help,create,$(s))))
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := get_crt id info init openpgp_git openpgp_ssh unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := get_crt id info init openpgp_git openpgp_key openpgp_ssh unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -373,6 +373,16 @@ clean:
 # builds the 'sca test' subcommand.
 check: sca
 	./scripts/run-tests.sh
+
+# Integration tests, not part of 'check': they need the network and, for
+# 'integration', privileged docker and ~15 GB. See CONTRIBUTING.md (Tests).
+# check-ubuntu-key: the live ubuntu SHA256SUMS is still signed by the pinned key.
+check-ubuntu-key: sca
+	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) bash tests/integration/ubuntu_signing_key.sh
+
+# integration: build the sca usb stick image from a real ubuntu iso.
+integration: sca
+	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/run.sh
 
 # Live check, not part of 'check': fails when the pinned armbian image of the
 # rock64 is gone from its github release, or its size or sha256 digest there

@@ -48,17 +48,9 @@ security_key_verify() {
   esac
   log_detailed "security_key_verify: key algorithm '${entity_algo}', mechanism '${mechanism}'"
 
-  # Resolve the ykcs11 module: the configured ykcs11_module wins; if that file
-  # is missing, look in this host's library folders before giving up
-  local configured_ykcs11_module="${ykcs11_module:-$ykcs11_module_default}"
-  local ykcs11_module="$configured_ykcs11_module"
-  if [ ! -f "$ykcs11_module" ]; then
-    log_detailed "security_key_verify: ykcs11 module not found at configured path '$configured_ykcs11_module', searching common locations"
-    if ! ykcs11_module="$(find_pkcs11_library libykcs11.so)"; then
-      error "ykcs11 module not found at '$configured_ykcs11_module' or in common locations. Install the YubiKey PKCS#11 module (ykcs11, part of yubico-piv-tool) and set ykcs11_module in ${config_file:-~/.sca/config/sca.config} to its full path." 1
-    fi
-  fi
-  log_detailed "security_key_verify: using ykcs11 module '$ykcs11_module'"
+  local ykcs11_module_path
+  ykcs11_module_path=$(security_key_ykcs11_module) || exit $?
+  log_detailed "security_key_verify: using ykcs11 module '$ykcs11_module_path'"
 
   # Check if pkcs11-tool is available
   if ! command -v pkcs11-tool &> /dev/null; then
@@ -148,7 +140,7 @@ security_key_verify() {
   # user could read it with ps; the environment of a process is readable only
   # by its own user and root.
   local sign_output
-  sign_output=$(SCA_YUBIKEY_PIN="$pin" pkcs11-tool --module "$ykcs11_module" \
+  sign_output=$(SCA_YUBIKEY_PIN="$pin" pkcs11-tool --module "$ykcs11_module_path" \
     "${token_option[@]}" --sign --mechanism "$mechanism" \
     --id "$entity_pkcs11_id" --pin env:SCA_YUBIKEY_PIN -i "$test_file" \
     -o "$sig_file" 2>&1)
