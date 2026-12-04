@@ -10,6 +10,8 @@
 #
 # a test exits 0 when it passes, 1 when it fails (fail), and 77 when it can't
 # run on this key or image and says why (skip, the automake convention).
+# probe.sh is the one script that checks nothing: it only reports the key's
+# state and the image's tool versions, and always exits 0.
 
 set -u
 

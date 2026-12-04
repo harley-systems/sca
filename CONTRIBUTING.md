@@ -306,6 +306,20 @@ script, goes in a folder from `dir="$(exec_dir NAME)" || exit 1`, under
 A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
 (`skip` in `tests/hw/lib.sh`), with the reason.
 
+To see the test key's state (firmware, PIV slots, OpenPGP and FIDO2 PIN
+retries, FIDO2 credentials, OTP slots, `gpg --card-status`) and the test
+image's tool versions without writing a test, run the probe:
+
+```bash
+yubikey-fixture run tests/hw/probe.sh "$(git rev-parse origin/main)" 4
+```
+
+It changes nothing on the key and always exits 0. Its sections are labelled
+`== <name>`; the last one, `== counters`, shows the PIN retry counters at its
+start and end, and warns when one changed. The broker can't pass arguments to
+a test, so to see one section, cut it out of the output. `make check-hw` runs
+the probe first and always prints its output.
+
 `make check` does not run `tests/hw/`; `make check-hw` runs all of it, in the
 order listed in `tests/hw/suite`, through the broker, from the pushed `HEAD`.
 Run it before asking for review of any change under `src/security_key/`, the

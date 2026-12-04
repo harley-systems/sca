@@ -7,6 +7,8 @@
 # present. the broker only runs pushed commits, so it stops (exit 2) when HEAD
 # is on no remote branch. prints PASS, SKIP or FAIL for each line of the suite,
 # then a summary, and exits 1 if any test failed or the broker refused a run.
+# a failed run's output follows its line, indented. so does probe.sh's, always:
+# it only reports the test key's state, and that is what it is run for.
 #
 #   HW_SLOT                 the broker slot of the test key (default 4)
 #   YUBIKEY_FIXTURE_CLIENT  the broker client (default tools/yubikey-touch/yubikey-fixture)
@@ -70,7 +72,8 @@ while read -r line <&3; do
       failed=$((failed + 1))
       ;;
   esac
-  if [ "${code}" -ne 0 ] && [ "${code}" -ne 77 ] && [ -n "${output}" ]; then
+  if { [ "${name}" = probe.sh ] || { [ "${code}" -ne 0 ] && [ "${code}" -ne 77 ]; }; } \
+      && [ -n "${output}" ]; then
     while IFS= read -r out; do
       echo "    ${out}"
     done <<<"${output}"
