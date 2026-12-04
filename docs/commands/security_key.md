@@ -1140,12 +1140,17 @@ are left as they are. Then:
   'sca security_key upload <entity> key', and its certificate with
   'sca security_key upload <entity> crt'. The certificate stays valid: no new
   csr or revoke is needed.
-- otherwise, or to start with a new key, run 'sca create key [--force] <entity>'
-  and 'sca create csr --force <entity>', and have the new csr approved with
-  'sca approve --force'. For a ca or subca, --force on create key also clears
-  its newcerts folder. For a subca, revoke the old certificate on the root CA
-  with 'sca revoke subca' before approving the new csr there: revoke acts on
-  the certificate file the root CA holds, which approving replaces.
+- otherwise, restore the key file from your offline backup first ('sca create
+  key' tells to back it up and delete it), then upload the key and certificate
+  as above, and delete the key file again.
+- without a backup, or to start with a new key, run
+  'sca create key [--force] <entity>' and 'sca create csr --force <entity>',
+  and have the new csr approved with 'sca approve --force'. For a ca or subca,
+  --force on create key moves its newcerts folder, the copies of the
+  certificates it issued, aside to newcerts.<UTC timestamp>.bak. For a subca,
+  revoke the old certificate on the root CA with 'sca revoke subca' before
+  approving the new csr there: revoke acts on the certificate file the root CA
+  holds, which approving replaces.
 The command prints the steps that fit.
 ```
 

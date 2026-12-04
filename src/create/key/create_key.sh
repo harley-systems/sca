@@ -102,11 +102,28 @@ create_key() {
     log_detailed "create_key:  newcerts folder is '${entity_new_certs_dir}'."
     if [ -d "${entity_new_certs_dir}" ]; then
       if [ $force = true ]; then
-        log_detailed "create_key: removing old newcerts folder ${entity_new_certs_dir}."
-        rm -rf "${entity_new_certs_dir}"
+        # the folder holds a copy of every certificate the entity issued, needed
+        # to revoke them: it is moved aside, never deleted. an empty one is left
+        # as it is.
+        if [ -n "$(ls -A "${entity_new_certs_dir}")" ]; then
+          local timestamp
+          timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+          local new_certs_backup="${entity_new_certs_dir}.${timestamp}.bak"
+          local n=1
+          while [ -e "${new_certs_backup}" ]; do
+            new_certs_backup="${entity_new_certs_dir}.${timestamp}.${n}.bak"
+            n=$((n + 1))
+          done
+          log_detailed "create_key: moving old newcerts folder ${entity_new_certs_dir} to ${new_certs_backup}."
+          mv "${entity_new_certs_dir}" "${new_certs_backup}" || \
+            error "create_key: could not move the newcerts folder '${entity_new_certs_dir}' "\
+"aside to '${new_certs_backup}'." 1
+          (>&2 echo "note: the certificates ${entity} issued were in ${entity_new_certs_dir}; "\
+"they are kept in ${new_certs_backup}, needed to revoke them.")
+        fi
       else
-        error "create_key: newcerts folder ${entity_new_certs_dir} exists. plesae check the "\
-"folder. if not needed, add --force flag parameter to remove it." 1
+        error "create_key: newcerts folder ${entity_new_certs_dir} exists. please check the "\
+"folder. if not needed, add --force flag parameter to move it aside." 1
       fi
     fi
     log_detailed "creating the newcerts directory for the entity"
