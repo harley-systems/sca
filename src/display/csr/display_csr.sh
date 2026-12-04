@@ -45,11 +45,11 @@ display_csr() {
   fi
 
   local entity_csr_file=$(eval echo \${${entity}_csr_file})
-  if ! [ -f $entity_csr_file ]; then
+  if ! [ -f "$entity_csr_file" ]; then
     error "display_csr: certificate signature file doesn't exist. check the "\
 "configuration." 1
   fi
-  local openssl_command="openssl req -in $entity_csr_file -text"
+  local openssl_command="openssl req -in $(printf '%q' "$entity_csr_file") -text"
 
   log_verbose "$openssl_command"
   eval $openssl_command
