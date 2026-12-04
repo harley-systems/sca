@@ -95,6 +95,9 @@ create_crt() {
       backup_old=true
     fi
   fi
+  # before any key is waited for or a pin asked: a clock behind the signer's
+  # newest certificate or crl would backdate this one
+  check_signing_clock "create crt" "$sign_by_entity"
   # a configured security key wins over a key file. the file used to win
   # whenever it existed, which silently reduced use_security_key=true to a
   # no-op and signed with a copy of a key that is meant to be unexportable.

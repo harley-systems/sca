@@ -12,6 +12,8 @@ The approve command help
 Used by an authority for issuing new certificate and creating it's certificate
 bundle archive. Encapsulates several document creation and exporting
 operations.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**

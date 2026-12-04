@@ -227,6 +227,22 @@ The live environment automatically:
 
 ### Root CA Operations
 
+#### Check the clock
+
+An offline machine has no network time, and its clock can be wrong or even
+behind (a dead RTC, `fake-hwclock`). Check it before you sign anything, and set
+it to the current UTC time if it is off:
+
+```bash
+date -u
+sudo date -u -s 'YYYY-MM-DD HH:MM:SS'
+```
+
+`sca create crt`, `sca approve`, `sca create crl` and `sca revoke` refuse to
+sign when the clock is earlier than the signing CA's newest certificate or
+CRL, so a wrong clock never silently backdates what they sign. A clock that is
+behind but still after those is not caught: check it anyway.
+
 #### Create Root CA
 
 ```bash

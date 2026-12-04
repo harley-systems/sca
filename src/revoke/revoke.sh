@@ -71,6 +71,8 @@ revoke() {
     error "revoke: certificate file ($entity_crt_file) for entity "\
 "'$entity' not found." 1
   fi
+  # before any key is waited for or a pin asked
+  check_signing_clock "revoke" "$sign_by_entity"
 
   # check if the sign_by_entity_key_file exists in the filesystem
   # a configured security key wins over a key file. the file used to win
