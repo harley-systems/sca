@@ -105,15 +105,15 @@ sca() {
   if [ ! -f ${config_file} ]; then
     # install (the bootstrap command) and completion (only prints a script)
     # need no configuration, whatever their options. nor do security_key
-    # openpgp_ssh, openpgp_git and openpgp_init, which use gpg (and git or
-    # ykman) and no CA settings; every other security_key command does.
+    # openpgp_ssh, openpgp_git, openpgp_key and openpgp_init, which use gpg
+    # (and git or ykman) and no CA settings; every other security_key command does.
     case "$verb" in
       config|scrub_log|appliance|install|completion ) ;;
       * )
         if [ -n "$verb" ] && [ -n "$2" ] && [ "$2" != create ] && \
             ! { [ "$verb" = security_key ] && \
                 { [ "$2" = openpgp_ssh ] || [ "$2" = openpgp_git ] || \
-                  [ "$2" = openpgp_init ]; }; }; then
+                  [ "$2" = openpgp_key ] || [ "$2" = openpgp_init ]; }; }; then
           error "the sca configuration file ${config_file} doesn't
 exist. if this is the first time run, make sure to run
 
@@ -150,10 +150,10 @@ exiting.
       ;;
     *)
       read -r -d '' message <<- ____EOM
-        invalid value '$verb' for first argument - the command.
-        supported commands are 'create' 'display' 'export' 'import' 'init' 'install'
-        'request' 'security_key' 'appliance' 'approve' 'revoke' 'scrub_log' 'completion'
-        'test'.
+invalid value '$verb' for first argument - the command.
+supported commands are 'create' 'display' 'export' 'import' 'init' 'install'
+'request' 'security_key' 'appliance' 'approve' 'revoke' 'scrub_log' 'completion'
+'test'.
 ____EOM
       error "$message" 1
       ;;
@@ -173,15 +173,16 @@ SCA_HELP
 #
 # parameters
 #   message
-#     message to display
+#     message to print on stderr, verbatim (line breaks, spacing and glob
+#     characters kept), followed by a newline
 #   exit_code
 #     exit code to use when exiting the program
 #
 error() {
-  message=$1
-  exit_code=$2
-  >&2 echo $1
-  exit $2
+  local message=$1
+  local exit_code=$2
+  printf '%s\n' "$message" >&2
+  exit "$exit_code"
 }
 ################################################################################
 # resolve relative subfolder
@@ -209,15 +210,15 @@ get_relative_subfolder() {
    log_extreemly_detailed "get_relative_subfolder finish (__resultvar=${__resultvar},__ref_parent_folder=${__ref_parent_folder},__file_fullpath=${__file_fullpath})"
 }
 log_extreemly_detailed() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == vvv* ]] && log "${message}" || true
 }
 log_detailed() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == vv* ]] && log "${message}" || true
 }
 log_verbose() {
-  message="${@}"
+  local message="${@}"
   [[ $verbosity == v* ]] && log "${message}" || true
 }
 # a credential must never reach the log. the redaction happens here rather than
@@ -242,7 +243,7 @@ redact_secrets() {
     -e 's/(export_: start \(document_type=p12, entity=(--p[a-z]*=|-[hl]*p)).+\)$/\1<REDACTED>)/'
 }
 log() {
-  message="${@}"
+  local message="${@}"
   case "${message}" in
     *pin-value=*|*"pass:"*|*OPENSSL_PKCS11_PIN=*|*--key=*|*"-k "*|*"key is set"*)
       message=$(printf '%s' "${message}" | redact_secrets)

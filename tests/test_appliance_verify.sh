@@ -359,8 +359,11 @@ done
 for expected in 'arch: arm64' 'boot_prep: uboot-spi' 'rtc: i2c-ds3231'; do
   grep -qF -- "$expected" "${HOME}/out" || fail "info lacks '$expected'"
 done
-# the base image check is stated as it is: none (#143)
-grep -qF -- 'base_image_check: none' "${HOME}/out" || fail "info lacks 'base_image_check: none'"
+# the base image check is stated as it is: a pinned sha256, no signature (#227)
+grep -qF -- 'base_image_check: size and sha256 pinned in sca' "${HOME}/out" || \
+  fail "info lacks 'base_image_check: size and sha256 pinned in sca'"
+grep -qF -- 'no upstream signature exists, so trust on first use' "${HOME}/out" || \
+  fail "info lacks 'no upstream signature exists'"
 grep -qF -- 'gpg signature' "${HOME}/out" && fail "info claims a gpg signature for the base image"
 # on x86 the boot probe is n/a
 setup_x86

@@ -61,7 +61,7 @@ create_crl() {
   if [ -f "$entity_key_file" ] && [ "$entity_use_security_key" != true ]; then
     log_detailed "create_crl: signing with the key file $entity_key_file"
     # use filesystem key to generate CRL
-    openssl_command="$redirect_err openssl ca \
+    openssl_command="openssl ca \
       -name $entity \
       -gencrl \
       -out $entity_crl_file \
@@ -90,7 +90,7 @@ create_crl() {
       local pkcs11_keyfile="pkcs11:id=%${entity_pkcs11_id};type=private${pin_uri_fragment}"
       export PKCS11_MODULE_PATH="${opensc_pkcs11_module}"
       warn_yubikey_touch_expected $entity
-      openssl_command="$redirect_err openssl ca \
+      openssl_command="openssl ca \
         -name $entity \
         -gencrl \
         -out $entity_crl_file \
@@ -104,12 +104,8 @@ create_crl() {
   fi
 
   log_verbose "$openssl_command"
-  if [ -n "$entity_pin" ]; then
-    eval "$openssl_command" <<< "$entity_pin"
-  else
-    eval "$openssl_command"
-  fi
-  [ ! "$?" = "0" ] && error "create_crl: error while running the openssl command." 1
+  run_openssl_command "$openssl_command" "$entity_pin" || \
+    openssl_command_error "create_crl: error while running the openssl command."
 
   echo "CRL generated: $entity_crl_file"
 

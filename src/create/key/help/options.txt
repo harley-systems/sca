@@ -8,7 +8,8 @@ key_options:
   --format <format>       - private key file format. allowed values are:
                               pkcs1 - traditional RSA format
                                       (-----BEGIN RSA PRIVATE KEY-----),
-                                      needed by e.g. StrongSwan on OpenWRT
+                                      needed by e.g. StrongSwan on OpenWRT.
+                                      rsa keys only
                               pkcs8 - (-----BEGIN PRIVATE KEY-----)
                             when not given, openssl's default is used
                             (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).

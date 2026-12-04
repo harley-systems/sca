@@ -1,9 +1,8 @@
 #!/bin/bash
 ################################################################################
 # hardware check for sca security_key openpgp_init, on the test YubiKey only.
-# not a tests/test_*.sh, so make check doesn't run it.
-#
-#   tests/hardware/openpgp_init.sh [SERIAL]
+# the fixture broker runs it (yubikey-fixture run tests/hw/openpgp_init.sh ...);
+# make check doesn't.
 #
 # it RESETS the OpenPGP applet of the key (deleting its OpenPGP keys) before
 # and after, then runs openpgp_init unattended with PIN files and checks, with
@@ -13,25 +12,40 @@
 #
 # it acts only on the test key, serial 38263298, and refuses any other. every
 # ykman call names it with --device; gpg is only read when its current card is
-# that key. needs gpg, gpgconf and ykman, and a built sca (make).
-
+# that key. needs gpg, gpgconf, gpg-connect-agent, scdaemon and ykman.
 # shellcheck disable=SC2015 # pass and fail always return 0
+# shellcheck source=tests/hw/lib.sh
+. "$(dirname "$0")/lib.sh"
+
 test_serial=38263298
-serial="${1:-$test_serial}"
+serial="${YUBIKEY_FIXTURE_SERIAL}"
 if [ "$serial" != "$test_serial" ]; then
   echo "error: this check only runs on the test key $test_serial, not '$serial'." >&2
   exit 2
 fi
-repo="$(cd "$(dirname "$0")/../.." && pwd)"
-sca_sh="$repo/build/sca.sh"
-[ -f "$sca_sh" ] || { echo "error: $sca_sh not found. run make first." >&2; exit 2; }
-for tool in gpg gpgconf ykman; do
+for tool in gpg gpgconf gpg-connect-agent ykman make; do
   command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool not found." >&2; exit 2; }
 done
 if ! ykman list --serials | grep -qx "$serial"; then
   echo "error: the test key $serial is not attached." >&2
   exit 2
 fi
+
+# a gpg home of its own; scdaemon reaches the key through the container's
+# pcscd, which would lose the key to scdaemon's own CCID driver
+export HOME=/tmp/home
+export GNUPGHOME="$HOME/.gnupg"
+mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+echo disable-ccid > "$GNUPGHOME/scdaemon.conf"
+gpg --version | head -n 1
+
+# build sca from the read-only /src. /tmp is mounted noexec and the build runs
+# its helper scripts, so it builds in /state
+repo=/state/openpgp_init-src
+rm -rf "$repo"
+cp -r "$(cd "$(dirname "$0")/../.." && pwd)" "$repo" || { echo "error: copying the source failed." >&2; exit 2; }
+make -C "$repo" >/dev/null || { echo "error: make failed." >&2; exit 2; }
+sca_sh="$repo/build/sca.sh"
 
 failures=0
 fail() {
@@ -54,7 +68,7 @@ reset_applet() {
 
 pins="$(mktemp -d)" || exit 2
 chmod 700 "$pins"
-trap 'reset_applet; rm -rf "$pins"' EXIT
+trap 'reset_applet; rm -rf "$pins" "$repo"' EXIT
 
 # the PINs are test values on a test key, so ykman may take them as arguments
 user_ok() {
