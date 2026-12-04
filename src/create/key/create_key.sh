@@ -50,6 +50,15 @@ create_key() {
   esac
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  # check the key algorithm before changing anything, so a refused algorithm
+  # leaves no folder, backup or key behind
+  local entity_algo
+  entity_algo=$(common_key_algo_normalize "$(common_key_algo_of "${entity}")")
+  common_key_algo_check "${entity}" "${entity_algo}" "${entity_use_security_key}"
+  if [ "${format}" == "pkcs1" ] && [ "${entity_algo}" != "rsa" ]; then
+    error "create_key: pkcs1 is an RSA-only format; '${entity_algo}' keys can be "\
+"written only as pkcs8." 1
+  fi
   # the key is uploaded to the yubikey with the management key that
   # 'sca security_key init' writes. check for it before changing anything, so
   # a missing init leaves no key, backup or credential files behind.
@@ -114,7 +123,10 @@ create_key() {
     # TODO: continue initializing and handing existing ca/subca files and folders below
 
   fi
-  local openssl_command="$redirect_err openssl genrsa -out ${entity_key_file} ${entity_bits}"
+  if [ "${entity_algo}" != "rsa" ]; then
+    >&2 echo "warning: ${entity}_bits (${entity_bits}) is ignored: ${entity_algo} keys have a fixed size."
+  fi
+  local openssl_command="$redirect_err $(common_key_algo_genkey_command "${entity_algo}" "${entity_key_file}" "${entity_bits}")"
   log_verbose "$openssl_command"
   # generate the key for the entity
   eval "$openssl_command"
@@ -164,8 +176,6 @@ create_key() {
   #  -config ${ca_csr_ini_file} \
   #  -key ${ca_key_file} \
   #  -out ${ca_crt_file}
-  # echo generating ca private key $ca_key_file and certificate signing request $ca_csr_file
-  #openssl req -new -newkey rsa:3744 -keyout ${ca_key_file} -out ${ca_csr_file} -nodes
   log_detailed "create_key: finish (entity='${entity}', force='${force}')"
 }
 
