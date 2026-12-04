@@ -64,7 +64,7 @@ for verb in create display export import init request security_key appliance \
   assert_help "${verb}" --help
 done
 for subcommand in fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init \
-    openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh \
+    openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh \
     unblock_pin upload verify wait_for; do
   assert_help security_key "${subcommand}" -h
   assert_help security_key "${subcommand}" --help

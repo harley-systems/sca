@@ -620,9 +620,9 @@ gpg --card-edit
 ### Blocked admin PIN
 
 The admin PIN can't be unblocked. [Reset the applet](#reset-the-openpgp-applet)
-and load the subkeys again from your offline backup (as in
-[section 6](#6-backup-yubikey)). With keys generated on the card (option A),
-they are lost.
+with `sca security_key openpgp_reset` and load the subkeys again from your
+offline backup (as in [section 6](#6-backup-yubikey)); the command prints the
+steps. With keys generated on the card (option A), they are lost.
 
 ### Lost or stolen card
 
@@ -698,14 +698,37 @@ gpg --armor --export <FPR> > public.asc     # publish the updated key
 
 ### Reset the OpenPGP applet
 
-The last resort, when the admin PIN is blocked or the card is in an unknown
-state:
+The last resort, when the admin PIN is blocked or forgotten, or the card is in
+an unknown state:
+
+```bash
+sca security_key openpgp_reset [--device SERIAL]
+```
+
+It shows the key's serial, `ykman openpgp info` and the fingerprints of the
+keys on the card, and asks for the serial to be typed (without a terminal it
+needs `--yes`). Then it resets the applet and prints the next steps:
+
+```bash
+sca security_key openpgp_init --device SERIAL       # new PINs
+sca security_key openpgp_key to_card --from-backup --fingerprint <FPR> --device SERIAL
+sca security_key openpgp_key use_card --device SERIAL
+sca security_key openpgp_key touch --device SERIAL sig on   # only if it was set
+```
+
+`to_card` is offered when a backup of the card's keys is found under
+`~/.sca/keys/openpgp/<FPR>/`; otherwise keys generated on the card are lost,
+and a backup kept elsewhere is loaded with `--backup-dir DIR`. It needs no sca
+configuration; see
+[the command reference](commands/security_key.md#sca-security_key-openpgp_reset).
+
+By hand:
 
 ```bash
 ykman openpgp reset
 ```
 
-This deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
+Either way, this deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
 retries and touch policies back to their defaults. It is the only way to clear
 a `fixed` or `cached-fixed` touch policy. It does
 **not** touch the PIV applet, so your SCA keys and certificates stay. Do not
@@ -727,7 +750,8 @@ Other things to keep in mind:
 
 - The OpenPGP PINs and the PIV PIN are separate. Blocking one does not block
   the other.
-- `ykman openpgp reset` and `ykman piv reset` each reset only their own applet.
+- `ykman openpgp reset` (`sca security_key openpgp_reset`) and `ykman piv reset`
+  (`sca security_key reset`) each reset only their own applet.
 - Touch policies are set separately: `sca security_key openpgp_key touch`
   (or `ykman openpgp keys set-touch`) for OpenPGP, the slot's policy for PIV (see
   [YubiKey Setup](yubikey.md)).

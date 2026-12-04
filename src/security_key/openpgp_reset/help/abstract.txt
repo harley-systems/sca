@@ -1,0 +1,26 @@
+The security key openpgp_reset command resets the OpenPGP applet of a YubiKey,
+the way back when the admin PIN is blocked or forgotten, or the card is in an
+unknown state. It needs no sca configuration and no PIN.
+
+It DELETES EVERY OPENPGP KEY on the YubiKey, and puts the user PIN (123456),
+the admin PIN (12345678), the reset code (none), the retry counters (3) and the
+touch policies back to their factory defaults; it is the only way to clear a
+fixed touch policy. The PIV, FIDO2 and OTP applications are not touched, so the
+sca keys and certificates stay. It is not 'ykman piv reset', which would delete
+those.
+
+Before the reset it shows the key's serial, 'ykman openpgp info' and the
+fingerprints of the signature, encryption and authentication keys, and asks for
+the serial to be typed. At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+Then it prints the steps that fit:
+- 'sca security_key openpgp_init' to set new PINs.
+- when a backup of the keys that were on the card is found under
+  ~/.sca/keys/openpgp/<FPR>/, 'sca security_key openpgp_key to_card
+  --from-backup --fingerprint <FPR>' to load them again. Without one, keys
+  generated on the card are lost; a backup kept elsewhere is loaded with
+  --backup-dir DIR.
+- 'sca security_key openpgp_key use_card' to point gpg's key stubs at the card.
+- 'sca security_key openpgp_key touch' for each touch policy that was not off
+  ('ykman openpgp keys set-touch' for a fixed one).

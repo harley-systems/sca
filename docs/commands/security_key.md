@@ -34,6 +34,7 @@ The security key command is one of the following:
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
+  openpgp_reset - reset the OpenPGP applet and start over (deletes its keys)
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
   openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
@@ -62,6 +63,7 @@ Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git`
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
 - `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
+- `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
@@ -86,6 +88,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
 - [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
+- [openpgp_reset](#sca-security_key-openpgp_reset) - reset the OpenPGP applet and start over (deletes its keys)
 - [openpgp_ssh](#sca-security_key-openpgp_ssh) - set up SSH with the OpenPGP authentication key and gpg-agent
 - [openpgp_unblock_pin](#sca-security_key-openpgp_unblock_pin) - unblock the OpenPGP user PIN with the admin PIN or reset code
 - [otp_chalresp](#sca-security_key-otp_chalresp) - set up, back up and test challenge-response in OTP slot 2
@@ -818,6 +821,77 @@ sca security_key openpgp_key extend --expire 2y   # then gpg --import public-<ti
 ```
 
 See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies), [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey) and [rotate or extend subkeys](../gpg-yubikey.md#rotate-or-extend-subkeys).
+
+---
+
+## sca security_key openpgp_reset
+
+```text
+The security key openpgp_reset command help
+
+The security key openpgp_reset command resets the OpenPGP applet of a YubiKey,
+the way back when the admin PIN is blocked or forgotten, or the card is in an
+unknown state. It needs no sca configuration and no PIN.
+
+It DELETES EVERY OPENPGP KEY on the YubiKey, and puts the user PIN (123456),
+the admin PIN (12345678), the reset code (none), the retry counters (3) and the
+touch policies back to their factory defaults; it is the only way to clear a
+fixed touch policy. The PIV, FIDO2 and OTP applications are not touched, so the
+sca keys and certificates stay. It is not 'ykman piv reset', which would delete
+those.
+
+Before the reset it shows the key's serial, 'ykman openpgp info' and the
+fingerprints of the signature, encryption and authentication keys, and asks for
+the serial to be typed. At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+Then it prints the steps that fit:
+- 'sca security_key openpgp_init' to set new PINs.
+- when a backup of the keys that were on the card is found under
+  ~/.sca/keys/openpgp/<FPR>/, 'sca security_key openpgp_key to_card
+  --from-backup --fingerprint <FPR>' to load them again. Without one, keys
+  generated on the card are lost; a backup kept elsewhere is loaded with
+  --backup-dir DIR.
+- 'sca security_key openpgp_key use_card' to point gpg's key stubs at the card.
+- 'sca security_key openpgp_key touch' for each touch policy that was not off
+  ('ykman openpgp keys set-touch' for a fixed one).
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_reset [<openpgp_reset_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the YubiKey with this serial. needed when more than
+                    one is attached
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials`, and `--device SERIAL` when more than one is attached. Every `ykman` call names it with `--device <serial>`
+- Reads what is on the card before anything changes: the fingerprints from `gpg --card-status --with-colons` (switching gpg to that card if needed), then `gpgconf --kill scdaemon` and `ykman --device <serial> openpgp info` for the touch policies and the rest. If a read fails, it shows less and goes on
+- Asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
+- Runs `gpgconf --kill scdaemon` and `ykman --device <serial> openpgp reset --force`, then `gpgconf --kill scdaemon` again. **This deletes every OpenPGP key on the card.** PIV, FIDO2 and OTP are not touched. No PIN is needed, asked for or logged
+- Looks for a backup of the card's keys with `gpg --batch --show-keys --with-colons` on `public.asc`, `subkeys.asc` and `master-and-subkeys.asc` in each `~/.sca/keys/openpgp/<FPR>/` that holds `subkeys.asc` or `master-and-subkeys.asc`. This only reads: nothing is imported or written
+- Prints the next steps: `openpgp_init`, `openpgp_key to_card --from-backup` with the backup found (or the "keys generated on the card are lost" note), `openpgp_key use_card`, and `openpgp_key touch` for each touch policy that was not `off` (`ykman openpgp keys set-touch` for `fixed` and `cached-fixed`)
+
+**Example:**
+```bash
+sca security_key openpgp_reset --device 12345678     # type the serial to confirm
+sca security_key openpgp_init --device 12345678 --reset-code
+sca security_key openpgp_key to_card --from-backup --fingerprint <FPR> --device 12345678
+sca security_key openpgp_key use_card --device 12345678
+```
+
+By hand: `ykman --device 12345678 openpgp reset`. See [GPG with a YubiKey](../gpg-yubikey.md#reset-the-openpgp-applet).
 
 ---
 
