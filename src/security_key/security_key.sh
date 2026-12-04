@@ -301,6 +301,53 @@ security_key_require_stdin_input() {
   fi
 }
 ################################################################################
+# prints exactly count random decimal digits, with no newline, for a new pin or
+# puk. bytes are read from /dev/urandom with od (coreutils, busybox and BSD all
+# take these flags), and each digit is a byte below 250 taken mod 10: bytes
+# 250-255 are thrown away, so every digit is equally likely. the digits are
+# only ever kept in shell variables and printed by builtins, never put on a
+# command line.
+#
+# on failure (od missing, /dev/urandom unreadable, nothing read) prints nothing
+# and returns 1, leaving the error message to the caller.
+#
+# parameters
+#   count - the number of digits
+security_key_random_digits() {
+  local count="$1"
+  local digits='' bytes byte read_any
+  while [ ${#digits} -lt "$count" ]; do
+    bytes=$(od -An -v -tu1 -N $((2 * count)) /dev/urandom 2>/dev/null) || return 1
+    read_any=false
+    for byte in $bytes; do
+      read_any=true
+      [ "$byte" -lt 250 ] && digits+=$((byte % 10))
+    done
+    # a read that gives nothing would loop forever
+    [ $read_any = true ] || return 1
+  done
+  printf '%s' "${digits:0:count}"
+}
+################################################################################
+# prints exactly count random uppercase hex characters, with no newline, for a
+# new management key. count must be even. read from /dev/urandom with od, as in
+# security_key_random_digits, and like it prints nothing and returns 1 on
+# failure.
+#
+# parameters
+#   count - the number of hex characters
+security_key_random_hex() {
+  local count="$1"
+  local hex='' bytes byte
+  bytes=$(od -An -v -tu1 -N $((count / 2)) /dev/urandom 2>/dev/null) || return 1
+  for byte in $bytes; do
+    printf -v byte '%02X' "$byte"
+    hex+=$byte
+  done
+  [ ${#hex} -eq "$count" ] || return 1
+  printf '%s' "$hex"
+}
+################################################################################
 # pkcs11-tool is given the pin as --pin env:NAME, so that the pin itself is not
 # on its command line. an OpenSC that does not know env: would send the text
 # 'env:NAME' as the pin and spend one of its retries, so the version is checked
