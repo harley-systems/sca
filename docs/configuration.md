@@ -63,19 +63,19 @@ export caps_name_default=MyCompany
 # Domain suffix
 export domain_default=.mycompany.com
 
-# Key sizes (bits)
-export ca_bits_default=4096
-export subca_bits_default=4096
+# RSA key sizes (bits), used only when *_algo is rsa
+export ca_bits_default=2048
+export subca_bits_default=2048
 export service_bits_default=2048
 export host_bits_default=2048
 export user_bits_default=2048
 
 # Key algorithms (see Key Algorithm below)
-export ca_algo_default=rsa
-export subca_algo_default=rsa
-export service_algo_default=rsa
-export host_algo_default=rsa
-export user_algo_default=rsa
+export ca_algo_default=ec-p384
+export subca_algo_default=ec-p384
+export service_algo_default=ec-p256
+export host_algo_default=ec-p256
+export user_algo_default=ec-p256
 
 # Current entity names
 export subca_default=admin
@@ -157,12 +157,13 @@ files) to write the defaults for this host.
 
 Each entity's key algorithm is its `<entity>_algo` setting (`ca_algo`,
 `subca_algo`, `service_algo`, `host_algo`, `user_algo`), set with
-`sca config set <entity> algo <value>`. The default is `rsa`.
+`sca config set <entity> algo <value>`. A new config uses `ec-p384` for the
+CA and sub-CA and `ec-p256` for services, hosts and users.
 
 | `*_algo` | Key | Generated with |
 |----------|-----|----------------|
-| `rsa` (default) | RSA, `<entity>_bits` bits | `openssl genrsa` |
-| `ec-p256`, `ec-p384` | EC on NIST P-256 / P-384 | `openssl genpkey -algorithm EC` |
+| `rsa` | RSA, `<entity>_bits` bits | `openssl genrsa` |
+| `ec-p256`, `ec-p384` (default) | EC on NIST P-256 / P-384 | `openssl genpkey -algorithm EC` |
 | `ed25519` | Ed25519 | `openssl genpkey -algorithm ED25519` |
 | `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | ML-DSA (FIPS 204), post-quantum | `openssl genpkey -algorithm ML-DSA-..`, OpenSSL 3.5 or newer |
 
@@ -172,6 +173,7 @@ Rules sca enforces before it creates anything:
 
 - **`*_bits` is for `rsa` only.** The other algorithms have a fixed size, so
   `sca create key` ignores `<entity>_bits` for them and says so in a warning.
+  With the EC defaults this warning is expected on every `sca create key`.
 - **`--format pkcs1` is for `rsa` only.** PKCS#1 is an RSA format; other keys
   are written as PKCS#8.
 - **A YubiKey holds only `rsa`, `ec-p256` and `ec-p384`.** sca stores
@@ -180,6 +182,36 @@ Rules sca enforces before it creates anything:
   `sca create key` refuse any other algorithm.
 - **ML-DSA needs OpenSSL 3.5 or newer.** On an older OpenSSL, choosing it
   fails with a message naming the version found.
+
+### Why EC is the default
+
+sca used to default every entity to RSA-2048. RSA-2048 gives about
+112-bit security, which NIST SP 800-57 Part 1 allows only through 2030, and a
+root CA made today is meant to outlive that. A new config therefore uses:
+
+- **`ec-p384`** (192-bit) for the CA and sub-CA, the long-lived keys that sign
+  everything beneath them.
+- **`ec-p256`** (128-bit) for services, hosts and users: accepted by every TLS
+  client, small and fast.
+
+Both fit on a YubiKey (PIV). Ed25519 isn't the default because some TLS
+stacks still reject Ed25519 server certificates and YubiKey PIV holds it only
+from firmware 5.7.
+
+**Existing configs keep their algorithm.** Only `sca config create` (or
+`--recreate`) writes the new defaults. A config written by an older sca has no
+`*_algo_default` line, and an empty `*_algo` means `rsa`, so its keys stay RSA
+at the saved `*_bits`. Existing keys are not touched.
+
+**If a client needs RSA,** use RSA-3072 (128-bit), not RSA-2048:
+
+```bash
+sca config set service algo rsa
+sca config set service bits 3072
+```
+
+`--format pkcs1` (for example for StrongSwan on OpenWRT) needs `rsa`, so with
+the defaults it now fails until the entity is set to `rsa` as above.
 
 ### Post-quantum signatures
 
@@ -191,8 +223,8 @@ Rules sca enforces before it creates anything:
 
 - **ML-KEM doesn't apply to sca.** ML-KEM is for encryption and key exchange.
   sca only signs, so its post-quantum counterpart is ML-DSA.
-- **RSA stays the default, on purpose.** Post-quantum keys are an opt-in
-  setting, not the default.
+- **Post-quantum keys are opt-in, on purpose.** They aren't the default,
+  because YubiKey PIV can't hold them.
 - **ML-DSA artifacts are larger:** an ML-DSA-65 key is about 5.6 KB and its
   certificate about 7.5 KB, against 1.7 KB and 1.1 KB for RSA-2048. This
   matters for p12 bundles and the appliance image.

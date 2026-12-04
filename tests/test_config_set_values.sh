@@ -117,13 +117,13 @@ assert_sourced ca_algo ed25519 "${algo_saved}"
 assert_sourced subca_algo ec-p384 "${algo_saved}"
 assert_sourced service_algo ec-p256 "${algo_saved}"
 assert_sourced host_algo ED25519 "${algo_saved}"
-assert_sourced user_algo rsa "${algo_saved}"
+assert_sourced user_algo ec-p256 "${algo_saved}"
 # sca.sh is sourced (it runs nothing then), so reset's exports can be read
 # back in the same shell. reset reads the defaults from a config saved before
 # any *_algo was set
 reset_config="${HOME}/reset.config"
 cp "${saved}" "${reset_config}"
-assert_eq "rsa rsa rsa rsa rsa" \
+assert_eq "ec-p384 ec-p384 ec-p256 ec-p256 ec-p256" \
   "$(ca_algo=ec-p256 subca_algo=ed25519 service_algo=ed25519 host_algo=ec-p384 \
     user_algo=ed25519 bash -c '. "$1"; sca -c "$2" config reset > /dev/null 2>&1
     echo "${ca_algo} ${subca_algo} ${service_algo} ${host_algo} ${user_algo}"' \

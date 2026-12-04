@@ -3,12 +3,13 @@
 #
 # the algorithm of an entity's key is its <entity>_algo setting. the accepted
 # values are:
-#   rsa (or empty)                 - rsa at <entity>_bits, the default
+#   rsa (or empty)                 - rsa at <entity>_bits
 #   ec-p256, ec-p384               - ec on the nist curve p-256 or p-384
 #   ed25519                        - ed25519
 #   ml-dsa-44, ml-dsa-65, ml-dsa-87 - post-quantum ml-dsa (fips 204), needs
 #                                    openssl 3.5 or newer
-# values are matched case-insensitively.
+# values are matched case-insensitively. a new config defaults to ec-p384 for
+# the ca and sub-ca and ec-p256 for the others (default_sca_config.sh).
 
 ################################################################################
 # print the canonical (lower case) form of a key algorithm value
@@ -16,6 +17,9 @@
 # parameters
 #   algo - the configured value; empty means rsa
 #
+# empty means rsa on purpose, not the current default: a config written by an
+# sca from before *_algo has no <entity>_algo_default line, and its keys must
+# stay rsa at the <entity>_bits it saved. don't change it to the new default.
 common_key_algo_normalize() {
   local algo="${1:-rsa}"
   printf '%s' "${algo,,}"
