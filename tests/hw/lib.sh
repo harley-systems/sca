@@ -40,6 +40,32 @@ skip() {
   exit 77
 }
 
+# /src is read-only and /tmp is a noexec tmpfs, so anything a test runs (sca's
+# build, shims, askpass scripts) goes in a folder under /state, which is per
+# run and deleted by the broker afterwards.
+#
+# exec_dir NAME - make a new folder (mode 700) under /state and print it.
+# fail can't stop the test from inside $(...), so call it as
+#   dir="$(exec_dir NAME)" || exit 1
+exec_dir() {
+  mktemp -d "/state/${1}.XXXXXX" || fail "making a folder under /state"
+}
+
+# build_sca - copy the checkout to an exec_dir, build sca there, and set
+# SCA_BUILD to the copy: the script is ${SCA_BUILD}/build/sca.sh, which sca()
+# runs. call it directly, not in $(...), so SCA_BUILD and fail reach the test
+build_sca() {
+  local out
+  SCA_BUILD="$(exec_dir sca)" || exit 1
+  cp -r "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/." "${SCA_BUILD}" || fail "copying the checkout"
+  out="$(make -C "${SCA_BUILD}" 2>&1)" || { echo "${out}" >&2; fail "building sca"; }
+}
+
+# sca, as built by build_sca
+sca() {
+  bash "${SCA_BUILD}/build/sca.sh" "$@"
+}
+
 # reset PIV and make a 9c key that needs the PIN once and never a touch:
 # nothing in these tests can touch the key
 make_key() {
