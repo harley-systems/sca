@@ -5,7 +5,8 @@
 # a test runs inside the broker's test container (tools/yubikey-touch/broker/),
 # which sees one test key; YUBIKEY_FIXTURE_SLOT and YUBIKEY_FIXTURE_SERIAL name
 # it. these tests may reset the key: never run them against a key you use.
-# they never need a touch: the touch fixture is optional.
+# they never need a touch: the touch fixture is optional. make check-hw runs
+# them all (tests/hw/run-all.sh), in the order of tests/hw/suite.
 #
 # a test exits 0 when it passes, 1 when it fails (fail), and 77 when it can't
 # run on this key or image and says why (skip, the automake convention).
