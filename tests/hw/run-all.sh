@@ -8,13 +8,22 @@
 # is on no remote branch. prints PASS, SKIP or FAIL for each line of the suite,
 # then a summary, and exits 1 if any test failed or the broker refused a run.
 #
+# before the first run it checks that the broker's test image was built from a
+# commit that contains the last change to what goes into it (image_paths), as
+# of HEAD. a stale image, or one it can't check, gets a warning before the runs
+# and again after the summary.
+#
 #   HW_SLOT                 the broker slot of the test key (default 4)
+#   HW_REQUIRE_CURRENT_IMAGE=1  exit 1 without running anything unless the
+#                           image is current
 #   YUBIKEY_FIXTURE_CLIENT  the broker client (default tools/yubikey-touch/yubikey-fixture)
 
 cd "$(dirname "$0")/../.." || exit 2
 
 client="${YUBIKEY_FIXTURE_CLIENT:-tools/yubikey-touch/yubikey-fixture}"
 slot="${HW_SLOT:-4}"
+# what goes into the test image: the Dockerfile and its COPY sources
+image_paths=(tools/yubikey-touch/broker/Dockerfile tools/yubikey-touch/broker/run-step tools/yubikey-touch/yubikey-fixture)
 
 # the broker, and the slot's test key. "not present" contains "present" too,
 # so the whole line must match
@@ -36,10 +45,56 @@ if [ -z "$(git branch -r --contains "${sha}" 2>/dev/null)" ]; then
   exit 2
 fi
 
+# the test image: current, stale, or can't tell. the client prints "image:
+# <name>, " then "built from <sha>[ (with uncommitted changes)]", "commit
+# unknown (...)", "not built (...)" or "cannot tell (<error>)"; an older broker
+# prints no image line
+image_warning=""
+image="$(sed -n 's/^image: [^,]*, //p' <<<"${status}" | head -n 1)"
+reason=""
+case "${image}" in
+  "")
+    reason="the broker doesn't report its image"
+    ;;
+  "built from "*" (with uncommitted changes)")
+    img="${image#built from }"
+    img="${img%% *}"
+    reason="image built from ${img:0:7} with uncommitted changes"
+    ;;
+  "built from "*)
+    img="${image#built from }"
+    if ! git cat-file -e "${img}^{commit}" 2>/dev/null; then
+      reason="image built from ${img:0:7} is not in this clone"
+    else
+      changed="$(git log -1 --format=%H HEAD -- "${image_paths[@]}")"
+      if [ -n "${changed}" ] && ! git merge-base --is-ancestor "${changed}" "${img}"; then
+        image_warning="STALE image built from ${img:0:7}; ${changed:0:7} changed the image since:"
+        image_warning+=" the owner must rerun tools/yubikey-touch/broker/install.sh"
+      fi
+    fi
+    ;;
+  "commit unknown"*)
+    reason="commit unknown"
+    ;;
+  "not built"*)
+    reason="image not built"
+    ;;
+  *)
+    reason="${image}"
+    ;;
+esac
+if [ -n "${reason}" ]; then
+  image_warning="IMAGE?  cannot tell whether the test image is current: ${reason}"
+fi
+if [ -n "${image_warning}" ]; then
+  echo "${image_warning}"
+  [ "${HW_REQUIRE_CURRENT_IMAGE:-}" != 1 ] || exit 1
+fi
+
 passed=0
 skipped=0
 failed=0
-while read -r line <&3; do
+while read -r line <&3 || [ -n "${line}" ]; do
   line="${line%%#*}"
   read -ra tests <<<"${line}"
   [ ${#tests[@]} -gt 0 ] || continue
@@ -79,4 +134,5 @@ done 3< tests/hw/suite
 
 echo
 echo "${passed} passed, ${skipped} skipped, ${failed} failed"
+[ -z "${image_warning}" ] || echo "${image_warning}"
 [ "${failed}" -eq 0 ]

@@ -325,6 +325,11 @@ It prints one line per run, then a summary:
 - `FAIL  <test> (exit N)`: the test failed; its output follows, indented.
 - `FAIL  <test>: refused by the broker: <why>`: the broker refused the run
   (exit 125), for example because the slot is busy.
+- `STALE image built from <sha>; <sha> changed the image since: ...`: the
+  test image is out of date (see below). Printed before the first run and
+  again after the summary.
+- `IMAGE?  cannot tell whether the test image is current: <reason>`: the
+  image couldn't be checked. Also printed before and after.
 
 `make check-hw` exits 1 if any run failed and 0 otherwise. When the broker
 can't be reached or the slot's test key isn't present, it prints `SKIP: no
@@ -339,19 +344,19 @@ from the suite. Anything that needs a touch stays untested: touch policy
 `tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the
 pushed commit: after `broker/Dockerfile` changes, the owner reruns `install.sh`.
 `yubikey-fixture status` shows the commit the image was built from
-(`image: sca-yubikey-fixture, built from <sha>`). To check that the image is
-current, find the last commit that changed what goes into it and check that the
-image's commit contains it:
-
-```bash
-changed="$(git log -1 --format=%H origin/main -- tools/yubikey-touch/broker/Dockerfile \
-  tools/yubikey-touch/broker/run-step tools/yubikey-touch/yubikey-fixture)"
-git merge-base --is-ancestor "$changed" <sha from status> && echo current
-```
-
-If the image's commit isn't in your clone (the owner may have built it from a
-local commit), or `status` says the commit is unknown, say so on the ticket
-rather than guessing. A `tests/hw/` test that skips for a missing tool usually
+(`image: sca-yubikey-fixture, built from <sha>`), and `make check-hw` checks
+it before the first run: the image is current when its commit contains the last
+commit, as of your `HEAD`, that changed what goes into it (`image_paths` in
+`tests/hw/run-all.sh`: `broker/Dockerfile` and the files it copies). It
+compares against `HEAD`, not `origin/main`, so a branch that changes the
+Dockerfile reports an image built from `main` as stale. A current image prints
+nothing; a stale one prints `STALE ...` naming the newer commit; and when it
+can't tell (the image's commit isn't in your clone, it was built with
+uncommitted changes, its commit is unknown, it isn't built, or the broker
+doesn't report it) it prints `IMAGE?` with the reason. Either way the suite
+still runs, unless `HW_REQUIRE_CURRENT_IMAGE=1` is set: then anything but a
+current image exits 1 without running anything. When it can't tell, say so on
+the ticket rather than guessing. A `tests/hw/` test that skips for a missing tool usually
 means the image is stale.
 
 #### The FIDO2 SSH credential (one time, one touch)
