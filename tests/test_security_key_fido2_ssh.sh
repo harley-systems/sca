@@ -172,7 +172,7 @@ for wording in "PIN is not set." "PIN: Not set"; do
   echo "$wording" > "$HOME/device/fido_info"
   stderr="$(sca security_key fido2_ssh create 2>&1 >/dev/null)"
   assert_eq 1 "$?" "no PIN ('$wording') exit code"
-  [[ "$stderr" == *"ykman fido access change-pin"* ]] || fail "no PIN: says how to set one: '$stderr'"
+  [[ "$stderr" == *"sca security_key fido2_init"* ]] || fail "no PIN: says how to set one: '$stderr'"
   keygen_called && fail "ssh-keygen ran without a PIN ('$wording')"
   assert_fails sca security_key fido2_ssh restore
 done

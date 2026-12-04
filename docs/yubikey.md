@@ -349,6 +349,36 @@ sca security_key otp_chalresp test --device 87654321
 - **Replacing:** `setup` and `backup` refuse a slot 2 that is already programmed. `-f` replaces it, and the old secret is gone for good: a database or login that used it stops working.
 - The secret is handed to `ykman` on stdin: it never appears on a command line, in `~/.sca/log` or in the output. A slot protected by an OTP access code is not supported.
 
+## FIDO2 and passkeys
+
+A YubiKey's FIDO2 application holds passkeys (WebAuthn logins on websites) and FIDO2 SSH keys (`sca security_key fido2_ssh`). The **FIDO2 PIN** protects them: a website or ssh-keygen asks for it before using a passkey, a resident `-sk` SSH key, or a key created with `verify-required`, and a resident key can't be created or listed without it. It is separate from the PIV PIN and the OpenPGP PINs, and a new YubiKey has none.
+
+```bash
+sca install --fido2                    # ykman and libfido2 (Ubuntu/Debian)
+sca security_key fido2_init            # set the FIDO2 PIN, typed twice
+sca security_key fido2_init --change   # change it later: the current PIN, then a new one
+ykman fido info                        # whether a PIN is set, and the tries left
+```
+
+- `fido2_init` needs no sca configuration. With a PIN already set and no `--change`, it says so and changes nothing. It picks the key as the other `security_key` commands do (`--device SERIAL` when more than one is attached); a Security Key series key, which often has no serial, works when it is the only key plugged in.
+- The PIN is 4 to 63 bytes long, on one line. For unattended use, read it from a file with `--new-pin-file` (and `--current-pin-file` with `--change`); it is never taken as an option value, and never appears on a command line, in `~/.sca/log` or in the output. sca does not store it.
+- 8 wrong tries in a row block FIDO2 (after 3 in a row, unplug and replug the key to try again). `fido2_init --change` tries nothing when one try is left.
+
+List the passkeys and resident SSH keys on the key, and delete one (both ask for the FIDO2 PIN):
+
+```bash
+ykman fido credentials list
+ykman fido credentials delete QUERY    # QUERY: part of the RP ID, user name or credential ID
+```
+
+**Reset.** A blocked FIDO2 PIN, or a forgotten one, only comes back with a reset of the FIDO2 application:
+
+```bash
+ykman fido reset
+```
+
+It deletes everything FIDO2 on the key: every passkey, every resident and non-resident `-sk` SSH key it made (their `~/.ssh` files stop working), and the PIN. Websites and servers that know those keys must be set up again. It touches nothing else: the PIV keys and certificates, the OpenPGP keys and the OTP slots stay. The YubiKey accepts a reset only within a few seconds of being plugged in, and it must be confirmed with a touch.
+
 ## Troubleshooting
 
 ### YubiKey Not Detected

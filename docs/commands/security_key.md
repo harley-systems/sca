@@ -25,6 +25,7 @@ security_key_options:
 
 The security key command is one of the following:
 
+  fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
@@ -58,6 +59,7 @@ Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git`
 - `get_crt`, `init`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
+- `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
 - `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
@@ -74,6 +76,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 **Subcommands**
 
+- [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
@@ -90,6 +93,80 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
 - [wait_for](#sca-security_key-wait_for) - awaits for specific security key connection
+
+---
+
+## sca security_key fido2_init
+
+```text
+The security key fido2_init command help
+
+The security key fido2_init command sets the FIDO2 PIN of a YubiKey, or
+changes it with --change. Passkeys (WebAuthn) and resident or verify-required
+FIDO2 SSH keys (sca security_key fido2_ssh) need it. It is separate from the
+PIV and OpenPGP PINs, and the command needs no sca configuration.
+
+With no FIDO2 PIN set, it asks for a new one (typed twice) and sets it. With
+one set and no --change, it says so and exits 0, changing nothing, so it is
+safe to rerun. --change asks for the current PIN and a new one.
+
+The new PIN is 4 to 63 bytes long (the key may ask for a longer minimum), on
+one line. Every PIN is checked before the YubiKey sees it, and with --change
+nothing is tried when the PIN is blocked or has only one try left: 8 wrong
+tries block FIDO2, and only 'ykman fido reset' unblocks it, which deletes every
+passkey and resident SSH key on the key.
+
+No PIN is ever put on a command line, in the log or in a file: ykman gets them
+on its stdin. sca does not store the FIDO2 PIN.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_init [<fido2_init_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+fido2_init_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --change            - a FIDO2 PIN is set: ask for it and change it
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --new-pin-file FILE     - the new FIDO2 PIN (4 to 63 bytes)
+  --current-pin-file FILE - the current FIDO2 PIN, with --change only
+```
+
+**What it does:**
+- Picks the YubiKey with `ykman list --serials` (`--device SERIAL` when more than one is attached). A key without a serial (Security Key series) is used when it is the only one plugged in
+- Reads `ykman fido info`: whether a FIDO2 PIN is set, the tries left and the minimum PIN length
+- With a PIN set and no `--change`: says so and exits 0, without asking for a PIN or reading `--new-pin-file`
+- Asks for the new PIN twice, or reads it from `--new-pin-file`, and with `--change` the current one once (or `--current-pin-file`). It checks them before the key sees them: one line, at least the key's minimum length (4 by default), at most 63 bytes, and the new PIN not the current one
+- With `--change`, nothing is tried when the PIN is blocked or has one try left, or when the key must be unplugged after 3 wrong tries in a row
+- Runs `ykman fido access change-pin` with the PINs on its stdin, never on its command line. A wrong current PIN is reported with the tries left
+- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `ykman fido reset` unblocks it, which deletes every passkey and resident SSH key on the key
+
+**Example:**
+```bash
+sca install --fido2                          # ykman, libfido2, OpenSSH
+sca security_key fido2_init                  # asks for the new PIN twice
+sca security_key fido2_init --change         # later: the current PIN, then a new one
+sca security_key fido2_ssh create            # a resident, verify-required SSH key
+```
+
+Unattended, with the PIN in a file:
+```bash
+sca security_key fido2_init --device 12345678 --new-pin-file fido2.pin
+```
+
+See [YubiKey Setup](../yubikey.md#fido2-and-passkeys) for passkeys, and listing or deleting them.
 
 ---
 
@@ -115,9 +192,9 @@ non-zero.
 
 Before ssh-keygen runs, the command checks that OpenSSH is 8.2 or later (8.3
 for verify-required), that exactly one YubiKey is plugged in, and, for resident
-keys, verify-required and restore, that a FIDO2 PIN is set. sca does not set,
-store or log the FIDO2 PIN; set it with 'ykman fido access change-pin'. Only
-YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
+keys, verify-required and restore, that a FIDO2 PIN is set. This command does
+not set, store or log the FIDO2 PIN; set it with 'sca security_key fido2_init'.
+Only YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
 ```
 
 **Syntax**
@@ -158,12 +235,12 @@ restore_options:
 - `--non-resident` and `--no-verify` drop `-O resident` and `-O verify-required`; `--application NAME` sets `-O application=ssh:NAME`
 - The key goes to `~/.ssh/id_<type>_rk_<NAME>` (resident) or `~/.ssh/id_<type>` (non-resident). If the file or its `.pub` exists, `create` stops before ssh-keygen runs
 - `restore`: runs `ssh-keygen -K` and moves the keys to `--output-dir` (default `~/.ssh`); existing files are kept, and it then exits non-zero
-- Checks first: OpenSSH 8.2+ (8.3+ for verify-required), exactly one YubiKey plugged in, and a FIDO2 PIN set when one is needed. sca never sets or stores the FIDO2 PIN: set it with `ykman fido access change-pin`
+- Checks first: OpenSSH 8.2+ (8.3+ for verify-required), exactly one YubiKey plugged in, and a FIDO2 PIN set when one is needed. `fido2_ssh` never sets or stores the FIDO2 PIN: set it with `sca security_key fido2_init`
 - `--device` is not supported: ssh-keygen can not choose between keys, so leave only one plugged in
 
 **Example:**
 ```bash
-ykman fido access change-pin           # once, if no FIDO2 PIN is set yet
+sca security_key fido2_init            # once, if no FIDO2 PIN is set yet
 sca security_key fido2_ssh create      # ~/.ssh/id_ed25519_sk_rk_sca
 # on another machine:
 sca security_key fido2_ssh restore     # ~/.ssh/id_ed25519_sk_rk_sca
