@@ -70,6 +70,13 @@ export service_bits_default=2048
 export host_bits_default=2048
 export user_bits_default=2048
 
+# Key algorithms (see Key Algorithm below)
+export ca_algo_default=rsa
+export subca_algo_default=rsa
+export service_algo_default=rsa
+export host_algo_default=rsa
+export user_algo_default=rsa
+
 # Current entity names
 export subca_default=admin
 export service_default=webapp
@@ -145,6 +152,50 @@ an arm64 host may still hold x86_64 paths. Signing then stops with
 `opensc PKCS#11 module not found at '<path>'` and names the setting to fix. Set
 the path as above, or run `sca config create --recreate all` (it backs up the old
 files) to write the defaults for this host.
+
+## Key Algorithm
+
+Each entity's key algorithm is its `<entity>_algo` setting (`ca_algo`,
+`subca_algo`, `service_algo`, `host_algo`, `user_algo`), set with
+`sca config set <entity> algo <value>`. The default is `rsa`.
+
+| `*_algo` | Key | Generated with |
+|----------|-----|----------------|
+| `rsa` (default) | RSA, `<entity>_bits` bits | `openssl genrsa` |
+| `ec-p256`, `ec-p384` | EC on NIST P-256 / P-384 | `openssl genpkey -algorithm EC` |
+| `ed25519` | Ed25519 | `openssl genpkey -algorithm ED25519` |
+| `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | ML-DSA (FIPS 204), post-quantum | `openssl genpkey -algorithm ML-DSA-..`, OpenSSL 3.5 or newer |
+
+Values are case-insensitive. A bare `ec` is refused: name the curve.
+
+Rules sca enforces before it creates anything:
+
+- **`*_bits` is for `rsa` only.** The other algorithms have a fixed size, so
+  `sca create key` ignores `<entity>_bits` for them and says so in a warning.
+- **`--format pkcs1` is for `rsa` only.** PKCS#1 is an RSA format; other keys
+  are written as PKCS#8.
+- **A YubiKey holds only `rsa`, `ec-p256` and `ec-p384`.** sca stores
+  hardware-backed keys in YubiKey PIV, which has no other key type. With
+  `<entity>_use_security_key` set to `true`, both `sca config set` and
+  `sca create key` refuse any other algorithm.
+- **ML-DSA needs OpenSSL 3.5 or newer.** On an older OpenSSL, choosing it
+  fails with a message naming the version found.
+
+### Post-quantum signatures
+
+| Path | Post-quantum status |
+|------|---------------------|
+| Software keys (OpenSSL) | **Available.** OpenSSL 3.5 issues ML-DSA-44/65/87 certificates; set `<entity>_algo` to `ml-dsa-65` (for example) with `use_security_key` false. |
+| Hardware keys (YubiKey PIV) | **Not available.** ML-DSA on PIV exists only in Yubico's PQC beta on next-generation hardware. YubiKey 5 keys will never hold ML-DSA keys. |
+| SSH keys | **Not applicable.** OpenSSH has no post-quantum signature key type, so sca writes no `.pub.ssh` file for an ML-DSA key. OpenSSH's post-quantum support is key exchange only, which needs no key from sca. |
+
+- **ML-KEM doesn't apply to sca.** ML-KEM is for encryption and key exchange.
+  sca only signs, so its post-quantum counterpart is ML-DSA.
+- **RSA stays the default, on purpose.** Post-quantum keys are an opt-in
+  setting, not the default.
+- **ML-DSA artifacts are larger:** an ML-DSA-65 key is about 5.6 KB and its
+  certificate about 7.5 KB, against 1.7 KB and 1.1 KB for RSA-2048. This
+  matters for p12 bundles and the appliance image.
 
 ## Naming Conventions (conventions.sh)
 
