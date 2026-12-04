@@ -367,8 +367,9 @@ ssh-keygen -t ed25519-sk -O resident -O no-touch-required -O application=ssh:sca
 rm /tmp/hwtest /tmp/hwtest.pub   # the test only needs the credential on the key
 ```
 
-Until then the test skips. No test creates, deletes or resets FIDO2
-credentials, or changes the FIDO2 PIN once one is set. `ssh-keygen -K`
+Until then the test skips: it checks for the credential first, with
+`ykman fido credentials list` (the PIN, but no touch). No test creates,
+deletes or resets FIDO2 credentials, or changes the FIDO2 PIN once one is set. `ssh-keygen -K`
 restores every key with the user-presence flag set, whatever it was created
 with, so the test signs with a copy that has the flag cleared, and checks that
 the signature's own flags say nobody touched the key. These stay untested,
