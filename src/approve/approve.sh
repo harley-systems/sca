@@ -80,12 +80,12 @@ approve() {
     mapfile -d '' -t old_entity < <(config_get_values "${entity}")
     log_detailed "approve: old_entity saved ${old_entity[*]@Q}"
     log_detailed "approve: temporarily setting configuration for ${entity} to ${*@Q}"
-    config_set "$entity" "$@"
+    config_set_temporarily "$entity" "$@"
   fi
 
   # ca's are self approved. exit without doing anything.
   if [[ $entity == ca ]]; then
-    [ ${#old_entity[@]} -gt 0 ] && config_set "${entity}" "${old_entity[@]}"
+    [ ${#old_entity[@]} -gt 0 ] && config_set_temporarily "${entity}" "${old_entity[@]}"
     log_detailed "approve: finish (entity=${entity})"
     return 0
   fi
@@ -113,7 +113,7 @@ ____EOM
   # now we want to restore the original current entity info
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "approve: setting entity back for ${entity} to ${old_entity[*]@Q}"
-    config_set "${entity}" "${old_entity[@]}"
+    config_set_temporarily "${entity}" "${old_entity[@]}"
   fi
 
 

@@ -38,7 +38,7 @@ display_csr() {
     mapfile -d '' -t old_entity < <(config_get_values "$entity")
     log_detailed "display_csr: old_entity saved ${old_entity[*]@Q}"
     log_detailed "display_csr: temporarily setting configuration for ${entity} to ${entity_id}"
-    config_set "$entity" "$entity_id"
+    config_set_temporarily "$entity" "$entity_id"
   fi
 
   local entity_csr_file=$(eval echo \${${entity}_csr_file})
@@ -53,7 +53,7 @@ display_csr() {
 
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "display_csr: setting entity back for ${entity} to ${old_entity[*]@Q}"
-    config_set "${entity}" "${old_entity[@]}"
+    config_set_temporarily "${entity}" "${old_entity[@]}"
   fi
 
   log_detailed "display_csr: finish (entity=${entity}, entity_id=${entity_id}, old_entity_id=$old_entity_id))"
