@@ -13,3 +13,6 @@ key_options:
                               pkcs8 - (-----BEGIN PRIVATE KEY-----)
                             when not given, openssl's default is used
                             (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).
+  --device SERIAL         - upload the key to the security key with this
+                            serial, in place of the one in the entity's
+                            security_key_id.

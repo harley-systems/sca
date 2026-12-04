@@ -505,6 +505,74 @@ security_key_select_device() {
   printf '%s\t%s\n' "$serial" "$reader_name"
 }
 ################################################################################
+# selects the key an 'openssl -engine pkcs11' call signs with for an entity,
+# and prints "<pkcs11 module path><TAB><pkcs11 uri>" for it. the uri has no pin
+# attribute: the caller appends its own pin-source.
+#
+# a pkcs11 uri with an id alone signs with the first token that holds that id,
+# which with two yubikeys attached need not be the entity's: the stored pin then
+# goes to the wrong key and spends its retries. so a yubikey is signed with
+# through ykcs11, which labels each token "YubiKey PIV #<serial>", and the uri
+# names the token of the key chosen:
+#   - with device, the key with that serial (it must be attached);
+#   - else the key security_key_wait_for finds for the entity: the one with
+#     its security_key_id, or the only key attached.
+# both refuse more than one key with nothing chosen, before any pin is used.
+# any other security key type is signed with through opensc, by id alone.
+#
+# parameters
+#   entity - the entity whose key signs
+#   device - the serial asked for with --device, or empty
+security_key_signing_key() {
+  local entity="$1"
+  local device="$2"
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  local entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  log_detailed "security_key_signing_key: entity:'$entity' type:'$entity_security_key_type' device:'$device'"
+  # ykcs11 for a yubikey, opensc otherwise; a missing configured module is
+  # searched for, and named in the error when it is found nowhere
+  local module_setting
+  module_setting=$(signing_pkcs11_module_setting "$entity")
+  resolve_pkcs11_library "$module_setting"
+  local module="${!module_setting}"
+  if [ "$entity_security_key_type" != "yubikey" ]; then
+    security_key_wait_for "${device_option[@]}" "$entity" >/dev/null || exit $?
+    printf '%s\tpkcs11:id=%%%s;type=private\n' "$module" "$entity_pkcs11_id"
+    return 0
+  fi
+  local serial
+  if [ -n "$device" ]; then
+    local selected
+    selected=$(security_key_select_device "$device") || exit $?
+    serial="${selected%%$'\t'*}"
+  else
+    local reader
+    reader=$(security_key_wait_for "$entity") || exit $?
+    serial=$(security_key_id --security-key-type yubikey | \
+      awk -v nr="$reader" '$2 == nr { print $1; exit }')
+  fi
+  local token=''
+  if [[ "$serial" =~ ^[0-9]+$ ]]; then
+    token="token=YubiKey%20PIV%20%23${serial};"
+  else
+    # with no ykman, security_key_id reads the opensc serial, which is not what
+    # ykcs11 labels the token with. with one key attached there is nothing to
+    # choose between, so the token is left out, as it always was.
+    local count=$(security_key_id --security-key-type yubikey | \
+      awk '$2 != "-" && NF' | wc -l)
+    [ "$count" -eq 1 ] || \
+      error "security_key_signing_key: the key '${serial:-$device}' has no "\
+"YubiKey hardware serial to select it by, and more than one key is attached. "\
+"check that ykman is installed." 1
+    log_detailed "security_key_signing_key: no hardware serial for the key "\
+"('$serial'), and it is the only one attached: the token is not named"
+  fi
+  log_detailed "security_key_signing_key: module:'$module' serial:'$serial'"
+  printf '%s\tpkcs11:%sid=%%%s;type=private\n' "$module" "$token" "$entity_pkcs11_id"
+}
+################################################################################
 # exits, naming the first missing one, unless all the given tools are found.
 # shared by the security_key openpgp_* commands.
 #

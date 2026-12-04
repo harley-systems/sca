@@ -4,3 +4,9 @@ csr_options:
   -f, --force             - if there is an existing certificate signature
                             request, instead of reporting and failing - backup
                             and generate new a csr.
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the entity's own key. it wins over the
+                            entity's security_key_id. when more than one key is
+                            attached and neither names one, the command lists
+                            the attached serials and exits before any pin is
+                            used.

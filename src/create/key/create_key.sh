@@ -10,12 +10,16 @@
 #   --format pkcs1|pkcs8
 #     the private key file format. when not given, the key is written in
 #     openssl's default format (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).
+#   --device SERIAL
+#     the security key the key is uploaded to, in place of the one configured
+#     in the entity's security_key_id
 #
 create_key() {
   local force=false
   local format=""
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hf --long help,force,format: -n 'create key' -- "$@") || error "failed parsing options. use sca create key -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,format:,device: -n 'create key' -- "$@") || error "failed parsing options. use sca create key -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -31,6 +35,10 @@ create_key() {
         format=$2
         shift 2
       ;;
+      --device )
+        device=$2
+        shift 2
+      ;;
       -- )
         shift
         break
@@ -41,7 +49,7 @@ create_key() {
     esac
   done
   local entity=$1
-  log_detailed "create_key: start (entity='${entity}', force='${force}', format='${format}')"
+  log_detailed "create_key: start (entity='${entity}', force='${force}', format='${format}', device='${device}')"
   case "${format}" in
     ""|pkcs1|pkcs8 ) ;;
     * )
@@ -161,7 +169,9 @@ create_key() {
 
     local use_force=''
     [ $force = true ] && use_force=' --force '
-    security_key_upload $use_force $entity key
+    local device_option=()
+    [ -n "$device" ] && device_option=(--device "$device")
+    security_key_upload $use_force "${device_option[@]}" $entity key
 
   fi
   # datefudge is available for install in universe (not in main restricted),

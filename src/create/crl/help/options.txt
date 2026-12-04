@@ -1,3 +1,9 @@
 crl_options:
 
   -h, --help              - print this help
+  --device SERIAL         - sign with the security key with this serial: the
+                            one holding the entity's own key. it wins over the
+                            entity's security_key_id. when more than one key is
+                            attached and neither names one, the command lists
+                            the attached serials and exits before any pin is
+                            used.

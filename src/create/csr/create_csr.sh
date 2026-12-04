@@ -6,10 +6,16 @@
 #     the entity for which to create certificate signature reuest document
 #     allowed values are 'ca' 'subca' 'user' 'host' and 'service'
 #
+# options
+#   --device SERIAL
+#     the security key the entity's key is on, in place of the one configured
+#     in its security_key_id
+#
 create_csr() {
   local force=false
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hf --long help,force -n 'create csr' -- "$@") || error "failed parsing options. use sca create csr -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,device: -n 'create csr' -- "$@") || error "failed parsing options. use sca create csr -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -20,6 +26,10 @@ create_csr() {
       -f | --force )
         force=true;
         shift
+      ;;
+      --device )
+        device=$2
+        shift;shift
       ;;
       -- )
         shift
@@ -32,7 +42,7 @@ create_csr() {
   done
   local entity="$1"
   local use_openssl_config_file="${sca_conf_folder}${entity}.ini"
-  log_detailed "create_csr: start (entity='${entity}', use_openssl_config_file='${use_openssl_config_file}', force='${force}')"
+  log_detailed "create_csr: start (entity='${entity}', use_openssl_config_file='${use_openssl_config_file}', force='${force}', device='${device}')"
   local entity_key_file=$(eval echo \$${entity}_key_file)
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   local entity_csr_file=$(eval echo \$${entity}_csr_file)
@@ -76,16 +86,10 @@ create_csr() {
     if [ $entity_use_security_key = true ]; then
       log_detailed "create_csr: signing with the security key configured for '$entity'"
       log_detailed "create_csr: entity key file is stored in a security key."
-      local pkcs11_module_setting
-      pkcs11_module_setting=$(signing_pkcs11_module_setting "$entity")
-      resolve_pkcs11_library "${pkcs11_module_setting}"
-      # if not already connected, prompt and wait for the relevant security key
-      # to be inserted
-      # local on its own line: on the same line it would mask wait_for's exit
-      # status, and a timeout would run on with an empty reader number.
-      local security_key_opensc_reader_slot_number
-      security_key_opensc_reader_slot_number=$(security_key_wait_for "$entity") || exit $?
-      local sign_by_entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
+      # the key --device names, else the one configured for the entity. this
+      # stops before any pin is used when the key can't be chosen.
+      local signing_key
+      signing_key=$(security_key_signing_key "$entity" "$device") || exit $?
       # check if entity key is protected by pin
       entity_pin=$(get_yubikey_pin_parameter $entity)
       # pin-source hands openssl a file to read the PIN from; pin-value would
@@ -93,11 +97,10 @@ create_csr() {
       local entity_pin_file=$(get_yubikey_pin_file_parameter $entity)
       local pin_uri_fragment=""
       [ -n "$entity_pin_file" ] && pin_uri_fragment=";pin-source=file:${entity_pin_file}"
-      local pkcs11_keyfile="pkcs11:id=%${sign_by_entity_pkcs11_id};type=private${pin_uri_fragment}"
-      # Set PKCS11_MODULE_PATH so the engine loads a PKCS#11 module that
-      # shows the key before its slot holds a certificate, rather than
-      # libp11's default.
-      export PKCS11_MODULE_PATH="${!pkcs11_module_setting}"
+      local pkcs11_keyfile="${signing_key#*$'\t'}${pin_uri_fragment}"
+      # Set PKCS11_MODULE_PATH so the engine loads the same PKCS#11 module as
+      # create crt does, rather than libp11's default.
+      export PKCS11_MODULE_PATH="${signing_key%%$'\t'*}"
       warn_yubikey_touch_expected $entity
       openssl_command="openssl req \
         -config $use_openssl_config_file \

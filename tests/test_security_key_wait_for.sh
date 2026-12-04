@@ -212,8 +212,11 @@ export STUB_SERIAL=''
 # subca is on a yubikey, so create crt signs through the ykcs11 module
 echo "export ykcs11_module=$HOME/stub-module.so" >> "$HOME/.sca/config/sca.config"
 touch "$HOME/stub-module.so"
-p11tool() { echo "p11tool was called" >&2; }
-export -f p11tool
+openssl() {
+  [[ " $* " == *" -engine "* ]] && echo "openssl signed" >&2
+  command openssl "$@"
+}
+export -f openssl
 start=$SECONDS
 err=$(security_key_wait_timeout=1 sca create crt service </dev/null 2>&1 >/dev/null)
 status=$?
@@ -221,6 +224,6 @@ elapsed=$((SECONDS - start))
 [ "$status" -ne 0 ] || fail "create crt, no key: expected failure"
 assert_within 1 3 "create crt, no key"
 assert_contains "$err" "no security key for 'subca'" "create crt, no key: wait_for's error"
-[[ "$err" == *"p11tool was called"* ]] && fail "create crt, no key: ran on past wait_for"
+[[ "$err" == *"openssl signed"* ]] && fail "create crt, no key: ran on past wait_for"
 
 test_done
