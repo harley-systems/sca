@@ -760,8 +760,9 @@ it.
 > **Testing status.** Writing the module in a USB reader with `--write` is
 > tested in sca's own test suite against stand-in disks. Booting the ROCK64
 > from the written module, the eMMC disable header, when to open it, the
-> controller rebind and the in-place recovery are **(unverified)** on hardware. `sca appliance verify` expects a USB root
-> on the ROCK64 and does not yet accept an eMMC root.
+> controller rebind and the in-place recovery are **(unverified)** on hardware. `sca appliance verify` accepts a root on
+> the eMMC module as `(mmc, eMMC)`, and shows its `boot` row as `n/a`: U-Boot
+> then comes from the eMMC, not SPI.
 
 ## Tested on
 

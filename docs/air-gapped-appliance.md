@@ -810,13 +810,18 @@ Six checks read only `/proc`, `/sys`, systemd and the journal, so they work
 the same on every platform. The seventh, `boot`, is the one check that comes from
 the platform profile. On a platform that boots USB out of the box
 (`boot_prep=none`, an x86 mini PC) there is nothing to check, and the row shows
-`n/a - platform boots USB natively` rather than a failure. The eighth,
-`firstboot`, applies to a platform whose image has Armbian's first-login wizard
-(`first_boot=armbian`, the ROCK64), and reads `n/a` on the others.
+`n/a - platform boots USB natively` rather than a failure. On a ROCK64 whose
+root is on its eMMC module the row is `n/a` too: U-Boot comes from the eMMC,
+Armbian's build with the `_armbian` suffix, and SPI is only needed to boot a
+USB root. The row then reads
+`2026.10_armbian-… (root on eMMC: booted from the eMMC, not checked)`. The
+eighth, `firstboot`, applies to a platform whose image has Armbian's
+first-login wizard (`first_boot=armbian`, the ROCK64), and reads `n/a` on the
+others.
 
 | Row | Reads | Fails when | The trap |
 |-----|-------|------------|----------|
-| `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
+| `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI. Not checked (`n/a`) with the root on the ROCK64's eMMC, where U-Boot comes from the eMMC | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
 | `root` | `findmnt /`, `lsblk -o PKNAME,TRAN`, `/sys/block/<disk>/device/type` | the root file system is not on a USB disk or the profile's eMMC (ROCK64 only). A microSD card fails | The board quietly booted the microSD card |
 | `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys`, `time` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row names the remedy for the first of: the clock holds no valid time (`set the clock once`); it is `rtc0` but did not set the time at this boot (`reboot`); it is not `rtc0` (`the alias overlay is missing`); there is no such clock (`check its I2C bus and wiring`). The last two list every RTC | [RTC present but no time](#rtc-present-but-no-time-set-it-once): never set; [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0`; [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0) |
 | `rtc time` | `/sys/class/rtc/rtc0/since_epoch`, `timedatectl show -p LocalRTC`, the system time | the first of: `rtc0`'s time cannot be read; the RTC holds local time; the system time is before the date of the source sca was built from; `rtc0` is more than 120 s from the system time | A flat cell; an RTC in local time, off by the zone's offset and by an hour at every daylight saving change; an RTC still in local time from an older image. See [Setting the clock](#47-setting-the-clock) |
@@ -847,7 +852,7 @@ values.
 
 | Row | `rock64` | `raspberrypi` | `x86` |
 |-----|----------|---------------|-------|
-| `boot` | Verified on hardware, 2026-11-06: U-Boot from SPI reports `2026.04`, from microSD `2026.04_armbian-…` ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal: `vcgencmd bootloader_config`, USB (`4`) read before SD (`1`) in `BOOT_ORDER` | `n/a`: no boot preparation |
+| `boot` | Verified on hardware, 2026-11-06: U-Boot from SPI reports `2026.04`, from microSD `2026.04_armbian-…` ([USB Boot on ARM](usb-boot-on-arm.md)). With the root on the eMMC module, `n/a`: U-Boot from the eMMC reports `2026.10_armbian-…`, and SPI is not needed ([#424](https://github.com/harley-systems/sca/issues/424)) | Proposal: `vcgencmd bootloader_config`, USB (`4`) read before SD (`1`) in `BOOT_ORDER` | `n/a`: no boot preparation |
 | `root` | Verified on hardware, 2026-11-07: `/` on `/dev/sda1` over USB with the microSD removed ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal | Proposal: the live stick's medium, `/cdrom`, on a USB disk |
 | `rtc` | Verified on hardware, 2026-11-06 ([4.1](#41-the-ds3231-rtc)) | Proposal: `dtoverlay=i2c-rtc,ds3231`, on `i2c-1` | Proposal: the built-in CMOS clock, `rtc_cmos`. None of the DS3231 work applies; the trap is a dead CMOS cell |
 | `rtc time` | Proposal: the image keeps the RTC in UTC, until checked on the board ([#241](https://github.com/harley-systems/sca/issues/241)) | Proposal | Proposal |

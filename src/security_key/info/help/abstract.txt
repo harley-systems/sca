@@ -22,7 +22,9 @@ read with ykman:
                      slots hold a key with its fingerprint (ykman 5.6 and
                      later) and the touch policies
   FIDO2            - whether a PIN is set and its tries left. the passkeys
-                     are not listed: that needs the PIN
+                     are not listed: that needs the PIN. then whether sudo
+                     takes a touch of this key (fido2_login), read from
+                     this computer's files, with the step to set it up
   OTP              - whether slots 1 and 2 are programmed
 
 Each section names the sca command to run next where one applies, such as

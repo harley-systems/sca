@@ -92,6 +92,60 @@ fence_commands() {
   ' "$1"
 }
 
+# the subcommands each dispatcher accepts, read from its source, for tests
+# that must cover every subcommand without a typed list
+src_dir="$(dirname "${tests_dir}")/src"
+
+# command:variable the dispatcher in src/<command>/<command>.sh switches on.
+# import takes no subcommand, so it has nothing to check.
+# shellcheck disable=SC2034 # used by the tests that source this file
+dispatchers=(
+  security_key:security_key_command
+  create:document_type
+  display:document_type
+  export:document_type
+  config:config_verb
+  init:system
+  list:list_entity
+  request:entity
+)
+
+# command:name accepted only to reject it, so not listed in help
+# shellcheck disable=SC2034 # used by the tests that source this file
+dispatcher_excluded=(
+  init:yubikey # replaced by security_key init, see test_init_yubikey_removed.sh
+)
+
+# dispatcher_names COMMAND VARIABLE [FILE] - print the arm labels of the case
+# on VARIABLE in FILE (default src/<command>/<command>.sh), one per line. The
+# block ends at the esac with the same indentation as its case, so a case
+# nested in an arm (display matches "$1" in one) is skipped; labels starting
+# with - (options like -h) are dropped as well.
+dispatcher_names() {
+  local variable=$2 file=${3:-${src_dir}/$1/$1.sh}
+  awk -v var="${variable}" '
+    !inside && $0 ~ "^ *case \"?\\$" var "\"? in *$" {
+      inside = 1
+      match($0, /^ */); indent = RLENGTH
+      next
+    }
+    inside {
+      match($0, /^ */)
+      if ($1 == "esac" && RLENGTH == indent) exit
+      if ($1 == "case") { nested++; next }
+      if ($1 == "esac") { nested--; next }
+      if (nested) next
+      # an arm label line: name|name... ) with nothing after it
+      if ($0 ~ /^ *[^()#;"$]+\) *$/) {
+        sub(/\).*/, ""); gsub(/ /, "")
+        n = split($0, labels, "|")
+        for (i = 1; i <= n; i++)
+          if (labels[i] != "*" && labels[i] !~ /^-/) print labels[i]
+      }
+    }
+  ' "${file}"
+}
+
 # test_done - report the result of this test file and exit with it
 test_done() {
   test_done_called=true

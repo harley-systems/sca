@@ -49,7 +49,8 @@ appliance_info() {
     appliance_info_row profile "$platform ($(appliance_profile_get "$platform" name))"
     local key
     for key in verified arch irreversible base_image base_image_check \
-        boot_prep rtc rtc_method i2c_bus root_transports first_boot; do
+        boot_prep rtc rtc_method i2c_bus root_transports probe_skip_roots \
+        first_boot; do
       appliance_info_row "" "${key}: $(appliance_profile_get "$platform" "$key")"
     done
   else
@@ -99,12 +100,17 @@ floor=${appliance_source_epoch} (sca's source date, $(date -u -d "@${appliance_s
     fi
 
     local probe_label=$(appliance_profile_get "$platform" probe_label)
+    local skipped_medium
     if [ "$(appliance_profile_get "$platform" boot_prep)" = none ]; then
       appliance_info_row "${probe_label:-boot}" "n/a - platform boots USB natively"
     elif appliance_gather_probe "$platform"; then
       appliance_info_rows "${probe_label:-boot}" "${appliance_probe_value:-(empty)}"
     else
       appliance_info_row "${probe_label:-boot}" "$appliance_probe_error"
+    fi
+    if [ "$(appliance_profile_get "$platform" boot_prep)" != none ] \
+        && skipped_medium=$(appliance_probe_skipped "$platform"); then
+      appliance_info_row "" "not checked by verify: root on ${skipped_medium}"
     fi
   fi
 

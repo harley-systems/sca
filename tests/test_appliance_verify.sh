@@ -215,9 +215,65 @@ for tran in mmc ''; do
     cat "${HOME}/out" >&2
   fi
   assert_eq ok "$(row root)" "eMMC root (TRAN '$tran'): root row"
+  assert_eq n/a "$(row boot)" "eMMC root (TRAN '$tran'): boot row"
   grep -qF '/dev/mmcblk0p1 (mmc, eMMC)' "${HOME}/out" \
     || fail "eMMC root (TRAN '$tran'): the root row does not say eMMC"
 done
+
+# root on the eMMC module: U-Boot comes from the eMMC, Armbian's build, and
+# SPI is not needed, so the boot probe does not apply (#424)
+setup_rock64
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+printf '2026.10_armbian-2026.10-S5508-Pbd8e\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+if ! sca appliance verify > "${HOME}/out" 2>&1; then
+  fail "eMMC root, _armbian U-Boot: verify failed"
+  cat "${HOME}/out" >&2
+fi
+assert_eq n/a "$(row boot)" "eMMC root, _armbian U-Boot: boot row"
+for label in root rtc "rtc time" clock hwclock "power cut"; do
+  assert_eq ok "$(row "$label")" "eMMC root, _armbian U-Boot: $label row"
+done
+grep -qF 'boot      2026.10_armbian-2026.10-S5508-Pbd8e (root on eMMC: booted from the eMMC, not checked)' "${HOME}/out" \
+  || fail "eMMC root, _armbian U-Boot: the boot row does not say why it is n/a: $(cat "${HOME}/out")"
+grep -q FAIL "${HOME}/out" && fail "eMMC root, _armbian U-Boot: a FAIL row"
+# no u-boot,version at all: not needed on this layout either
+rm "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+sca appliance verify > "${HOME}/out" 2>&1 || fail "eMMC root, no u-boot,version: verify failed"
+assert_eq n/a "$(row boot)" "eMMC root, no u-boot,version: boot row"
+grep -qF 'boot      root on eMMC: booted from the eMMC, not checked' "${HOME}/out" \
+  || fail "eMMC root, no u-boot,version: the boot row does not say why it is n/a"
+
+# root on a USB stick and _armbian U-Boot: still a failure, the boot ROM
+# skipped SPI (also the case further up); with a bare version it passes
+setup_rock64
+printf '2026.10_armbian-2026.10-S5508-Pbd8e\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+expect_fail boot
+grep -qF '(matches /_armbian/)' "${HOME}/out" || fail "USB root, _armbian U-Boot: no reject detail"
+setup_rock64
+sca appliance verify > "${HOME}/out" 2>&1 || fail "USB root, bare U-Boot: verify failed"
+assert_eq ok "$(row boot)" "USB root, bare U-Boot: boot row"
+
+# root on the microSD card: the probe still runs, so boot and root both fail
+setup_rock64
+echo /dev/mmcblk1p1 > "$stub_state/root_source"
+printf '2026.10_armbian-2026.10-S5508-Pbd8e\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+sca appliance verify > "${HOME}/out" 2>&1 && fail "SD root, _armbian U-Boot: verify exited 0"
+assert_eq FAIL "$(row boot)" "SD root, _armbian U-Boot: boot row"
+assert_eq FAIL "$(row root)" "SD root, _armbian U-Boot: root row"
+grep -q "appliance verify: 2 check(s) failed" "${HOME}/out" || fail "SD root, _armbian U-Boot: not 2 failures"
+# an mmc disk of unknown type fails closed: the probe runs
+setup_rock64
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+rm "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk0/device/type"
+printf '2026.10_armbian-2026.10-S5508-Pbd8e\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+sca appliance verify > "${HOME}/out" 2>&1 && fail "unknown mmc root, _armbian U-Boot: verify exited 0"
+assert_eq FAIL "$(row boot)" "unknown mmc root, _armbian U-Boot: boot row"
+# so does a root that cannot be read
+setup_rock64
+echo overlay > "$stub_state/root_source"
+printf '2026.10_armbian-2026.10-S5508-Pbd8e\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
+sca appliance verify > "${HOME}/out" 2>&1 && fail "unreadable root, _armbian U-Boot: verify exited 0"
+assert_eq FAIL "$(row boot)" "unreadable root, _armbian U-Boot: boot row"
 
 # an mmc disk whose type cannot be read fails closed
 setup_rock64
@@ -628,8 +684,14 @@ echo /dev/mmcblk0p1 > "$stub_state/root_source"
 sca appliance info > "${HOME}/out" 2>&1 || fail "eMMC: info exited non-zero"
 grep -qF -- 'root      /dev/mmcblk0p1 on mmcblk0, transport: mmc, mmc type: MMC' "${HOME}/out" \
   || fail "info lacks the eMMC's mmc type"
+# the raw probe value is still shown, with why verify does not check it (#424)
+for expected in 'probe_skip_roots: mmc-emmc' 'boot      2026.04' \
+    '          not checked by verify: root on mmc-emmc'; do
+  grep -qF -- "$expected" "${HOME}/out" || fail "eMMC: info lacks '$expected'"
+done
 setup_rock64
 sca appliance info > "${HOME}/out" 2>&1 || fail "usb: info exited non-zero"
+grep -q 'not checked by verify' "${HOME}/out" && fail "usb: info says the boot probe is not checked"
 grep -q 'mmc type' "${HOME}/out" && fail "info shows an mmc type for a USB root"
 grep -qF -- 'root      /dev/sda1 on sda, transport: usb' "${HOME}/out" || fail "info lacks the USB root"
 # on x86 the boot probe is n/a

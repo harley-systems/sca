@@ -3,7 +3,9 @@ air-gapped CA appliance, and prints one row per check, ok, FAIL, n/a or
 skipped:
 
   boot      - the platform profile's own check, e.g. U-Boot booting from SPI;
-              n/a on a platform that boots USB natively (boot_prep=none)
+              n/a on a platform that boots USB natively (boot_prep=none), and
+              with the root on a medium the profile exempts, e.g. a ROCK64's
+              eMMC module, which boots U-Boot from the eMMC and needs no SPI
   root      - the root file system is on one of the profile's root media: a
               USB disk, or on a ROCK64 its eMMC module; not a microSD card
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
