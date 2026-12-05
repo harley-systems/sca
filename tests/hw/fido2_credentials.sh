@@ -10,7 +10,8 @@
 # fido2_ssh_restore_sign.sh), never resets FIDO2 and never changes the PIN.
 # it skips (exit 77) when no FIDO2 PIN is set or fewer than 4 retries are
 # left, and, after the other checks passed, when the test key has no
-# ssh:sca-hwtest credential (the one-time step in CONTRIBUTING.md).
+# ssh:sca-hwtest credential (optional, see CONTRIBUTING.md; the skip is the
+# expected result without it).
 #
 #   yubikey-fixture run tests/hw/fido2_credentials.sh "$(git rev-parse HEAD)" 4
 
@@ -27,7 +28,7 @@ fido_info="$(yk fido info 2>&1)" || fail "ykman fido info: ${fido_info}"
 echo "== ykman fido info"
 echo "${fido_info}"
 ! printf '%s\n' "${fido_info}" | grep -qiE 'PIN.*not set' || \
-  skip "no FIDO2 PIN is set: run the one-time step in CONTRIBUTING.md"
+  skip "no FIDO2 PIN is set (optional setup, see CONTRIBUTING.md#optional-a-fido2-ssh-credential-for-the-fido2-tests)"
 retries() {
   yk fido info 2>/dev/null | sed -n 's/.*PIN.*[^0-9]\([0-9][0-9]*\) attempt.*/\1/p' | head -n 1
 }
@@ -121,7 +122,7 @@ check_retries
 if ! printf '%s\n' "${csv}" | tr -d '\r' | awk -F, -v rp="ssh:${application}" \
     'NR > 1 && $2 == rp { found = 1 } END { exit !found }'; then
   skip "list and the delete refusal passed, but there is no ssh:${application} credential" \
-    "on the test key to find: run the one-time step in CONTRIBUTING.md"
+    "on the test key to find (optional; creating one needs a touch, see CONTRIBUTING.md#touch-is-never-tested)"
 fi
 grep -qE "^  [0-9a-f]{8,}  ssh:${application}( |$)" <<<"${list_out}" || \
   fail "list does not show ssh:${application}"
