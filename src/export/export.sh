@@ -12,7 +12,7 @@
 #           certificates and public key in multiple formats
 #         'csr'
 #           certificate signature request
-#   entity  simple certificate authoriry v0.0.1
+#   entity
 #     the entity for which to display the document
 #     allowed values are 'ca' 'user' 'host' and 'service'
 #

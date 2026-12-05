@@ -99,10 +99,10 @@ floor=${appliance_source_epoch} (sca's source date, $(date -u -d "@${appliance_s
     fi
   fi
 
-  appliance_info_row sca "commit ${sca_commit} (${sca_commit_date})"
+  appliance_info_row sca "${sca_version}, commit ${sca_commit} (${sca_commit_date})"
   local build_info=$(appliance_path /opt/sca/build-info)
   if [ -f "$build_info" ]; then
-    appliance_info_row image "sca $(appliance_build_info "$build_info" sca_commit) ($(appliance_build_info "$build_info" sca_commit_date)), built $(appliance_build_info "$build_info" image_built)"
+    appliance_info_row image "sca $(appliance_build_info "$build_info" sca_version), commit $(appliance_build_info "$build_info" sca_commit) ($(appliance_build_info "$build_info" sca_commit_date)), built $(appliance_build_info "$build_info" image_built)"
   else
     appliance_info_row image "no /opt/sca/build-info: not built by sca init sca_usb_stick, or built before it was recorded"
   fi

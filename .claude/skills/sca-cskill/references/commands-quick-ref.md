@@ -36,6 +36,9 @@ sca revoke <entity> -s ca        # Override signing entity
 # Log
 sca scrub_log [file]             # Redact PINs/management keys from an old log (default ~/.sca/log)
 
+# Version
+sca version                      # sca_version, sca_commit, sca_commit_date (no config needed)
+
 # Approve/sign
 sca approve <entity> [entity_id]  # Sign CSR (NO "csr" subcommand! SubCA signs svc/host/user, CA signs subca)
 sca approve <entity> -f           # Force (overwrite existing cert)

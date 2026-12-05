@@ -114,7 +114,7 @@ _sca_complete() {
   fi
 
   if [ -z "${COMP_WORDS[${sca_verb_index}]}" ]; then
-    suggestions=($(compgen -W "create display export import init install list request security_key appliance approve revoke scrub_log config completion test" -- "$current_word"))
+    suggestions=($(compgen -W "create display export import init install list request security_key appliance approve revoke scrub_log version config completion test" -- "$current_word"))
   else
     case "${COMP_WORDS[${sca_verb_index}]}" in
       create)
@@ -156,6 +156,9 @@ _sca_complete() {
       scrub_log)
         _sca_scrub_log_complete ${sca_verb_index}
         ;;
+      version)
+        _sca_version_complete ${sca_verb_index}
+        ;;
       config)
         _sca_config_complete ${sca_verb_index}
         ;;
@@ -166,7 +169,7 @@ _sca_complete() {
         _sca_test_complete ${sca_verb_index}
         ;;
       *)
-        suggestions=($(compgen -W "create display export import init install list request security_key appliance approve revoke scrub_log config completion test" -- "$current_word"))
+        suggestions=($(compgen -W "create display export import init install list request security_key appliance approve revoke scrub_log version config completion test" -- "$current_word"))
         ;;
     esac
   fi
