@@ -1,0 +1,17 @@
+register_options:
+
+  -h, --help          - print this help
+  --backup            - add another key for a user who has one registered
+                        already. the first key is registered without it
+  --pin               - pam_u2f asks for the FIDO2 PIN too, not only a
+                        touch, at sudo time (pamu2fcfg -N). pamu2fcfg asks for
+                        the PIN now: needs a terminal, and a FIDO2 PIN set on
+                        the key (sca security_key fido2_init)
+
+edit_options:
+
+  -h, --help          - print this help
+  -f, --force         - change /etc/pam.d/sudo without asking. needed when
+                        stdin is not a terminal
+
+  sudo                - the service: only sudo is supported

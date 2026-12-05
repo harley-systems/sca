@@ -640,6 +640,38 @@ It deletes everything FIDO2 on the key: every passkey, every resident and non-re
 
 By hand, with only that key plugged in: `ykman --device 12345678 fido reset`.
 
+### sudo with a touch
+
+On Linux, pam_u2f lets `sudo` take a touch of the YubiKey instead of your password. `sca security_key fido2_login` registers your keys and adds pam_u2f to `/etc/pam.d/sudo`, as a `sufficient` rule: with no key plugged in, or a wrong one, sudo asks for the password as before. It needs no sca configuration.
+
+```bash
+sca install --fido2                                 # pam_u2f and pamu2fcfg (Ubuntu/Debian, Fedora), and ykman
+sca security_key fido2_login register               # only that key plugged in: touch it when it blinks
+sca security_key fido2_login register --backup      # then only the backup key plugged in
+sca security_key fido2_login enable sudo            # shows the change, asks, backs the file up
+sudo -k; sudo true                                  # touch the key
+sca security_key fido2_login status                 # the keys registered, and what sudo uses
+sca security_key fido2_login disable sudo           # back to the password only
+```
+
+- `register` runs `pamu2fcfg`, which asks for the touch, and adds the key to `~/.config/Yubico/u2f_keys`, pam_u2f's default mapping file, on your user's line. Only one YubiKey may be plugged in, as pamu2fcfg can't choose one. The first key is registered without `--backup` and each further one with it. sca remembers the serial of each key it registers (`~/.sca/fido2_login/registered`) and refuses to register one twice; it can't recognise a key you registered by hand.
+- `--pin` makes sudo ask for the FIDO2 PIN as well as the touch (`+pin` in the mapping file). The key needs a FIDO2 PIN (`sca security_key fido2_init`), and pamu2fcfg asks for it at registration, on the terminal: sca never sees it.
+- The mapping file decides which keys can sudo as you. sca refuses to write it when it, or `~/.config/Yubico`, is a symlink or owned by another user. `XDG_CONFIG_HOME` is not followed, as sudo usually drops it.
+- Both pamu2fcfg and pam_u2f use the default origin, `pam://` followed by the host name. **After you change the host name, register your keys again** (remove the old line from `~/.config/Yubico/u2f_keys` first); until then sudo asks for the password.
+- `enable sudo` inserts these two lines before the first `auth` rule (`@include common-auth` on Debian and Ubuntu, `auth include system-auth` on Fedora), after printing the change as a diff and asking (`-f` skips the question, and is needed without a terminal):
+
+  ```text
+  # added by sca security_key fido2_login enable sudo
+  auth       sufficient   pam_u2f.so cue
+  ```
+
+  It refuses when no key is registered, when `pam_u2f.so` is not installed (a rule naming a missing module can break sudo), when the file already has a pam_u2f line, and on a layout it doesn't know. `disable sudo` removes exactly these two lines, and leaves a line you edited for you to remove by hand.
+- Both copy the file first to `/etc/pam.d/sudo.sca-backup-<UTC time>` and print its name. To undo by hand, from a root shell: `cp -p /etc/pam.d/sudo.sca-backup-<time> /etc/pam.d/sudo`. Delete the backups once sudo works.
+
+**The login screen and the console** are not changed by sca. To use the key there too, add the same `auth       sufficient   pam_u2f.so cue` line by hand, before the first `auth` rule (or `@include common-auth`), in `/etc/pam.d/gdm-password` (GNOME) or `/etc/pam.d/login` (the text console). Keep a root shell open while you test it, so that a mistake can't lock you out, and test with the key plugged in and with it unplugged.
+
+Registering a key and the sudo touch need a person at the key, so the team's tests don't cover them: they test `register` with a stand-in pamu2fcfg, and `enable`/`disable` on copies of the Debian and Fedora files.
+
 ## Troubleshooting
 
 ### YubiKey Not Detected

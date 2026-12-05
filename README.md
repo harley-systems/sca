@@ -71,7 +71,7 @@ sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykc
 sca install -y --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
 sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
-sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
+sca install -k              # --fido2: openssh-client, libfido2-1, yubikey-manager and pam_u2f (libpam-u2f, pamu2fcfg)
 sca install -u              # --usb-stick-tools: xorriso, squashfs-tools, apt-mirror and qemu, to build the sca usb stick (x86_64 Ubuntu)
 ```
 
@@ -110,6 +110,7 @@ either route works, and so does running `build/sca.sh` without installing.
 | SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH with FIDO2 (`-sk` keys) | `-k` | `sca security_key fido2_ssh create` | [FIDO2 SSH](docs/ssh-yubikey-options.md#fido2-ssh--sk-keys) | [`fido2_ssh_restore_sign.sh`](tests/hw/fido2_ssh_restore_sign.sh) (restore and sign) |
 | Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
+| sudo with a touch (pam_u2f) | `-k` | `sca security_key fido2_login register` | [sudo with a touch](docs/yubikey.md#sudo-with-a-touch) | none: registering needs a touch |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
 
 `sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems

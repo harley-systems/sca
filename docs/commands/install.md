@@ -56,8 +56,9 @@ install_options:
                                   scdaemon, pcscd) and yubikey-manager
   -k, --fido2                   - installs the FIDO2 ssh packages
                                   (openssh-client, libfido2-1) and
-                                  yubikey-manager. warns if OpenSSH is older
-                                  than 8.2
+                                  yubikey-manager, and online, pam_u2f
+                                  (libpam-u2f, pamu2fcfg) for sudo with a
+                                  touch. warns if OpenSSH is older than 8.2
       --configure-scdaemon      - with --yubikey-support or --openpgp, adds
                                   disable-ccid and pcsc-shared to
                                   ~/.gnupg/scdaemon.conf so scdaemon and

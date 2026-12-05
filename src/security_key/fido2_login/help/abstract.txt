@@ -1,0 +1,35 @@
+The security key fido2_login command sets up sudo with a touch of the
+YubiKey, through pam_u2f. It needs pamu2fcfg, pam_u2f.so and ykman (sca
+install --fido2), and no sca configuration.
+
+register adds the one YubiKey attached to ~/.config/Yubico/u2f_keys, pam_u2f's
+mapping file, for the current user: pamu2fcfg asks for a touch. The first key
+is registered without --backup, and every other one with it, on the same
+line. Both use pam_u2f's default origin and appid, pam://HOSTNAME: after a
+hostname change, register the keys again. sca records the serial of each key
+it registers in ~/.sca/fido2_login/registered, and refuses to register one
+twice; a key registered by hand can't be told apart. A symlinked mapping file
+or folder, or one owned by another user, is refused: whoever can write it can
+sudo as you. The FIDO2 PIN, with --pin, is asked for by pamu2fcfg: sca never
+reads it.
+
+status prints the mapping file, the keys registered for the user, whether
+/etc/pam.d/sudo uses pam_u2f, and whether pam_u2f.so and pamu2fcfg are
+installed. It needs no key and no root.
+
+enable sudo adds two lines to /etc/pam.d/sudo, before its first auth rule:
+
+  # added by sca security_key fido2_login enable sudo
+  auth       sufficient   pam_u2f.so cue
+
+With a registered key plugged in, sudo asks for a touch; with none, or after
+a timeout, it asks for the password as before. It shows the change and asks
+before making it, unless -f is given; without a terminal, -f is required. The
+file is backed up first, to /etc/pam.d/sudo.sca-backup-<UTC time>, and changed
+with sudo. It refuses when no key is registered, when pam_u2f.so is not
+installed, when the file has a pam_u2f line sca didn't add, and when it has no
+'auth' line or '@include common-auth' to put the line before.
+
+disable sudo removes exactly those two lines, backed up and confirmed in the
+same way. A pam_u2f line edited by hand is left alone: sca prints it, to be
+removed by hand.
