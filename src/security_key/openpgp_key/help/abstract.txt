@@ -30,7 +30,11 @@ backup files stay as they are. Run it on the offline machine.
 use_card points gpg at the card that is plugged in now, after swapping
 YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
 "learn --force"), and says which card and key gpg now uses. It needs no PIN
-and does not change the card.
+and does not change the card. On a new machine, --import FILE (the public.asc
+create wrote) or --fetch (the URL stored on the card) first imports the public
+key, only if it holds no secret and the card's keys are subkeys of its one
+primary key, and sets that key's trust to ultimate: the card proves the key is
+yours. Otherwise it stops, and leaves the keyring and the trust alone.
 
 touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for

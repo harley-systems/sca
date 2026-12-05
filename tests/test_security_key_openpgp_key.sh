@@ -1146,5 +1146,182 @@ output="$(PATH="$nopath" sca security_key openpgp_key create --name A --email a@
 [[ "$output" == *"gpg not found"*"sca install --openpgp"* ]] || fail "create, missing gpg message: $output"
 export -f gpg
 
+################################################################################
+# use_card --import and --fetch, with the real gpg in a throwaway GNUPGHOME.
+# only --card-status and --fetch-keys are stubbed: the card from
+# $HOME/device/card_status, the download from $HOME/device/fetched.asc
+assert_fails sca security_key openpgp_key use_card --import "$HOME/x" --fetch
+output="$(sca security_key openpgp_key use_card --import "$HOME/x" --fetch 2>&1)"
+[[ "$output" == *"either --import FILE or --fetch"* ]] || fail "use_card --import --fetch message: $output"
+output="$(sca security_key openpgp_key use_card --import "$HOME/no-such.asc" 2>&1)" && fail "use_card --import a missing file exits 0"
+[[ "$output" == *"'$HOME/no-such.asc' is not a readable file"* ]] || fail "use_card --import a missing file: $output"
+: > "$HOME/empty.asc"
+output="$(sca security_key openpgp_key use_card --import "$HOME/empty.asc" 2>&1)" && fail "use_card --import an empty file exits 0"
+[[ "$output" == *"'$HOME/empty.asc' is empty"* ]] || fail "use_card --import an empty file: $output"
+assert_fails sca security_key openpgp_key use_card --import
+
+if ! real_gpg="$(type -P gpg)" || ! type -P gpgconf >/dev/null; then
+  echo "  skip: gpg is not installed, so use_card --import and --fetch are not tested"
+else
+  keys_home="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  user_home="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$keys_home" "$user_home")
+  # make_key UID - a key without passphrase, with [S], [E] and [A] subkeys, in
+  # keys_home; prints its fingerprint
+  make_key() {
+    local fpr usage
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+      --quick-generate-key "$1" ed25519 cert never 2>/dev/null || return 1
+    fpr="$(GNUPGHOME="$keys_home" "$real_gpg" --batch --with-colons -k "$1" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    for usage in sign auth; do
+      GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+        --quick-add-key "$fpr" ed25519 "$usage" 1y 2>/dev/null || return 1
+    done
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+      --quick-add-key "$fpr" cv25519 encr 1y 2>/dev/null || return 1
+    printf '%s\n' "$fpr"
+  }
+  # card_subkey FPR CAP - the fingerprint of the key's subkey with CAP (s, e, a)
+  card_subkey() {
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --with-colons -k "$1" | awk -F: -v cap="$2" '
+      $1 == "sub" { want = ($12 == cap); next }
+      $1 == "fpr" && want { print $10; exit }'
+  }
+  mine="$(make_key "Card Owner <owner@example.org>")" || fail "use_card --import: making the test key"
+  theirs="$(make_key "Someone Else <else@example.org>")" || fail "use_card --import: making the other key"
+  export_key() {
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --armor --pinentry-mode loopback --passphrase '' "$@" 2>/dev/null
+  }
+  export_key --export "$mine" > "$HOME/public.asc"
+  export_key --export "$theirs" > "$HOME/theirs.asc"
+  export_key --export "$mine" "$theirs" > "$HOME/both.asc"
+  export_key --export-secret-keys "$mine" > "$HOME/secret.asc"
+  export_key --export-secret-subkeys "$mine" > "$HOME/subkeys.asc"
+  card_s="$(card_subkey "$mine" s)"
+  card_e="$(card_subkey "$mine" e)"
+  card_a="$(card_subkey "$mine" a)"
+  export real_gpg
+
+  # shellcheck disable=SC2317
+  gpg() {
+    echo "${GNUPGHOME:-} gpg $*" >> "$HOME/calls"
+    case "$*" in
+      *--card-status* ) cat "$HOME/device/card_status" ;;
+      *--fetch-keys* )
+        [ -f "$HOME/device/fetched.asc" ] || { echo "gpg: error retrieving '${*: -1}': No data" >&2; return 2; }
+        "$real_gpg" --batch --import "$HOME/device/fetched.asc"
+        ;;
+      * ) "$real_gpg" "$@" ;;
+    esac
+  }
+  # shellcheck disable=SC2317
+  gpgconf() {
+    echo "${GNUPGHOME:-} gpgconf $*" >> "$HOME/calls"
+    command gpgconf "$@"
+  }
+  export -f gpg gpgconf
+  export GNUPGHOME="$user_home"
+
+  # reset_import [URL] - an empty keyring, the card with the subkeys of
+  # $mine, and the URL on the card (as gpg escapes it)
+  reset_import() {
+    reset_state
+    gpgconf --kill all >/dev/null 2>&1
+    rm -rf "${user_home:?}"/*
+    sed -i "s/^fpr:.*/fpr:$card_s:$card_e:$card_a:/" "$HOME/device/card_status"
+    echo "url:${1:-}:" >> "$HOME/device/card_status"
+  }
+  # the keyring and the trust, to compare before and after a refusal
+  keyring() {
+    "$real_gpg" --batch --with-colons -k 2>/dev/null | grep -v '^tru:'
+    "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -v '^#'
+  }
+  # temp_homes - the temporary GNUPGHOMEs a --fetch used, if they still exist
+  temp_homes() {
+    awk '/ gpg .*--fetch-keys/ { print $1 }' "$HOME/calls" | while read -r dir; do
+      [ -n "$dir" ] && [ -e "$dir" ] && echo "$dir"
+    done
+  }
+
+  # --- --import with the matching key: imported, ultimate trust, learned
+  reset_import
+  output="$(sca -d security_key openpgp_key use_card --device 12345678 --import "$HOME/public.asc" 2>&1)"
+  assert_eq 0 "$?" "use_card --import exit code: $output"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -qx "$mine:6:" \
+    || fail "use_card --import does not set ultimate trust: $("$real_gpg" --batch --export-ownertrust 2>&1)"
+  assert_eq 1 "$("$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -vc '^#')" "use_card --import trusts one key only"
+  assert_file_exists "$HOME/device/learned" "use_card --import does not learn the card"
+  [[ "$output" == *"imported the public key $mine from '$HOME/public.asc'"*"ultimate"*"card 12345678 for the key $mine"*"[S] $card_s"* ]] \
+    || fail "use_card --import output: $output"
+  grep -q -- "--edit-key\|--card-edit\|set-touch\|--pinentry" "$HOME/calls" && fail "use_card --import changes the card or asks a secret: $(cat "$HOME/calls")"
+  "$real_gpg" --batch -K 2>/dev/null | grep -q . && fail "use_card --import imports a secret key"
+  grep -q "BEGIN PGP" "$HOME/.sca/log" && fail "use_card --import logs the key"
+  # again: nothing changes, and the trust stays
+  sca security_key openpgp_key use_card --import "$HOME/public.asc" >/dev/null 2>&1 || fail "use_card --import a second time"
+  assert_eq "$mine:6:" "$("$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -v '^#')" "trust after a second --import"
+  # without --import or --fetch the trust is never set
+  reset_import
+  "$real_gpg" --batch --import "$HOME/public.asc" 2>/dev/null
+  sca security_key openpgp_key use_card >/dev/null 2>&1 || fail "use_card with the key imported by hand"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -q "$mine" && fail "use_card without --import sets the trust"
+
+  # --- refused files: the keyring and the trust stay as they were
+  for case in theirs both secret subkeys garbage partial; do
+    reset_import
+    "$real_gpg" --batch --import "$HOME/theirs.asc" 2>/dev/null
+    file="$HOME/$case.asc"
+    case "$case" in
+      theirs ) expected="does not hold the card 12345678's key(s) [S] $card_s [E] $card_e [A] $card_a as subkeys" ;;
+      both ) expected="holds 2 primary keys, not one" ;;
+      secret|subkeys ) expected="holds a secret key" ;;
+      garbage ) echo "not a key" > "$file"; expected="holds no OpenPGP key" ;;
+      # the [E] slot holds a key of someone else
+      partial )
+        file="$HOME/public.asc"
+        sed -i "s/^fpr:.*/fpr:$card_s:$(card_subkey "$theirs" e):$card_a:/" "$HOME/device/card_status"
+        expected="does not hold the card 12345678's key(s) [E]"
+        ;;
+    esac
+    before="$(keyring)"
+    output="$(sca security_key openpgp_key use_card --import "$file" 2>&1)" && fail "use_card --import $case exits 0"
+    # shellcheck disable=SC2053
+    [[ "$output" == *"$expected"* ]] || fail "use_card --import $case message: $output"
+    assert_eq "$before" "$(keyring)" "use_card --import $case changes the keyring or the trust"
+    grep -q "learn --force" "$HOME/calls" && fail "use_card --import $case learns the card"
+  done
+
+  # --- --fetch: from the card's URL, through a temporary GNUPGHOME
+  reset_import 'https\x3a//example.org/key.asc'
+  cp "$HOME/public.asc" "$HOME/device/fetched.asc"
+  output="$(sca -d security_key openpgp_key use_card --fetch 2>&1)"
+  assert_eq 0 "$?" "use_card --fetch exit code: $output"
+  grep -q -- "--fetch-keys https://example.org/key.asc$" "$HOME/calls" || fail "use_card --fetch URL: $(grep fetch-keys "$HOME/calls")"
+  grep " gpg .*--fetch-keys" "$HOME/calls" | grep -q "^$user_home " && fail "use_card --fetch fetches into the user's keyring"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -qx "$mine:6:" || fail "use_card --fetch does not set ultimate trust"
+  [[ "$output" == *"from 'https://example.org/key.asc'"* ]] || fail "use_card --fetch output: $output"
+  assert_eq "" "$(temp_homes)" "use_card --fetch leaves its temporary GNUPGHOME"
+  # the fetched key doesn't match the card
+  reset_import 'https\x3a//example.org/key.asc'
+  "$real_gpg" --batch --import "$HOME/theirs.asc" 2>/dev/null
+  cp "$HOME/theirs.asc" "$HOME/device/fetched.asc"
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch of another key exits 0"
+  [[ "$output" == *"in 'https://example.org/key.asc' does not hold the card"* ]] || fail "use_card --fetch of another key: $output"
+  assert_eq "$before" "$(keyring)" "use_card --fetch of another key changes the keyring or the trust"
+  assert_eq "" "$(temp_homes)" "use_card --fetch of another key leaves its temporary GNUPGHOME"
+  # the fetch fails
+  reset_import 'https\x3a//example.org/key.asc'
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch, failed download, exits 0"
+  [[ "$output" == *"could not fetch the public key from 'https://example.org/key.asc'"* ]] || fail "use_card --fetch, failed download: $output"
+  assert_eq "" "$(temp_homes)" "use_card --fetch, failed download, leaves its temporary GNUPGHOME"
+  "$real_gpg" --batch -k 2>/dev/null | grep -q . && fail "use_card --fetch, failed download, imports something"
+  # no URL on the card
+  reset_import
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch without a URL exits 0"
+  [[ "$output" == *"the card 12345678 has no URL"*"--import public.asc"* ]] || fail "use_card --fetch without a URL: $output"
+  grep -q -- "--fetch-keys" "$HOME/calls" && fail "use_card --fetch without a URL fetches"
+  gpgconf --kill all >/dev/null 2>&1
+fi
+
 [ ! -e "$config_file" ] || fail "openpgp_key creates a sca config"
 test_done

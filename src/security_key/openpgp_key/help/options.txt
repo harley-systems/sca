@@ -43,6 +43,11 @@ use_card_options:
   -h, --help              - print this help
   --device SERIAL         - the YubiKey gpg must use. gpg's card must have
                             this serial
+  --import FILE           - on a new machine: import the public key from FILE
+                            (public.asc), if the card's keys are its subkeys,
+                            and set its trust to ultimate
+  --fetch                 - as --import, with the public key from the URL
+                            stored on the card
 
 touch_options:
 

@@ -7,8 +7,10 @@
 # then load a backup card from the backup files with to_card --from-backup and
 # switch gpg to it with use_card (6). then, as for a lost card, replace the
 # subkeys with rotate and load them onto a new card and a backup card (7,
-# "Lost or stolen card"). there is one test key, so an OpenPGP reset stands
-# in for each other card, which then has the same serial.
+# "Lost or stolen card"). last, set up gpg on a new machine (a fresh
+# GNUPGHOME) with use_card --import, and sign with the card there (5.1).
+# there is one test key, so an OpenPGP reset stands in for each other card,
+# which then has the same serial.
 # the scdaemon config comes from sca install's own install_scdaemon_config.
 #
 # only the OpenPGP applet is used: this script runs 'yk openpgp ...', gpg,
@@ -92,7 +94,7 @@ sca() {
   dry_run=false
   # shellcheck source=src/install/install.sh
   . /src/src/install/install.sh
-  install_scdaemon_config true false
+  install_scdaemon_config true false online
 ) >"${work}/out" 2>&1 || { cat "${work}/out" >&2; fail "install: install_scdaemon_config"; }
 for line in disable-ccid pcsc-shared; do
   grep -qx "${line}" "${GNUPGHOME}/scdaemon.conf" || fail "install: scdaemon.conf has no ${line}"
@@ -317,5 +319,29 @@ run "backup card, rotated" sca security_key openpgp_key use_card --device "${YUB
 run "backup card, rotated sign" gpg --batch --yes --armor --detach-sign -u "${fpr}" -o "${work}/file4.asc" "${work}/file"
 gpg --batch --status-fd 1 --verify "${work}/file4.asc" "${work}/file" 2>/dev/null | grep -q "VALIDSIG ${new_s} .* ${fpr}$" \
   || fail "backup card, rotated sign: the signature does not verify with the new [S] subkey"
+
+echo "== 9. a new machine: use_card --import public.asc (section 5.1)"
+run "new machine" gpg --batch --yes --armor -o "${work}/public-new.asc" --export "${fpr}"
+gpgconf --kill all >/dev/null 2>&1
+# a fresh GnuPG home with only the reader and pinentry settings
+export GNUPGHOME="${HOME}/.gnupg-new"
+mkdir -m 700 "${GNUPGHOME}"
+cp "${HOME}/.gnupg/scdaemon.conf" "${HOME}/.gnupg/gpg-agent.conf" "${GNUPGHOME}/"
+run "new machine" sca security_key openpgp_key use_card --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --import "${work}/public-new.asc"
+grep -q "imported the public key ${fpr} .*ultimate" "${work}/out" \
+  || { cat "${work}/out" >&2; fail "new machine: use_card --import does not say it imported and trusted ${fpr}"; }
+gpg --batch --export-ownertrust | grep -qx "${fpr}:6:" || fail "new machine: ${fpr} is not ultimately trusted"
+# the card's subkeys are stubs (ssb>), and no secret came along
+[ "$(gpg --batch --with-colons -K "${fpr}" | awk -F: '$1 == "ssb" && $15 != "" && $15 != "+"' | wc -l)" -ge 3 ] \
+  || fail "new machine: the card's subkeys are not stubs after use_card --import"
+gpg --batch --with-colons -K | awk -F: '($1 == "sec" || $1 == "ssb") && $15 == "+"' | grep -q . \
+  && fail "new machine: a secret key is on disk"
+run "new machine sign" gpg --batch --yes --armor --detach-sign -u "${fpr}" -o "${work}/file5.asc" "${work}/file"
+verify="$(gpg --batch --status-fd 1 --verify "${work}/file5.asc" "${work}/file" 2>/dev/null)"
+printf '%s\n' "${verify}" | grep -q "VALIDSIG ${new_s} .* ${fpr}$" \
+  || fail "new machine sign: the signature does not verify with the new [S] subkey"
+printf '%s\n' "${verify}" | grep -q "TRUST_ULTIMATE" \
+  || fail "new machine sign: gpg does not trust the signature ultimately"
 
 echo "PASS"

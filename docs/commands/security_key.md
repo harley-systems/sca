@@ -1185,7 +1185,11 @@ backup files stay as they are. Run it on the offline machine.
 use_card points gpg at the card that is plugged in now, after swapping
 YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
 "learn --force"), and says which card and key gpg now uses. It needs no PIN
-and does not change the card.
+and does not change the card. On a new machine, --import FILE (the public.asc
+create wrote) or --fetch (the URL stored on the card) first imports the public
+key, only if it holds no secret and the card's keys are subkeys of its one
+primary key, and sets that key's trust to ultimate: the card proves the key is
+yours. Otherwise it stops, and leaves the keyring and the trust alone.
 
 touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for
@@ -1231,7 +1235,7 @@ with sca install --openpgp.
 ```text
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key create --name NAME --email EMAIL [<create_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key to_card [<to_card_options>]
-sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL] [--import FILE | --fetch]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<touch_options>] <sig|dec|aut|att|all> <on|off|cached>
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [<extend_options>]
@@ -1287,6 +1291,11 @@ use_card_options:
   -h, --help              - print this help
   --device SERIAL         - the YubiKey gpg must use. gpg's card must have
                             this serial
+  --import FILE           - on a new machine: import the public key from FILE
+                            (public.asc), if the card's keys are its subkeys,
+                            and set its trust to ultimate
+  --fetch                 - as --import, with the public key from the URL
+                            stored on the card
 
 touch_options:
 
@@ -1344,6 +1353,7 @@ rotate_options:
 - Without `--passphrase-file` and `--admin-pin-file` sca never sees a secret: gpg's pinentry asks. With them, gpg runs with `--pinentry-mode loopback`; `create` passes the passphrase file to gpg, and `to_card` sends each secret through the `--command-fd` pipe only when gpg asks for it, never in argv, the environment of a command or `~/.sca/log`
 - `to_card --from-backup` finds the backup before anything else: `--backup-dir`, else `~/.sca/keys/openpgp/<FPR>` with `--fingerprint`, else the only folder under `~/.sca/keys/openpgp/` holding one. It uses the newest `subkeys-<time>.asc` (written by `rotate`), else `subkeys.asc`, else the newest `master-and-subkeys-<time>.asc`, else `master-and-subkeys.asc`, skipping empty files. The file must hold exactly one key (the one `--fingerprint` names). It then imports it (`gpg --batch --import`, with `--pinentry-mode loopback --passphrase-file` when `--passphrase-file` is given) into a temporary `GNUPGHOME` (`mktemp -d`, mode 700, with a read-only copy of your `scdaemon.conf`), stops your scdaemon so the temporary one can reach the card, and runs the same checks and `--edit-key` session there. Its gpg-agent and scdaemon are stopped and the folder is deleted on success, on any error and on Ctrl-C. Your keyring and the backup files are never written
 - `use_card` runs `gpg-connect-agent "scd serialno" /bye`, reads the card (`--device` must be its serial; without it, more than one key in `ykman list --serials` is refused), checks that the card holds keys and that they are subkeys in your keyring, then runs `gpg-connect-agent "learn --force" /bye` and prints the card serial and the `[S]`, `[E]` and `[A]` fingerprints
+- `use_card --import FILE` (or `--fetch`), after the card checks: reads FILE with `gpg --show-keys --with-colons`, which imports nothing, and refuses a secret key (`sec`/`ssb`), more than one primary key, or a key that doesn't hold every key on the card as a subkey. Only then it runs `gpg --batch --import FILE` and `gpg --batch --import-ownertrust` with `<FPR>:6:` (ultimate) for that one key, checks it with `--export-ownertrust`, and learns the card as above. `--fetch` reads the URL from the card's `url` record, runs `gpg --fetch-keys <URL>` and `--export` in a temporary `GNUPGHOME` (`mktemp -d`, mode 700, deleted on success, on error and on Ctrl-C), and checks and imports that export the same way; a card without a URL is refused. Without `--import` or `--fetch`, the keyring and the trust are never changed
 - `create` and `to_card` leave the touch policy alone
 - `touch` refuses `fixed` and `cached-fixed` before anything else, picks the key with `ykman list --serials` (`--device` when more than one is attached), and reads the policies from `ykman --device <serial> openpgp info`. It refuses a key whose policy is already `fixed` or `cached-fixed`, or that `openpgp info` doesn't list, before asking for the admin PIN. `all` sets every key `openpgp info` lists: with ykman 5.6 and later, the keys on the card (never `att`); with older ykman, `sig`, `dec`, `aut`, and `att` from firmware 5.2
 - `touch` then runs `ykman --device <serial> openpgp keys set-touch -f <key> <policy>` for each key, with the admin PIN on ykman's stdin (never `-a`), stops at the first failure so a wrong PIN costs one try, and prints the new policies read back from `openpgp info`. Without `--admin-pin-file` it asks for the PIN once, and needs a terminal to do so
@@ -1372,6 +1382,8 @@ sca security_key openpgp_key to_card --device 12345678 --backup-dir ./backup \
   --passphrase-file pass.txt --admin-pin-file admin-pin.txt   # unattended
 # a backup YubiKey, on the offline machine (set its PINs first: openpgp_init)
 sca security_key openpgp_key to_card --from-backup --device 87654321
+# a new machine: import the public key, trust it, and use the card plugged in
+sca security_key openpgp_key use_card --import public.asc   # or --fetch, with a URL on the card
 # after swapping YubiKeys, on any machine
 sca security_key openpgp_key use_card --device 87654321
 # before the subkeys expire: check them anywhere, extend them offline

@@ -474,8 +474,11 @@ _sca_security_key_openpgp_key_complete() {
         --device )
           suggestions=()
         ;;
+        --import )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
         * )
-          suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
+          suggestions=($(compgen -W "-h --help --device --import --fetch" -- "$current_word"))
         ;;
       esac
     ;;

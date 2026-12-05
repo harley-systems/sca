@@ -401,7 +401,23 @@ during a `git rebase` that re-signs many commits.
 ### 5.1 Set up a new machine
 
 The card holds the private keys, but GnuPG on each machine also needs your
-public key and the stubs that point at the card.
+public key, the stubs that point at the card, and to know that the key is your
+own. With the YubiKey plugged in:
+
+```bash
+sca security_key openpgp_key use_card --import public.asc   # the public.asc that create wrote
+sca security_key openpgp_key use_card --fetch               # or: from the URL set on the card
+```
+
+It imports the public key only if it holds no secret key, exactly one primary
+key, and every key on the card as a subkey of it. Otherwise it stops, and
+your keyring and trust stay as they were. `--fetch` downloads the key into a
+temporary `GNUPGHOME` first, so it gets the same checks. Then it sets the
+key's trust to ultimate (the card proves it is yours), creates the stubs, and
+prints which card and key gpg now uses. It needs no PIN and does not change
+the card.
+
+#### By hand
 
 ```bash
 gpg --import public.asc      # or: gpg --card-edit, then "fetch" if you set "url"
