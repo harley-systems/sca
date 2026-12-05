@@ -26,6 +26,7 @@ security_key_options:
 The security key command is one of the following:
 
   change_pin - change the PIV pin to one you choose, and update the pin files
+  fido2_credentials - list the passkeys and resident SSH keys, or delete one
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
@@ -84,6 +85,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 **Subcommands**
 
 - [change_pin](#sca-security_key-change_pin) - change the PIV pin to one you choose, and update the pin files
+- [fido2_credentials](#sca-security_key-fido2_credentials) - list the passkeys and resident SSH keys, or delete one
 - [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
 - [fido2_reset](#sca-security_key-fido2_reset) - reset the FIDO2 application and start over (deletes its passkeys)
@@ -181,6 +183,106 @@ sca security_key change_pin subca              # the sub-CA's key; its PIN file 
 sca security_key change_pin --new-pin-file new-pin.txt subca && rm new-pin.txt
 sca security_key change_pin --no-pin-file user # type the user PIN each time from now on
 ```
+
+---
+
+## sca security_key fido2_credentials
+
+```text
+The security key fido2_credentials command help
+
+The security key fido2_credentials command lists the FIDO2 credentials stored
+on a YubiKey, the passkeys (WebAuthn logins on websites) and the resident SSH
+keys (sca security_key fido2_ssh create), or deletes one of them. It is the
+smaller step before 'sca security_key fido2_reset', which deletes them all. It
+needs no sca configuration.
+
+list prints each credential's ID, shortened to the shortest unique start (at
+least 8 characters), its relying party (a website, or ssh:NAME for an SSH key)
+and its user name, and how many more fit on the key when ykman says. For an
+ssh:NAME credential it names the ~/.ssh/id_*_sk_rk_NAME file when one exists,
+matched by name only.
+
+delete takes the start of a credential ID that matches exactly one credential.
+It shows that credential and asks before deleting it, unless -f is given;
+without a terminal, -f is required. For an SSH key, the ~/.ssh key file and
+the servers' authorized_keys lines stop working: remove them. sca deletes no
+file.
+
+Both ask for the FIDO2 PIN, or read it from --pin-file. Nothing is tried when
+no FIDO2 PIN is set, when it is blocked or when it has only one try left: 8
+wrong tries block FIDO2, and only 'sca security_key fido2_reset' unblocks it.
+The PIN is never put on a command line, in the log or in the output: ykman gets
+it on its stdin. Needs ykman 5 or newer.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_credentials list [<list_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_credentials delete [<delete_options>] <credential_id>
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+list_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --pin-file FILE     - read the FIDO2 PIN from FILE instead of the terminal
+                        (one line; a trailing newline is dropped). /dev/fd/N
+                        and <(...) work. the PIN is never an option value
+
+delete_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - as for list
+  --pin-file FILE     - as for list
+  -f, --force         - delete without asking. needed when stdin is not a
+                        terminal
+
+  credential_id       - the start of the credential ID, in hex, as list shows
+                        it. upper case and a trailing '...' (as ykman shows
+                        IDs) are accepted. it must match exactly one
+                        credential
+```
+
+**See also**
+
+```text
+see also: sca security_key fido2_ssh -h, sca security_key fido2_reset -h
+```
+
+**What it does:**
+- Picks the YubiKey as `fido2_init` does: `ykman list --serials`, and `--device SERIAL` when more than one is attached. A key without a serial (Security Key series) is used when it is the only one plugged in
+- Reads `ykman fido info` first. With no FIDO2 PIN set, a blocked PIN, one that needs the key unplugged after 3 wrong tries, or one try left, it stops before any PIN is asked for or tried
+- Needs ykman 5 or newer: only its `ykman fido credentials list --csv` shows the full credential IDs. With ykman 4 it stops and says so
+- Asks for the FIDO2 PIN, or reads it from `--pin-file`, and gives it to ykman on its stdin, never on its command line. It is not logged, printed or stored. A wrong PIN is reported with the tries left
+- `list`: one line per credential, with its short ID, relying party (RP ID) and user name, and for an `ssh:NAME` credential the `~/.ssh/id_ecdsa_sk_rk_NAME` or `~/.ssh/id_ed25519_sk_rk_NAME` file when one exists (matched by name). Then how many more credentials fit on the key, when `ykman fido info` says
+- `delete`: the ID start must match exactly one credential (an ambiguous one lists its matches). It shows the credential, says what stops working, and asks `delete it? [y/N]` unless `-f` is given; without a terminal `-f` is required. Then it runs `ykman fido credentials delete --force <full ID>`
+- Names, user names and RP IDs come from websites: control characters are removed before they are printed. sca never deletes a file in `~/.ssh`
+
+**Example:**
+```bash
+sca security_key fido2_credentials list
+#   2 passkey(s) and resident SSH key(s) on the YubiKey 12345678:
+#
+#     3f2a91c0  ssh:sca     openssh
+#               key file: /home/me/.ssh/id_ed25519_sk_rk_sca (matched by name)
+#     a71b0e44  github.com  me (Me Example)
+#   room for 98 more on the key.
+sca security_key fido2_credentials delete a71b0e44   # shows it, then asks
+```
+
+Unattended, with the PIN in a file:
+```bash
+sca security_key fido2_credentials list --device 12345678 --pin-file fido2.pin
+sca security_key fido2_credentials delete --device 12345678 --pin-file fido2.pin -f 3f2a91c0
+```
+
+See [Managing passkeys and resident keys](../yubikey.md#managing-passkeys-and-resident-keys).
 
 ---
 
@@ -356,7 +458,8 @@ sca configuration and no PIN.
 
 It DELETES EVERY PASSKEY and every resident and non-resident FIDO2 SSH key made
 on the YubiKey, and its FIDO2 PIN. Websites and servers that know those keys
-must be set up again. The PIV, OpenPGP and OTP applications are not touched, so
+must be set up again. To delete one passkey or resident SSH key while the PIN
+still works, use 'sca security_key fido2_credentials delete' instead. The PIV, OpenPGP and OTP applications are not touched, so
 the sca keys and certificates stay. It is not 'ykman piv reset', which would
 delete those.
 
@@ -397,6 +500,13 @@ fido2_reset_options:
                     unplugged
 ```
 
+**See also**
+
+```text
+see also: sca security_key fido2_credentials -h, to delete one passkey or
+resident SSH key instead of all of them
+```
+
 **What it does:**
 - Picks the YubiKey as `fido2_init` does: `ykman list --serials`, and `--device SERIAL` when more than one is attached. Every `ykman` call names it with `--device <serial>`. A key without a serial (Security Key series) is used when it is the only one plugged in
 - Stops, with nothing changed, when more than one YubiKey is attached (`ykman list`): `ykman fido reset` refuses then
@@ -412,6 +522,8 @@ sca security_key fido2_reset --device 12345678     # type the serial, re-plug th
 sca security_key fido2_init --device 12345678      # a new FIDO2 PIN
 sca security_key fido2_ssh create                  # a new FIDO2 SSH key
 ```
+
+To delete one passkey or resident SSH key, while the FIDO2 PIN still works, use `sca security_key fido2_credentials delete` instead.
 
 By hand, with only that key plugged in: `ykman --device 12345678 fido reset`. See [YubiKey Setup](../yubikey.md#fido2-and-passkeys).
 
@@ -677,7 +789,7 @@ FIDO2
 =====
 
 PIN: set, 8 tries left
-list the credentials with: ykman --device 38263298 fido credentials list (asks for the FIDO2 PIN)
+list the credentials with: sca security_key fido2_credentials list --device 38263298 (asks for the FIDO2 PIN)
 
 OTP
 ===
@@ -726,7 +838,7 @@ gpg is not used.
 - **FIDO2:** with no PIN set, it points to `sca security_key fido2_init`. A
   blocked PIN is recovered only by `sca security_key fido2_reset`, which
   deletes the passkeys. The credentials are not listed, because that needs the
-  PIN.
+  PIN: it points to `sca security_key fido2_credentials list`.
 - **OTP:** an empty slot 2 points to `sca security_key otp_chalresp setup`.
 
 An application that is disabled is reported with the

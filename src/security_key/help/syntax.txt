@@ -7,6 +7,7 @@ sca [<sca_options>] security_key [<security_key_options>] <security_key_command>
 The security key command is one of the following:
 
   change_pin - change the PIV pin to one you choose, and update the pin files
+  fido2_credentials - list the passkeys and resident SSH keys, or delete one
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)

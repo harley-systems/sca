@@ -436,7 +436,7 @@ security_key_info_openpgp() {
 }
 ################################################################################
 # the FIDO2 section: whether a PIN is set and its tries left. the credentials
-# are not listed: that takes the PIN
+# are not listed: that takes the PIN (sca security_key fido2_credentials list)
 #
 # parameters
 #   serial - the yubikey serial, or empty
@@ -472,8 +472,8 @@ security_key_info_fido2() {
         sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
       echo "${pin_line:-PIN: (could not parse it from ykman fido info)}" ;;
   esac
-  echo "list the credentials with: ykman$(security_key_info_device_arg "$serial") fido credentials list "\
-"(asks for the FIDO2 PIN)"
+  echo "list the credentials with: sca security_key fido2_credentials list"\
+"$(security_key_info_device_arg "$serial") (asks for the FIDO2 PIN)"
 }
 ################################################################################
 # the OTP section: whether slots 1 and 2 are programmed

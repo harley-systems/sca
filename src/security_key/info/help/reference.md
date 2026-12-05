@@ -44,7 +44,7 @@ FIDO2
 =====
 
 PIN: set, 8 tries left
-list the credentials with: ykman --device 38263298 fido credentials list (asks for the FIDO2 PIN)
+list the credentials with: sca security_key fido2_credentials list --device 38263298 (asks for the FIDO2 PIN)
 
 OTP
 ===
@@ -93,7 +93,7 @@ gpg is not used.
 - **FIDO2:** with no PIN set, it points to `sca security_key fido2_init`. A
   blocked PIN is recovered only by `sca security_key fido2_reset`, which
   deletes the passkeys. The credentials are not listed, because that needs the
-  PIN.
+  PIN: it points to `sca security_key fido2_credentials list`.
 - **OTP:** an empty slot 2 points to `sca security_key otp_chalresp setup`.
 
 An application that is disabled is reported with the

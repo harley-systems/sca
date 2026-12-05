@@ -322,7 +322,9 @@ ssh-keygen -K         # writes id_ed25519_sk_rk (+ .pub) to the current director
 ssh-add -K
 ```
 
-`ykman fido credentials list` shows the resident keys stored on the device.
+`sca security_key fido2_credentials list` shows the resident keys stored on the
+device, and `sca security_key fido2_credentials delete` removes one: see
+[Managing passkeys and resident keys](yubikey.md#managing-passkeys-and-resident-keys).
 
 ### 4. Git commit signing
 
