@@ -60,24 +60,12 @@ config_set_check_yubikey_policy() {
   local entity="$1"
   local key="$2"
   local value="$3"
+  local allowed
   case "$key" in
-    yubikey_pin_policy )
-      case "$value" in
-        never|once|always ) ;;
-        * )
-          error "unsupported yubikey pin policy '${value}' for ${entity}. allowed values are "\
-"'never', 'once' and 'always'." 1
-        ;;
-      esac
-    ;;
-    yubikey_touch_policy )
-      case "$value" in
-        never|always|cached ) ;;
-        * )
-          error "unsupported yubikey touch policy '${value}' for ${entity}. allowed values are "\
-"'never', 'always' and 'cached'." 1
-        ;;
-      esac
+    yubikey_pin_policy|yubikey_touch_policy )
+      allowed=$(common_yubikey_policy_check "$key" "$value") || \
+        error "unsupported ${key//_/ } '${value}' for ${entity}. allowed values are "\
+"${allowed}." 1
     ;;
   esac
 }
