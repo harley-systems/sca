@@ -64,4 +64,20 @@ sca init sca_usb_stick --yubikey-support --board rock64
 sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
 ```
 
+**Writing the image with sca:** `--write <device>` writes the image once it is
+built and reads it back to check it, instead of printing the `dd` command. It
+writes a USB stick, or a microSD card or eMMC module in a USB reader; the image
+is the same for all three. sca never picks the device, and refuses a
+partition, a disk of the running system, a disk neither removable nor on USB,
+a mounted disk (printing the `umount` to run) and a disk smaller than the
+image. It shows the disk's model, size, serial and contents and writes only
+once you type the disk's device name. A ROCK64 boots an eMMC module before
+microSD, see [Boot from an eMMC module](../usb-boot-on-arm.md#8-boot-from-an-emmc-module).
+
+```bash
+# Build the ROCK64 image and write it to an eMMC module in a USB reader
+# (replace sdX with the module's device)
+sca init sca_usb_stick --board rock64 --write /dev/sdX
+```
+
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.
