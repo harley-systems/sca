@@ -20,7 +20,7 @@
 ca_pkcs11_id_default="05"              # Maps to slot 82
 ca_use_security_key_default=true
 ca_security_key_type_default=yubikey
-ca_security_key_id_default="5414483"   # YubiKey serial
+ca_security_key_id_default=""          # YubiKey serial; empty: the only key attached
 ca_yubikey_pin_policy_default=always
 ca_yubikey_touch_policy_default=always
 
@@ -51,7 +51,9 @@ subca_yubikey_pin_policy_default=once
 Written by `sca security_key init <entity>` (random values, nothing prompted).
 SCA reads the PIN from the PIN file, so changing or unblocking the PIN with
 `ykman`/`yubico-piv-tool` leaves it stale and `approve`/`verify` then fail and
-burn PIN retries. Back these files up offline.
+burn PIN retries. Use `sca security_key change_pin [<entity>]` and
+`sca security_key unblock_pin <entity>` instead: they update the PIN file.
+Back these files up offline.
 
 ```
 ~/.sca/keys/<ca>/<subca>/private/
@@ -91,12 +93,14 @@ sca security_key id
 
 # Initialize YubiKey PIV applet (random PIN, PUK, management key saved to files)
 # Run after `sca config set subca <name>` and before `sca create key subca`.
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 sca security_key init subca
 
-# Upload a certificate and a private key to YubiKey (two separate calls)
-sca security_key upload subca crt
+# Upload a private key, then its certificate, to YubiKey (two separate calls).
+# a key in the slot is replaced only with --force; a certificate goes only into
+# the slot that holds its key
 sca security_key upload subca key
+sca security_key upload subca crt
 
 # Retrieve a cert from YubiKey
 sca security_key get_crt subca
@@ -117,6 +121,6 @@ sca security_key wait_for
 | `PKCS#11 engine error` | `sudo apt install libengine-pkcs11-openssl` |
 | `PIN incorrect` | The PIN file no longer matches the key (e.g. PIN changed with `ykman`): write the current PIN into the PIN file. Stop retrying first, each attempt uses a PIN retry |
 | `YubiKey not detected` | Unplug/replug, try `sca security_key wait_for` |
-| `Slot empty` | Upload first: `sca security_key upload <entity> crt`, then `sca security_key upload <entity> key` |
+| `Slot empty` | Upload first: `sca security_key upload <entity> key`, then `sca security_key upload <entity> crt` |
 | `Touch timeout` | Touch the YubiKey when it blinks during signing |
 | `Wrong slot` | Check `sca config get` for correct `pkcs11_id` mapping |

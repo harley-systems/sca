@@ -7,7 +7,7 @@
 | `service` | Current service name | `gitlab` |
 | `host` | Current host name | `server1` |
 | `user` | Current user name | `john` |
-| `domain` | Domain suffix | `.mycompany.com` |
+| `domain` | Domain suffix (CA domain is name + suffix) | `.com` |
 
 **Additional keys:**
 

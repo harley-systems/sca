@@ -34,7 +34,8 @@ sudo() {
   "$@"
 }
 # uname -m reports FAKE_ARCH, x86_64 unless a case sets it, so the usb stick
-# builder tools are installed whatever the architecture of the test host
+# builder tools are installed with --usb-stick-tools whatever the architecture
+# of the test host
 uname() {
   if [ "$1" = -m ]; then echo "${FAKE_ARCH:-x86_64}"; else command uname "$@"; fi
 }
@@ -45,6 +46,8 @@ timeout() {
 }
 export -f dpkg-query apt-get apt-add-repository sudo uname timeout
 export SCA_INSTALL_ROOT="$HOME/root"
+# a proxy on the test host would change the probe target
+unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY
 
 # install needs no config, but most cases start from a home with the default
 # config, as on a machine that has run sca before. either way the home holds
@@ -195,10 +198,77 @@ assert_eq 'reader-port Yubico' "$(cat "$HOME/.gnupg/scdaemon.conf")" \
   "scdaemon.conf after a dry run"
 unset -f gpgconf
 
-# --configure-scdaemon without --openpgp is refused before anything is installed
+# --yubikey-support installs scdaemon too: without the lines it explains the
+# lockout and prints them, without creating ~/.gnupg
 reset_home
-assert_fails sca install --configure-scdaemon
-[ ! -e "$HOME/apt-get.log" ] || fail "nothing is installed for --configure-scdaemon alone"
+output="$(sca install --yubikey-support 2>&1)" \
+  || fail "install --yubikey-support: ${output}"
+[[ "${output}" == *"PIV tools"*"disable-ccid"*"pcsc-shared"*"'sca install --yubikey-support --configure-scdaemon'"* ]] \
+  || fail "--yubikey-support offers the scdaemon.conf lines: ${output}"
+[ ! -e "$HOME/.gnupg" ] || fail "\$HOME/.gnupg is not created without --configure-scdaemon"
+# only the missing lines are named
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf '  disable-ccid \n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support 2>&1)"
+[[ "${output}" == *"  pcsc-shared"* && "${output}" != *"  disable-ccid"* ]] \
+  || fail "only the missing scdaemon.conf line is named: ${output}"
+# with both lines present, nothing is said about scdaemon.conf
+printf 'disable-ccid\npcsc-shared\n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support --force 2>&1)"
+[[ "${output}" != *"scdaemon.conf"* ]] \
+  || fail "no scdaemon.conf hint when the lines are present: ${output}"
+# offline, the suggested command keeps --air-gapped
+reset_home
+sca_image
+output="$(sca install --air-gapped --yubikey-support 2>&1)"
+[[ "${output}" == *"'sca install --air-gapped --yubikey-support --configure-scdaemon'"* ]] \
+  || fail "offline hint names --air-gapped: ${output}"
+
+# --yubikey-support --configure-scdaemon creates ~/.gnupg with mode 700
+reset_home
+output="$(sca install --yubikey-support --configure-scdaemon 2>&1)" \
+  || fail "install --yubikey-support --configure-scdaemon: ${output}"
+[[ "${output}" == *"run 'gpgconf --kill scdaemon'"* ]] \
+  || fail "--configure-scdaemon says to restart scdaemon: ${output}"
+assert_eq 700 "$(stat -c %a "$HOME/.gnupg")" "mode of \$HOME/.gnupg"
+assert_eq "$(printf 'disable-ccid\npcsc-shared')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf")" "scdaemon.conf from --yubikey-support"
+# appends what is missing, keeps the rest, and is idempotent
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf 'reader-port Yubico\n' > "$HOME/.gnupg/scdaemon.conf"
+assert_succeeds sca install --yubikey-support --configure-scdaemon
+assert_eq "$(printf 'reader-port Yubico\ndisable-ccid\npcsc-shared\n_')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf"; echo _)" "scdaemon.conf after one -y run"
+assert_succeeds sca install --yubikey-support --configure-scdaemon --force
+assert_eq "$(printf 'reader-port Yubico\ndisable-ccid\npcsc-shared\n_')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf"; echo _)" "scdaemon.conf after two -y runs"
+# --dry-run says what it would add and leaves scdaemon.conf alone
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf 'reader-port Yubico\n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support --configure-scdaemon --dry-run 2>&1)" \
+  || fail "install --yubikey-support --configure-scdaemon --dry-run: ${output}"
+[[ "${output}" == *"would add to "*"scdaemon.conf: disable-ccid pcsc-shared"* ]] \
+  || fail "-y dry run names the scdaemon.conf lines: ${output}"
+assert_eq 'reader-port Yubico' "$(cat "$HOME/.gnupg/scdaemon.conf")" \
+  "scdaemon.conf after a -y dry run"
+
+# --configure-scdaemon without --yubikey-support or --openpgp is refused before
+# anything is installed, whatever else is given
+for extra in '' --air-gapped --fido2 --exclude-pkcs11-support; do
+  reset_home
+  sca_image
+  # shellcheck disable=SC2086 # an empty extra adds no argument
+  output="$(sca install --configure-scdaemon ${extra} 2>&1)" \
+    && fail "--configure-scdaemon ${extra} without -y or -g succeeds"
+  [[ "${output}" == *"--configure-scdaemon needs --yubikey-support (-y) or --openpgp (-g). nothing was installed."* ]] \
+    || fail "--configure-scdaemon ${extra} names both flags: ${output}"
+  if [ -e "$HOME/apt-get.log" ] || [ -e "$HOME/sudo.log" ] || [ -e "$HOME/bin/sca" ]; then
+    fail "nothing is installed for --configure-scdaemon ${extra}"
+  fi
+done
 
 # one package fails: the rest are still attempted, the run fails and names it
 reset_home
@@ -209,7 +279,7 @@ status=$?
   || fail "failure message names ykcs11 and the retry command: ${output}"
 [[ "${output}" == *"opensc - retry with: sudo apt-get install -y opensc"* ]] \
   || fail "all failures are reported together: ${output}"
-grep -q 'install -y apt-mirror' "$HOME/apt-get.log" 2>/dev/null \
+grep -q 'install -y scdaemon' "$HOME/apt-get.log" 2>/dev/null \
   || fail "packages after the failed one are still attempted"
 
 # every package is listed, and its name is printed right before sudo runs
@@ -220,18 +290,62 @@ output="$(sca install 2>&1)"
 [[ "${output}" == *"  openssl: not installed, installing (sudo apt-get install -y openssl)"$'\n'"sudo: apt-get install -y openssl"* ]] \
   || fail "the package is named before sudo runs: ${output}"
 
-# the usb stick builder tools are installed on x86_64, with no skip line
+# without --usb-stick-tools the usb stick builder tools are not installed on
+# x86_64, and one line names the option. datefudge is never installed
 iso_image_tools="squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror"
+skip_hint="  skipping the usb stick builder tools (add --usb-stick-tools to build the sca usb stick)"
 reset_home
 output="$(FAKE_ARCH=x86_64 sca install 2>&1)" || fail "install on x86_64: ${output}"
+for package in ${iso_image_tools} datefudge; do
+  grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
+    && fail "${package} is not installed without --usb-stick-tools"
+done
+assert_eq 1 "$(grep -cxF "${skip_hint}" <<< "${output}")" \
+  "one skip line naming --usb-stick-tools: ${output}"
+
+# with --usb-stick-tools they are installed on x86_64, with no skip line
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --usb-stick-tools 2>&1)" \
+  || fail "install -u on x86_64: ${output}"
 for package in ${iso_image_tools}; do
   grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
-    || fail "${package} is installed on x86_64"
+    || fail "${package} is installed on x86_64 with --usb-stick-tools"
 done
 [[ "${output}" != *"skipping the usb stick builder tools"* ]] \
-  || fail "no skip line on x86_64: ${output}"
+  || fail "no skip line on x86_64 with --usb-stick-tools: ${output}"
 
-# on any other architecture they are skipped, with one line naming it
+# dry runs: -k lists none of them and no datefudge, -u would install each
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --dry-run -k 2>&1)" \
+  || fail "dry run -k on x86_64: ${output}"
+for package in ${iso_image_tools} datefudge; do
+  [[ "${output}" != *"${package}"* ]] \
+    || fail "dry run -k does not list ${package}: ${output}"
+done
+assert_eq 1 "$(grep -cxF "${skip_hint}" <<< "${output}")" \
+  "dry run -k prints the skip line once: ${output}"
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --dry-run -u 2>&1)" \
+  || fail "dry run -u on x86_64: ${output}"
+for package in ${iso_image_tools}; do
+  [[ "${output}" == *"  ${package}: not installed, would install (sudo apt-get install -y ${package})"* ]] \
+    || fail "dry run -u would install ${package}: ${output}"
+done
+[[ "${output}" != *"skipping the usb stick builder tools"* ]] \
+  || fail "no skip line in a dry run with -u: ${output}"
+
+# --usb-stick-tools with --air-gapped is refused before anything is installed
+reset_home
+sca_image
+output="$(sca install -u -a 2>&1)" && fail "-u -a succeeds"
+[[ "${output}" == *"--usb-stick-tools is for online installs; the sca usb stick is built on an online Ubuntu host. nothing was installed."* ]] \
+  || fail "-u -a says why: ${output}"
+if [ -e "$HOME/apt-get.log" ] || [ -e "$HOME/sudo.log" ] || [ -e "$HOME/bin/sca" ]; then
+  fail "nothing is installed for -u -a"
+fi
+
+# on any other architecture they are skipped, with one line naming it, with or
+# without --usb-stick-tools
 reset_home
 output="$(FAKE_ARCH=aarch64 sca install 2>&1)" || fail "install on aarch64: ${output}"
 for package in ${iso_image_tools}; do
@@ -242,6 +356,18 @@ assert_eq 1 "$(grep -c 'skipping the usb stick builder tools' <<< "${output}")" 
   "one skip line on aarch64"
 [[ "${output}" == *"skipping the usb stick builder tools"*"this host is aarch64."* ]] \
   || fail "the skip line names the architecture: ${output}"
+
+reset_home
+output="$(FAKE_ARCH=aarch64 sca install --usb-stick-tools 2>&1)" \
+  || fail "install -u on aarch64: ${output}"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
+    && fail "${package} is not installed on aarch64 with -u"
+done
+assert_eq 1 "$(grep -c 'skipping the usb stick builder tools' <<< "${output}")" \
+  "one skip line on aarch64 with -u"
+[[ "${output}" == *"skipping the usb stick builder tools"*"this host is aarch64."* ]] \
+  || fail "the skip line with -u names the architecture: ${output}"
 
 # a dry run on aarch64 prints the same skip line and no would-install for them
 reset_home
@@ -319,14 +445,21 @@ echo '00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe
 assert_succeeds sca install
 assert_file_exists "$HOME/probe.log" "an ipv6 default route is probed"
 
-# online with a route but a failed tcp connect: the same, after a capped probe
+# online with a route but a failed tcp connect: names the target and the
+# firewall and proxy before --air-gapped, after a probe capped at 3 seconds.
+# with no /etc/os-release, apt probes the ubuntu archive
+online_no_connect="sca install: could not connect to archive.ubuntu.com:80 \
+within 3 seconds, so packages can't be installed from the repositories. check \
+the firewall and the proxy settings (https_proxy, http_proxy). on an \
+air-gapped sca image, run 'sca install --air-gapped' instead. nothing was \
+installed."
 reset_home
 output="$(PROBE_FAIL=1 sca install 2>&1)"
 status=$?
 [ "${status}" -ne 0 ] || fail "online install with a failed probe exits non-zero"
-[[ "${output}" == *"${online_no_network}"* ]] \
-  || fail "failed probe names --air-gapped: ${output}"
-grep -q '^3 bash -c : > /dev/tcp/archive.ubuntu.com/80$' "$HOME/probe.log" 2>/dev/null \
+[[ "${output}" == *"${online_no_connect}"* ]] \
+  || fail "failed probe names the target and --air-gapped: ${output}"
+grep -qF '3 bash -c : > "/dev/tcp/$1/$2" _ archive.ubuntu.com 80' "$HOME/probe.log" 2>/dev/null \
   || fail "the tcp probe is capped at 3 seconds: $(cat "$HOME/probe.log" 2>/dev/null)"
 [ ! -e "$HOME/sudo.log" ] || fail "no sudo after a failed probe: $(cat "$HOME/sudo.log")"
 [ ! -e "$HOME/bin" ] || fail "nothing is written to ~/bin after a failed probe"
@@ -343,9 +476,66 @@ reset_home
 output="$(PROBE_FAIL=1 sca install -n 2>&1)"
 status=$?
 assert_eq 0 "${status}" "online dry run with a failed probe exits 0: ${output}"
-[[ "${output}" == *"would fail: sca install: ${online_no_network}"* ]] \
+[[ "${output}" == *"would fail: ${online_no_connect}"* ]] \
   || fail "online dry run with a failed probe says would fail: ${output}"
 [ ! -e "$HOME/sudo.log" ] || fail "online dry run runs no sudo: $(cat "$HOME/sudo.log")"
+
+# the probe target follows /etc/os-release on apt: debian and its derivatives
+# probe deb.debian.org, ubuntu and its derivatives the ubuntu archive
+# probed_target - the host and port the last probe in ~/probe.log connected to
+probed_target() {
+  tail -n 1 "$HOME/probe.log" 2>/dev/null | awk '{ print $(NF - 1) "/" $NF }'
+}
+for os_release in 'ID=debian|deb.debian.org/80' \
+    'ID=raspbian\nID_LIKE=debian|deb.debian.org/80' \
+    'ID=ubuntu\nID_LIKE=debian|archive.ubuntu.com/80' \
+    'ID=linuxmint\nID_LIKE="ubuntu debian"|archive.ubuntu.com/80' \
+    'ID=arch|archive.ubuntu.com/80'; do
+  reset_home
+  mkdir -p "$SCA_INSTALL_ROOT/etc"
+  printf "${os_release%|*}\n" > "$SCA_INSTALL_ROOT/etc/os-release"
+  sca install -n > /dev/null 2>&1
+  assert_eq "${os_release##*|}" "$(probed_target)" "probe target for ${os_release%|*}"
+done
+reset_home
+mkdir -p "$SCA_INSTALL_ROOT/etc"
+echo 'ID=debian' > "$SCA_INSTALL_ROOT/etc/os-release"
+output="$(PROBE_FAIL=1 sca install -n 2>&1)"
+[[ "${output}" == *"could not connect to deb.debian.org:80 within 3 seconds"* ]] \
+  || fail "failed debian probe names deb.debian.org: ${output}"
+
+# a proxy is probed instead, and its user and password are never shown, even
+# with -d. the first set of https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY wins
+for proxy in 'https_proxy=http://user:secret@proxy.example:3128/|proxy.example/3128' \
+    'HTTPS_PROXY=https://proxy.example|proxy.example/443' \
+    'http_proxy=proxy.example:8080|proxy.example/8080' \
+    'HTTP_PROXY=proxy.example|proxy.example/80' \
+    'http_proxy=http://[::1]:3128|::1/3128'; do
+  reset_home
+  proxy_value="${proxy#*=}"
+  (export "${proxy%%=*}=${proxy_value%|*}"; sca install -n > /dev/null 2>&1)
+  assert_eq "${proxy##*|}" "$(probed_target)" "probe target for ${proxy%|*}"
+done
+reset_home
+output="$(https_proxy=http://proxyuser:s3cr3tpw@proxy.example:3128/ \
+  http_proxy=http://other.example:80 PROBE_FAIL=1 sca -d install 2>&1)"
+status=$?
+[ "${status}" -ne 0 ] || fail "online install with a failed proxy probe exits non-zero"
+[[ "${output}" == *"could not connect to proxy.example:3128 (the proxy in https_proxy) within 3 seconds"* ]] \
+  || fail "failed proxy probe names the proxy: ${output}"
+[[ "${output}" != *s3cr3tpw* && "${output}" != *proxyuser* ]] \
+  || fail "the proxy credentials are not shown: ${output}"
+grep -Eq 's3cr3tpw|proxyuser' "$HOME/probe.log" && fail "the proxy credentials are not probed"
+grep -q 'connecting to proxy.example:3128' "$HOME/.sca/log" \
+  || fail "-d logs the probe: $(cat "$HOME/.sca/log")"
+grep -Eq 's3cr3tpw|proxyuser' "$HOME/.sca/log" && fail "the proxy credentials are not logged"
+
+# a proxy variable can't inject commands into the probe. the real timeout runs
+# the probe here; the bogus host fails to resolve, capped at 3 seconds
+reset_home
+(unset -f timeout; export http_proxy='http://$(touch${IFS}injected):80'
+  cd "$HOME" && sca install -n > /dev/null 2>&1)
+[ ! -e "$HOME/injected" ] || fail "a proxy variable is not run as a command"
 
 # offline on a host that was not booted from an sca image: fails, naming the
 # missing paths, before sudo runs
@@ -410,13 +600,14 @@ output="$(dpkg-query() {
   || fail "an installed package is not reported missing offline: ${output}"
 
 # no apt-get / dpkg-query: fail before touching ~/bin, listing the packages.
-# PATH is a folder linking every tool except those two.
+# PATH is a folder linking every tool except those two, and dnf and rpm, which
+# a runner may have.
 reset_home
 no_apt_bin="$(mktemp -d "${TMPDIR:-/tmp}/sca-test-bin.XXXXXX")" || exit 2
 test_cleanup+=("${no_apt_bin}")
 for dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
   for tool in "${dir}"/*; do
-    case "${tool##*/}" in apt-get | dpkg-query ) continue ;; esac
+    case "${tool##*/}" in apt-get | dpkg-query | dnf | rpm ) continue ;; esac
     [ -e "${no_apt_bin}/${tool##*/}" ] || ln -s "${tool}" "${no_apt_bin}/${tool##*/}"
   done
 done
@@ -424,20 +615,146 @@ output="$(unset -f apt-get dpkg-query; PATH="${no_apt_bin}" sca install --yubike
 status=$?
 [ "${status}" -ne 0 ] || fail "install exits non-zero without apt-get"
 [ ! -e "$HOME/bin" ] || fail "\$HOME/bin is not touched without apt-get"
-[[ "${output}" == *"ykcs11"* && "${output}" == *"opensc"* && "${output}" == *"datefudge"* ]] \
+[[ "${output}" == *"ykcs11"* && "${output}" == *"opensc"* && "${output}" == *"openssl"* ]] \
   || fail "required packages are listed: ${output}"
+[[ "${output}" != *"datefudge"* ]] || fail "datefudge is not listed: ${output}"
 [[ "${output}" == *"docs/ssh-yubikey-options.md"* ]] \
   || fail "platform docs are referenced: ${output}"
 [ ! -e "$HOME/apt-get.log" ] || fail "nothing is installed without apt-get"
-# the builder tools are listed on x86_64 only, as only there are they installed
+# the builder tools are listed only with --usb-stick-tools on x86_64, as only
+# there are they installed
+output="$(unset -f apt-get dpkg-query; FAKE_ARCH=x86_64 PATH="${no_apt_bin}" sca install -u 2>&1)"
+for package in ${iso_image_tools}; do
+  [[ "${output}" == *" ${package}"* ]] || fail "${package} is listed on x86_64 with -u: ${output}"
+done
 output="$(unset -f apt-get dpkg-query; FAKE_ARCH=x86_64 PATH="${no_apt_bin}" sca install 2>&1)"
 for package in ${iso_image_tools}; do
-  [[ "${output}" == *" ${package}"* ]] || fail "${package} is listed on x86_64: ${output}"
+  [[ "${output}" != *" ${package}"* ]] || fail "${package} is not listed without -u: ${output}"
 done
-output="$(unset -f apt-get dpkg-query; FAKE_ARCH=aarch64 PATH="${no_apt_bin}" sca install 2>&1)"
-[[ "${output}" == *"datefudge"* ]] || fail "core packages are listed on aarch64: ${output}"
+output="$(unset -f apt-get dpkg-query; FAKE_ARCH=aarch64 PATH="${no_apt_bin}" sca install -u 2>&1)"
+[[ "${output}" == *"openssl"* ]] || fail "core packages are listed on aarch64: ${output}"
 for package in ${iso_image_tools}; do
   [[ "${output}" != *" ${package}"* ]] || fail "${package} is not listed on aarch64: ${output}"
+done
+
+# a dnf host: no apt-get, and dnf, rpm and systemctl stubbed like apt above.
+# rpm -q reports installed the names in RPM_INSTALLED, dnf records what it was
+# asked to install and fails for names in DNF_FAIL, and pcscd.socket is active
+# when PCSCD_ACTIVE is set
+rpm() {
+  [ "$1" = -q ] && [ "$2" = --quiet ] || return 1
+  [[ " ${RPM_INSTALLED:-} " == *" $3 "* ]]
+}
+dnf() {
+  echo "$*" >> "$HOME/dnf.log"
+  local arg
+  for arg in "$@"; do
+    [[ " ${DNF_FAIL:-} " == *" ${arg} "* ]] && return 1
+  done
+  return 0
+}
+systemctl() {
+  echo "$*" >> "$HOME/systemctl.log"
+  [ "$*" = 'is-active --quiet pcscd.socket' ] && [ -n "${PCSCD_ACTIVE:-}" ]
+}
+export -f rpm dnf systemctl
+dnf_install() {
+  (unset -f apt-get dpkg-query; PATH="${no_apt_bin}" sca install "$@")
+}
+
+# -y -g -k install the fedora names, skip what rpm reports installed, and never
+# use apt-get. the usb stick builder tools are skipped, even on x86_64
+reset_home
+output="$(RPM_INSTALLED="openssl gnupg2" FAKE_ARCH=x86_64 dnf_install -y -g -k 2>&1)" \
+  || fail "install -y -g -k on dnf: ${output}"
+for package in openssh-clients openssl-pkcs11 pcsc-lite pcsc-lite-ccid \
+    opensc pkcs11-provider yubico-piv-tool yubikey-manager gnupg2-scdaemon libfido2; do
+  grep -q "^install -y ${package}\$" "$HOME/dnf.log" 2>/dev/null \
+    || fail "${package} is installed with dnf: $(cat "$HOME/dnf.log" 2>/dev/null)"
+done
+for package in openssl gnupg2; do
+  grep -q "^install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package}, already installed, is not installed again"
+  [[ "${output}" == *"  ${package}: already installed, skipping"* ]] \
+    || fail "${package} is listed as skipped: ${output}"
+done
+[[ "${output}" == *"  libfido2: not installed, installing (sudo dnf install -y libfido2)"* ]] \
+  || fail "the dnf command is named: ${output}"
+[ ! -e "$HOME/apt-get.log" ] || fail "apt-get is not run on dnf"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package} is not installed on dnf"
+done
+[[ "${output}" == *"skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."* ]] \
+  || fail "the builder tools skip line on dnf: ${output}"
+grep -q "install -y datefudge\$" "$HOME/dnf.log" && fail "datefudge is not installed on dnf"
+assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin on dnf"
+assert_eq "mirrors.fedoraproject.org/443" "$(probed_target)" "dnf probes the fedora mirrors"
+
+# --usb-stick-tools on dnf: the same skip line, nothing installed, exit 0
+reset_home
+output="$(FAKE_ARCH=x86_64 dnf_install --usb-stick-tools 2>&1)" \
+  || fail "install -u on dnf: ${output}"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package} is not installed on dnf with -u"
+done
+[[ "${output}" == *"skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."* ]] \
+  || fail "the builder tools skip line on dnf with -u: ${output}"
+
+# pcscd.socket: the enable command is printed when inactive, never run, and
+# not printed when active or when neither pkcs11 nor openpgp is installed
+pcscd_hint="run 'sudo systemctl enable --now pcscd.socket' so the smart card tools can reach the yubikey."
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "pcscd hint when inactive: ${output}"
+grep -q enable "$HOME/systemctl.log" "$HOME/sudo.log" 2>/dev/null \
+  && fail "systemctl enable is never run"
+reset_home
+output="$(PCSCD_ACTIVE=1 dnf_install -y 2>&1)" || fail "install -y on dnf: ${output}"
+[[ "${output}" != *"pcscd.socket"* ]] || fail "no pcscd hint when active: ${output}"
+reset_home
+output="$(dnf_install -x -k 2>&1)" || fail "install -x -k on dnf: ${output}"
+[[ "${output}" != *"pcscd.socket"* ]] || fail "no pcscd hint without pkcs11 or openpgp: ${output}"
+reset_home
+output="$(dnf_install -x -g 2>&1)" || fail "install -x -g on dnf: ${output}"
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "pcscd hint with --openpgp: ${output}"
+
+# -n: the would-install lines name dnf, and nothing is run or written
+reset_home
+output="$(dnf_install -n -y -g -k 2>&1)"
+status=$?
+assert_eq 0 "${status}" "dry run on dnf exits 0: ${output}"
+[[ "${output}" == *"  libfido2: not installed, would install (sudo dnf install -y libfido2)"* ]] \
+  || fail "dry run on dnf lists the missing package: ${output}"
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "dry run prints the pcscd hint: ${output}"
+[ ! -e "$HOME/sudo.log" ] || fail "dry run on dnf runs no sudo: $(cat "$HOME/sudo.log")"
+[ ! -e "$HOME/dnf.log" ] || fail "dry run on dnf runs no dnf: $(cat "$HOME/dnf.log")"
+[ ! -e "$HOME/bin" ] || fail "dry run on dnf does not touch ~/bin"
+
+# a failing dnf install is reported with its retry command, the rest are tried
+reset_home
+output="$(DNF_FAIL=libfido2 dnf_install -k 2>&1)"
+status=$?
+[ "${status}" -ne 0 ] || fail "install on dnf exits non-zero when a package fails"
+[[ "${output}" == *"libfido2 - retry with: sudo dnf install -y libfido2"* ]] \
+  || fail "the dnf failure names the retry command: ${output}"
+grep -q '^install -y yubikey-manager$' "$HOME/dnf.log" 2>/dev/null \
+  || fail "packages after the failed one are still attempted on dnf"
+
+# --air-gapped on dnf: one clear error, with or without -n, before ~/bin
+air_gapped_dnf="sca install: --air-gapped installs the .deb files of an sca \
+image and needs apt-get. this host has dnf; run sca install without \
+--air-gapped. nothing was installed."
+for dry_run in '' -n; do
+  reset_home
+  sca_image
+  touch "$SCA_INSTALL_ROOT/opt/sca/packages/openssl.deb"
+  output="$(dnf_install --air-gapped ${dry_run} 2>&1)"
+  status=$?
+  [ "${status}" -ne 0 ] || fail "install --air-gapped ${dry_run} on dnf exits non-zero"
+  [[ "${output}" == *"${air_gapped_dnf}"* ]] \
+    || fail "install --air-gapped ${dry_run} on dnf names the reason: ${output}"
+  [ ! -e "$HOME/bin" ] || fail "install --air-gapped ${dry_run} on dnf does not touch ~/bin"
+  [ ! -e "$HOME/sudo.log" ] || fail "install --air-gapped ${dry_run} on dnf runs no sudo"
 done
 
 test_done

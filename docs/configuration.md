@@ -60,8 +60,8 @@ export name_default=mycompany
 # Capitalized name (for certificate subjects)
 export caps_name_default=MyCompany
 
-# Domain suffix
-export domain_default=.mycompany.com
+# Domain suffix: the CA domain is name + suffix (mycompany.com)
+export domain_default=.com
 
 # RSA key sizes (bits), used only when *_algo is rsa
 export ca_bits_default=2048
@@ -104,9 +104,9 @@ export sca_conf_folder_default=~/.sca/config/
 Use `sca config set` to modify values:
 
 ```bash
-sca config set ca mycompany
-sca config set domain .mycompany.com
-sca config set subca admin
+sca config set ca mycompany "My Company"
+sca config set ca domain .com
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 ```
 
 Or edit the file directly:
@@ -228,6 +228,34 @@ the defaults it now fails until the entity is set to `rsa` as above.
 - **ML-DSA artifacts are larger:** an ML-DSA-65 key is about 5.6 KB and its
   certificate about 7.5 KB, against 1.7 KB and 1.1 KB for RSA-2048. This
   matters for p12 bundles and the appliance image.
+
+## YubiKey PIN and touch policy
+
+For an entity whose key is on a YubiKey, `<entity>_yubikey_pin_policy` and
+`<entity>_yubikey_touch_policy` (`ca_`, `subca_`, `service_`, `host_`,
+`user_`) set when its PIV slot asks for the PIN and for a touch. Set them with
+`sca config set <entity> yubikey_pin_policy <value>` and
+`sca config set <entity> yubikey_touch_policy <value>`.
+
+| Entity | `yubikey_pin_policy` | `yubikey_touch_policy` |
+|--------|----------------------|------------------------|
+| `ca` | `always` | `always` |
+| `subca` | `once` | `always` |
+| `user` | `never` | `always` |
+| `host`, `service` | `never` | `never` |
+
+| Setting | Values |
+|---------|--------|
+| `yubikey_pin_policy` | `never`, `once` (once per session), `always` (every operation) |
+| `yubikey_touch_policy` | `never`, `always` (every operation), `cached` (once per 15 seconds) |
+
+`sca config set` refuses any other value (they are case-sensitive), and leaves
+the config file as it was.
+
+The policies are written into the slot when the key is uploaded
+(`sca create key`, or `sca security_key upload <entity> key`), so a new value
+takes effect only at the next upload. See
+[Enable Touch Policy](yubikey.md#enable-touch-policy).
 
 ## Naming Conventions (conventions.sh)
 

@@ -63,7 +63,9 @@ judging it: the model and its platform profile (including whether the profile
 is verified on hardware, its arch, its boot preparation and whether that is
 irreversible, and its kind of RTC), every RTC with its name and hctosys flag,
 the root device and its transport, the NTP state, the state of each unit the
-profile wants masked, and the raw value of the platform's boot probe.
+profile wants masked, the raw value of the platform's boot probe, the commit
+of the running sca, and the commit and build time of the sca the image was
+built with, from /opt/sca/build-info.
 
 It always exits 0, which makes it the command to run when verify fails. When
 no profile matches the platform, the platform-independent facts are still

@@ -27,17 +27,17 @@ config_load() {
 
   # loading configuration file with default values for non-derived and derived
   # configuration parameters
-  . ${sca_config_file}
+  . "${sca_config_file}"
 
   # log the configuration loaded if requested
   log_extreemly_detailed "config_load: sca_config_content
-$(<${sca_config_file})
+$(<"${sca_config_file}")
 end of sca_config_content."
   log_detailed "config_load: key_folder_default is ${key_folder_default}."
 
   # resolve configuration according to environment variables and above loaded
   # configuration defaults
-  config_resolve $sca_conventions_file
+  config_resolve "$sca_conventions_file"
 
   log_detailed "config_load: finished (sca_config_file=${sca_config_file})"
 }

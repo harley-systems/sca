@@ -1,0 +1,8 @@
+sca [<sca_options>] security_key [<security_key_options>] fido2_credentials list [<list_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_credentials delete [<delete_options>] <credential_id>
+
+@@@SCA OPTIONS@@@
+
+@@@SECURITY_KEY OPTIONS@@@
+
+@@@OPTIONS@@@

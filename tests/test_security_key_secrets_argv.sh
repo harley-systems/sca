@@ -1,5 +1,6 @@
 #!/bin/bash
-# security_key verify, init, unblock_pin and upload: the yubikey pin, puk and
+# security_key verify, init, unblock_pin, change_pin and upload: the yubikey
+# pin, puk and
 # management key never appear on the command line of a tool sca runs, where
 # any local user could read them with ps. they reach the tool on stdin
 # (yubico-piv-tool --stdin-input) or in its environment (pkcs11-tool --pin
@@ -24,8 +25,18 @@ opensc-tool() {
     * ) return 1 ;;
   esac
 }
+# answers piv keys info/export from the key imported into $HOME/device, and
+# anything else with the serial
 ykman() {
   echo "ykman $*" >> "$HOME/argv"
+  if [ "$1 $3 $4" = "--device piv keys" ]; then
+    [ -f "$HOME/device/key-$6" ] || { echo "ERROR: No key stored in slot $6." >&2; return 1; }
+    case "$5" in
+      info ) echo "Algorithm:              RSA2048" ;;
+      export ) openssl pkey -in "$HOME/device/key-$6" -pubout ;;
+    esac
+    return
+  fi
   echo "Serial number: 5414483"
 }
 # a minimal PIV device kept in $HOME/device. it reads the values that are not
@@ -79,6 +90,7 @@ yubico-piv-tool() {
       [ "$action" = change-puk ] && changed=puk
       [ "$old" = "$(cat "$HOME/device/$held")" ] || return 1
       printf '%s' "$new" > "$HOME/device/$changed" ;;
+    status ) printf 'PIN tries left:\t3\n' ;;
     read-certificate ) cat "$HOME/device/crt-$slot" 2>/dev/null || { echo "Failed fetching certificate." >&2; return 1; } ;;
     delete-certificate ) rm -f "$HOME/device/crt-$slot" ;;
     import-certificate ) cat "${input:--}" > "$HOME/device/crt-$slot" ;;
@@ -214,6 +226,22 @@ unblock-pin new $(cat "$(file_of pin)")"
   assert_no_secrets_leaked "unblock_pin $keep"
 done
 
+# --- change_pin: the current pin from the pin file, then the new pin from
+# --new-pin-file, on stdin
+pin_before="$(cat "$(file_of pin)")"
+printf '%s' 87654321 > "$HOME/new-pin.txt"
+: > "$HOME/received"
+run security_key change_pin --new-pin-file "$HOME/new-pin.txt" subca || fail "change_pin"
+assert_eq 87654321 "$(cat "$(file_of pin)")" "change_pin: the pin file has the new pin"
+expected="change-pin old $pin_before
+change-pin new 87654321"
+assert_eq "$expected" "$(cat "$HOME/received")" "change_pin: values received on stdin"
+assert_no_secrets_leaked "change_pin"
+grep -qF -- "$pin_before" "$HOME/argv" && fail "change_pin: the old pin on a command line"
+grep -qF -- "$pin_before" "$HOME/output" && fail "change_pin: the old pin in the output"
+grep -qF -- "$pin_before" "$HOME/.sca/log" && fail "change_pin: the old pin in the log"
+rm -f "$HOME/new-pin.txt"
+
 # --- upload key (through create key), crt, and crt --force over an occupied
 # slot: the management key arrives on stdin, the file through -i
 : > "$HOME/received"
@@ -232,6 +260,9 @@ import-certificate key $mgm_key
 delete-certificate key $mgm_key
 import-certificate key $mgm_key"
 assert_eq "$expected" "$(cat "$HOME/received")" "upload: management key received on stdin"
+grep -q "warning: could not check" "$HOME/output" && \
+  fail "upload: the slot was not checked: $(grep "warning:" "$HOME/output")"
+grep -q "^ykman --device 5414483 piv keys info 9c$" "$HOME/argv" || fail "upload: the slot was not read with ykman"
 assert_no_secrets_leaked "upload"
 
 # --- a yubico-piv-tool without --stdin-input: refused before anything changes

@@ -1,0 +1,17 @@
+The security key fido2_init command sets the FIDO2 PIN of a YubiKey, or
+changes it with --change. Passkeys (WebAuthn) and resident or verify-required
+FIDO2 SSH keys (sca security_key fido2_ssh) need it. It is separate from the
+PIV and OpenPGP PINs, and the command needs no sca configuration.
+
+With no FIDO2 PIN set, it asks for a new one (typed twice) and sets it. With
+one set and no --change, it says so and exits 0, changing nothing, so it is
+safe to rerun. --change asks for the current PIN and a new one.
+
+The new PIN is 4 to 63 bytes long (the key may ask for a longer minimum), on
+one line. Every PIN is checked before the YubiKey sees it, and with --change
+nothing is tried when the PIN is blocked or has only one try left: 8 wrong
+tries block FIDO2, and only 'sca security_key fido2_reset' unblocks it, which
+deletes every passkey and resident SSH key on the key.
+
+No PIN is ever put on a command line, in the log or in a file: ykman gets them
+on its stdin. sca does not store the FIDO2 PIN.

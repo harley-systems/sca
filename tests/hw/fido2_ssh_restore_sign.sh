@@ -5,8 +5,9 @@
 # signs a message, without a touch, that ssh-keygen -Y verify accepts.
 #
 # it needs a credential nothing here can make, because creating one takes a
-# touch: the one-time step in CONTRIBUTING.md ("YubiKey tests through the
-# fixture broker"). it asks the key for it first, with ykman fido credentials
+# touch: the optional step in CONTRIBUTING.md ("Optional: a FIDO2 SSH
+# credential for the FIDO2 tests"). without it the skip is the expected
+# result (CONTRIBUTING.md, "Touch is never tested"). it asks the key for it first, with ykman fido credentials
 # list (the PIN, but no touch), and skips (exit 77) when it is missing, as it
 # does without ssh-keygen in the test image. once the credential is there, any
 # restore failure is a failure. it never creates, deletes or resets FIDO2
@@ -36,7 +37,7 @@ fido_info="$(yk fido info 2>&1)" || fail "ykman fido info: ${fido_info}"
 echo "== ykman fido info"
 echo "${fido_info}"
 ! printf '%s\n' "${fido_info}" | grep -qiE 'PIN.*not set' || \
-  skip "no FIDO2 PIN is set: run the one-time step in CONTRIBUTING.md"
+  skip "no FIDO2 PIN is set (optional setup, see CONTRIBUTING.md#optional-a-fido2-ssh-credential-for-the-fido2-tests)"
 retries() {
   yk fido info 2>/dev/null | sed -n 's/.*PIN.*[^0-9]\([0-9][0-9]*\) attempt.*/\1/p' | head -n 1
 }
@@ -95,7 +96,8 @@ check_retries
 # a whole field, so ssh:sca-hwtest2 is not ssh:sca-hwtest
 printf '%s\n' "${creds}" | awk -v rp="ssh:${application}" \
   '{ for (i = 1; i <= NF; i++) if ($i == rp) found = 1 } END { exit !found }' || \
-  skip "no ssh:${application} credential on the test key: run the one-time step in CONTRIBUTING.md"
+  skip "no ssh:${application} credential on the test key (optional; creating one needs a touch," \
+    "see CONTRIBUTING.md#touch-is-never-tested)"
 
 # --- restore
 echo "== sca security_key fido2_ssh restore"
@@ -119,63 +121,9 @@ derived="$(ssh-keygen -y -f "${key}" </dev/null)" || fail "ssh-keygen -y could n
   fail "${key##*/}.pub is not the public key of ${key##*/}"
 
 # --- the touch flag. ssh-keygen -K writes every restored key with the
-# user-presence flag set (sk-usbhid.c: "flags = 0x01; /* XXX handle
-# options? */"), so the restored file as it is would wait for a touch to sign.
-# a copy with the flag cleared signs without one; the restored file is never
-# changed. prints the application and the flags byte, and writes the copy
-# when a third argument is given and the flag is set.
-sk_flags() {
-  python3 - "$@" <<'PY'
-import base64
-import os
-import sys
-
-def text(data, pos):
-    n = int.from_bytes(data[pos:pos + 4], "big")
-    return data[pos + 4:pos + 4 + n], pos + 4 + n
-
-pem = open(sys.argv[1]).read().split("-----")[2]
-data = base64.b64decode("".join(pem.split()))
-magic = b"openssh-key-v1\0"
-if not data.startswith(magic):
-    sys.exit("not an openssh-key-v1 private key")
-pos = len(magic)
-cipher, pos = text(data, pos)
-if cipher != b"none":
-    sys.exit("the private key is encrypted (cipher %s)" % cipher.decode())
-_, pos = text(data, pos)                      # kdfname
-_, pos = text(data, pos)                      # kdfoptions
-if int.from_bytes(data[pos:pos + 4], "big") != 1:
-    sys.exit("expected one key")
-pos += 4
-_, pos = text(data, pos)                      # the public key
-end = pos + 4 + int.from_bytes(data[pos:pos + 4], "big")
-pos += 4 + 8                                  # the private section, after check1 and check2
-keytype, pos = text(data, pos)
-if keytype == b"sk-ssh-ed25519@openssh.com":
-    _, pos = text(data, pos)                  # the ed25519 public key
-elif keytype == b"sk-ecdsa-sha2-nistp256@openssh.com":
-    _, pos = text(data, pos)                  # the curve
-    _, pos = text(data, pos)                  # the ecdsa public point
-else:
-    sys.exit("not a FIDO2 key: %s" % keytype.decode(errors="replace"))
-application, pos = text(data, pos)
-if pos >= end:
-    sys.exit("the private section ends before the flags")
-flags = data[pos]
-print("%s 0x%02x" % (application.decode(errors="replace"), flags))
-if len(sys.argv) > 2 and flags & 0x01:
-    copy = bytearray(data)
-    copy[pos] = flags & ~0x01
-    body = base64.b64encode(bytes(copy)).decode()
-    out = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
-    out += "".join(body[i:i + 70] + "\n" for i in range(0, len(body), 70))
-    out += "-----END OPENSSH PRIVATE KEY-----\n"
-    fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(out)
-PY
-}
+# user-presence flag set, so the restored file as it is would wait for a touch
+# to sign: sign with a copy that has it cleared (sk_flags in lib.sh). the
+# restored file is never changed.
 signing_key="${work}/sign/key"
 mkdir -p "${work}/sign"
 read -r key_application flags < <(sk_flags "${key}" "${signing_key}") || true
@@ -211,33 +159,7 @@ ssh-keygen -Y verify -f "${work}/sign/allowed_signers" -I hwtest -n "${applicati
   -s "${work}/sign/msg.sig" < "${work}/sign/msg" || \
   fail "the signature does not verify against the restored public key"
 
-# the flags byte of an sk signature: the SSHSIG blob's last string is the
-# signature, which is its type, the signature itself, then the flags (uint8)
-# and the counter (uint32). prints the type and the flags byte.
-sig_flags() {
-  python3 - "$@" <<'PY'
-import base64
-import sys
-
-def text(data, pos):
-    n = int.from_bytes(data[pos:pos + 4], "big")
-    return data[pos + 4:pos + 4 + n], pos + 4 + n
-
-pem = open(sys.argv[1]).read().split("-----")[2]
-data = base64.b64decode("".join(pem.split()))
-if not data.startswith(b"SSHSIG"):
-    sys.exit("not an SSHSIG signature")
-pos = 6 + 4                                   # the magic and the version
-for _ in range(4):                            # the public key, namespace, reserved, hash
-    _, pos = text(data, pos)
-sig, _ = text(data, pos)
-sigtype, pos = text(sig, 0)
-_, pos = text(sig, pos)                       # the signature itself
-if pos + 5 != len(sig):
-    sys.exit("%s is not a FIDO2 signature" % sigtype.decode(errors="replace"))
-print("%s 0x%02x" % (sigtype.decode(errors="replace"), sig[pos]))
-PY
-}
+# the signature's own flags (sig_flags in lib.sh)
 read -r sig_type sig_flags_byte < <(sig_flags "${work}/sign/msg.sig") || true
 [ -n "${sig_flags_byte:-}" ] || fail "could not read the flags of the signature"
 echo "signature: ${sig_type}, flags ${sig_flags_byte}"

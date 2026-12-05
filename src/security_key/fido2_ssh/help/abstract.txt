@@ -15,6 +15,6 @@ non-zero.
 
 Before ssh-keygen runs, the command checks that OpenSSH is 8.2 or later (8.3
 for verify-required), that exactly one YubiKey is plugged in, and, for resident
-keys, verify-required and restore, that a FIDO2 PIN is set. sca does not set,
-store or log the FIDO2 PIN; set it with 'ykman fido access change-pin'. Only
-YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.
+keys, verify-required and restore, that a FIDO2 PIN is set. This command does
+not set, store or log the FIDO2 PIN; set it with 'sca security_key fido2_init'.
+Only YubiKeys are counted: unplug other FIDO keys, or ssh-keygen may use them.

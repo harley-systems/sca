@@ -10,12 +10,16 @@
 #   --format pkcs1|pkcs8
 #     the private key file format. when not given, the key is written in
 #     openssl's default format (pkcs8 on openssl 3.x, pkcs1 on 1.1.x).
+#   --device SERIAL
+#     the security key the key is uploaded to, in place of the one configured
+#     in the entity's security_key_id
 #
 create_key() {
   local force=false
   local format=""
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hf --long help,force,format: -n 'create key' -- "$@") || error "failed parsing options. use sca create key -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,format:,device: -n 'create key' -- "$@") || error "failed parsing options. use sca create key -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -31,6 +35,10 @@ create_key() {
         format=$2
         shift 2
       ;;
+      --device )
+        device=$2
+        shift 2
+      ;;
       -- )
         shift
         break
@@ -41,7 +49,7 @@ create_key() {
     esac
   done
   local entity=$1
-  log_detailed "create_key: start (entity='${entity}', force='${force}', format='${format}')"
+  log_detailed "create_key: start (entity='${entity}', force='${force}', format='${format}', device='${device}')"
   case "${format}" in
     ""|pkcs1|pkcs8 ) ;;
     * )
@@ -78,10 +86,12 @@ create_key() {
     error "create_key: could not create the private folder '$entity_private_folder'." 1
   local entity_key_file=$(eval echo \$${entity}_key_file)
   local entity_bits=$(eval echo \$${entity}_bits)
+  local key_backup=""
   # check if the key file exists
   if [ -f "$entity_key_file" ]; then
     if [ $force = true ]; then
-      mv "${entity_key_file}" "${entity_key_file}.$RANDOM.bak"
+      key_backup="${entity_key_file}.$RANDOM.bak"
+      mv "${entity_key_file}" "${key_backup}"
     else
       error "create_key: key file ${entity_key_file} for entity ${entity} already exist. "\
 "use with care --force to overwrite if that's what you really need." 1
@@ -94,11 +104,28 @@ create_key() {
     log_detailed "create_key:  newcerts folder is '${entity_new_certs_dir}'."
     if [ -d "${entity_new_certs_dir}" ]; then
       if [ $force = true ]; then
-        log_detailed "create_key: removing old newcerts folder ${entity_new_certs_dir}."
-        rm -rf "${entity_new_certs_dir}"
+        # the folder holds a copy of every certificate the entity issued, needed
+        # to revoke them: it is moved aside, never deleted. an empty one is left
+        # as it is.
+        if [ -n "$(ls -A "${entity_new_certs_dir}")" ]; then
+          local timestamp
+          timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+          local new_certs_backup="${entity_new_certs_dir}.${timestamp}.bak"
+          local n=1
+          while [ -e "${new_certs_backup}" ]; do
+            new_certs_backup="${entity_new_certs_dir}.${timestamp}.${n}.bak"
+            n=$((n + 1))
+          done
+          log_detailed "create_key: moving old newcerts folder ${entity_new_certs_dir} to ${new_certs_backup}."
+          mv "${entity_new_certs_dir}" "${new_certs_backup}" || \
+            error "create_key: could not move the newcerts folder '${entity_new_certs_dir}' "\
+"aside to '${new_certs_backup}'." 1
+          (>&2 echo "note: the certificates ${entity} issued were in ${entity_new_certs_dir}; "\
+"they are kept in ${new_certs_backup}, needed to revoke them.")
+        fi
       else
-        error "create_key: newcerts folder ${entity_new_certs_dir} exists. plesae check the "\
-"folder. if not needed, add --force flag parameter to remove it." 1
+        error "create_key: newcerts folder ${entity_new_certs_dir} exists. please check the "\
+"folder. if not needed, add --force flag parameter to move it aside." 1
       fi
     fi
     log_detailed "creating the newcerts directory for the entity"
@@ -128,8 +155,17 @@ create_key() {
   fi
   local openssl_command="$redirect_err $(common_key_algo_genkey_command "${entity_algo}" "${entity_key_file}" "${entity_bits}")"
   log_verbose "$openssl_command"
-  # generate the key for the entity
-  eval "$openssl_command"
+  # generate the key for the entity. openssl's output goes through
+  # $redirect_err only, never into the error message. a failed 2>> redirect
+  # (an unwritable log file) fails the eval without running openssl.
+  if ! eval "$openssl_command" || [ ! -s "${entity_key_file}" ]; then
+    rm -f "${entity_key_file}"
+    local kept=""
+    [ -n "${key_backup}" ] && kept=" the previous key is kept in ${key_backup}."
+    error "create_key: could not generate the ${entity_algo} key for '${entity}' in "\
+"${entity_key_file}: openssl failed or wrote no key; run with -d to log its output "\
+"to ${log_file}.${kept}" 1
+  fi
   create_key_convert_format "${entity_key_file}" "${format}"
 
   if [ $entity_use_security_key = true ]; then
@@ -161,7 +197,14 @@ create_key() {
 
     local use_force=''
     [ $force = true ] && use_force=' --force '
-    security_key_upload $use_force $entity key
+    local device_option=()
+    [ -n "$device" ] && device_option=(--device "$device")
+    security_key_upload $use_force "${device_option[@]}" $entity key
+    # the pkcs11 type's upload is a no-op, so only a yubikey has the key now
+    if [ "${entity_security_key_type}" == "yubikey" ]; then
+      (>&2 echo "note: the private key is also in ${entity_key_file}. back it up "\
+"offline, then delete it: sca uses the copy on the security key.")
+    fi
 
   fi
   # datefudge is available for install in universe (not in main restricted),
