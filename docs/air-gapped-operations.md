@@ -32,10 +32,10 @@ On your online Ubuntu 26.04 system, install SCA together with the image
 creation tools (add `--yubikey-support` if you will use YubiKeys):
 
 ```bash
-sca install --yubikey-support
+sca install --usb-stick-tools --yubikey-support
 ```
 
-An online `sca install` on an x86_64 host also installs (other architectures skip them, as they cannot build the stick):
+With `--usb-stick-tools`, an online `sca install` on an x86_64 host also installs (other architectures skip them, as they cannot build the stick):
 - `xorriso` - For creating the hybrid BIOS and UEFI ISO image
 - `squashfs-tools` - For reading and packing Ubuntu filesystem layers
 - `apt-mirror` - For offline package repositories
@@ -162,7 +162,6 @@ the key:
 | YubiKey PIV tool and PKCS#11 module | `yubico-piv-tool`, `ykcs11` | 2.7.2 |
 | YubiKey Manager (`ykman`) | `yubikey-manager` | 5.8.0 |
 | GnuPG with smart card daemon | `gnupg`, `scdaemon` | 2.4.8 |
-| datefudge | `datefudge` | 1.27 |
 
 The PKCS#11, OpenSC and PC/SC packages are left out with `-x`. The YubiKey and
 GnuPG packages are only bundled with `-y`. All of them come from the Ubuntu

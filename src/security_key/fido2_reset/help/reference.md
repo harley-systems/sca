@@ -14,4 +14,6 @@ sca security_key fido2_init --device 12345678      # a new FIDO2 PIN
 sca security_key fido2_ssh create                  # a new FIDO2 SSH key
 ```
 
+To delete one passkey or resident SSH key, while the FIDO2 PIN still works, use `sca security_key fido2_credentials delete` instead.
+
 By hand, with only that key plugged in: `ykman --device 12345678 fido reset`. See [YubiKey Setup](../yubikey.md#fido2-and-passkeys).

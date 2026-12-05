@@ -4,7 +4,8 @@ sca configuration and no PIN.
 
 It DELETES EVERY PASSKEY and every resident and non-resident FIDO2 SSH key made
 on the YubiKey, and its FIDO2 PIN. Websites and servers that know those keys
-must be set up again. The PIV, OpenPGP and OTP applications are not touched, so
+must be set up again. To delete one passkey or resident SSH key while the PIN
+still works, use 'sca security_key fido2_credentials delete' instead. The PIV, OpenPGP and OTP applications are not touched, so
 the sca keys and certificates stay. It is not 'ykman piv reset', which would
 delete those.
 

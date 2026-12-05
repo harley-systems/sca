@@ -9,6 +9,7 @@ install() {
   local openpgp_support=false
   local fido2_support=false
   local configure_scdaemon=false
+  local usb_stick_tools=false
   # when true, every step prints what it would do and changes nothing. read by
   # the install_* functions below, which install calls.
   local dry_run=false
@@ -20,7 +21,7 @@ install() {
   local sca_script_file_name=$0
 
   local OPTS
-  OPTS=$(getopt -o hafyxgkn --long help,air-gapped,force,yubikey-support,exclude-pkcs11-support,openpgp,fido2,configure-scdaemon,dry-run -n 'sca install' -- "$@") || error "failed parsing options. use sca install -h for help." 1
+  OPTS=$(getopt -o hafyxgknu --long help,air-gapped,force,yubikey-support,exclude-pkcs11-support,openpgp,fido2,configure-scdaemon,usb-stick-tools,dry-run -n 'sca install' -- "$@") || error "failed parsing options. use sca install -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -54,6 +55,10 @@ install() {
         configure_scdaemon=true
         shift
         ;;
+      -u | --usb-stick-tools )
+        usb_stick_tools=true
+        shift
+        ;;
       -n | --dry-run )
         dry_run=true
         shift
@@ -73,18 +78,22 @@ install() {
 "yubikey_support=${yubikey_support}, "\
 "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
 "openpgp_support=${openpgp_support}, fido2_support=${fido2_support}, "\
-"configure_scdaemon=${configure_scdaemon}, dry_run=${dry_run}, "\
+"configure_scdaemon=${configure_scdaemon}, "\
+"usb_stick_tools=${usb_stick_tools}, dry_run=${dry_run}, "\
 "package_manager=${package_manager}, "\
 "sca_script_file_name=${sca_script_file_name})"
   if [ "$configure_scdaemon" = true ] && [ "$yubikey_support" != true ] && \
     [ "$openpgp_support" != true ]; then
     error "sca install: --configure-scdaemon needs --yubikey-support (-y) or --openpgp (-g). nothing was installed." 1
   fi
+  if [ "$usb_stick_tools" = true ] && [ "$mode" = offline ]; then
+    error "sca install: --usb-stick-tools is for online installs; the sca usb stick is built on an online Ubuntu host. nothing was installed." 1
+  fi
   # automatic installs need apt or dnf (online only). check before touching
   # ~/bin, so a user on another platform is told what to install instead of
   # getting half an install
   install_check_package_manager $mode $yubikey_support $exclude_pkcs11_support \
-    $openpgp_support $fido2_support
+    $openpgp_support $fido2_support $usb_stick_tools
   local packages_folder="${SCA_INSTALL_ROOT}/opt/sca/packages/"
   # the mode must fit the host: checked before touching ~/bin or running apt-get
   install_check_mode $mode $packages_folder
@@ -94,7 +103,7 @@ install() {
     install_offline $packages_folder $yubikey_support $exclude_pkcs11_support $force $sca_script_file_name
   else
     install_online $force $sca_script_file_name $yubikey_support \
-      $exclude_pkcs11_support
+      $exclude_pkcs11_support $usb_stick_tools
   fi
   install_ssh_methods $mode $packages_folder $yubikey_support $openpgp_support \
     $fido2_support
@@ -117,6 +126,7 @@ install() {
 "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
 "openpgp_support=${openpgp_support}, fido2_support=${fido2_support}, "\
 "configure_scdaemon=${configure_scdaemon}, "\
+"usb_stick_tools=${usb_stick_tools}, "\
 "sca_script_file_name=${sca_script_file_name})"
 }
 ################################################################################
@@ -137,7 +147,7 @@ install_detect_package_manager() {
 install_package_list() {
   [ "$package_manager" = dnf ] && { install_package_list_dnf "$1"; return; }
   case "$1" in
-    core ) echo openssl openssh-client datefudge ;;
+    core ) echo openssl openssh-client ;;
     pkcs11 ) echo libengine-pkcs11-openssl pcscd libccid opensc-pkcs11 opensc pkcs11-provider ;;
     yubikey ) echo yubico-piv-tool ykcs11 yubikey-manager gnupg scdaemon ;;
     # ykman, for --openpgp and --fido2 without --yubikey-support
@@ -154,7 +164,7 @@ install_package_list() {
 # fedora, as the sca usb stick is built on ubuntu.
 install_package_list_dnf() {
   case "$1" in
-    core ) echo openssl openssh-clients datefudge ;;
+    core ) echo openssl openssh-clients ;;
     pkcs11 ) echo openssl-pkcs11 pcsc-lite pcsc-lite-ccid opensc pkcs11-provider ;;
     yubikey ) echo yubico-piv-tool yubikey-manager gnupg2 gnupg2-scdaemon ;;
     yubikey_manager ) echo yubikey-manager ;;
@@ -172,6 +182,7 @@ install_check_package_manager() {
   local exclude_pkcs11_support=$3
   local openpgp_support=$4
   local fido2_support=$5
+  local usb_stick_tools=$6
 
   [ "$package_manager" = apt ] && return
   if [ "$package_manager" = dnf ]; then
@@ -189,8 +200,8 @@ install_check_package_manager() {
     { [ "$openpgp_support" = true ] || [ "$fido2_support" = true ]; }; then
     packages+=" $(install_package_list yubikey_manager)"
   fi
-  [ "$mode" != offline ] && is_usb_stick_build_host && \
-    packages+=" $(install_package_list iso_image_tools)"
+  [ "$usb_stick_tools" = true ] && [ "$mode" != offline ] && \
+    is_usb_stick_build_host && packages+=" $(install_package_list iso_image_tools)"
   >&2 echo "sca install: automatic installs need apt-get and dpkg-query (Ubuntu, Debian)"
   >&2 echo "or, online only, dnf and rpm (Fedora)."
   >&2 echo "install these packages (or your platform's equivalents) yourself:"
@@ -376,13 +387,15 @@ install_offline() {
 ################################################################################
 # installs sca in online mode
 #
-# when online on an x86_64 host, we will need image related tooling. other
-# architectures cannot build the amd64 sca usb stick, so it is skipped there.
+# the image related tooling is installed only with --usb-stick-tools, on an
+# x86_64 apt host. other architectures cannot build the amd64 sca usb stick,
+# so it is skipped there with the reason, even when it was asked for.
 install_online() {
   local force=$1
   local sca_script_file_name=$2
   local yubikey_support=$3
   local exclude_pkcs11_support=$4
+  local usb_stick_tools=$5
 
   log_detailed "install_online: start (force=${force}, "\
 "yubikey_support=${yubikey_support}, "\
@@ -395,10 +408,12 @@ install_online() {
   [ $yubikey_support == true ] && install_yubico_piv_tool
   if [ "$package_manager" = dnf ]; then
     echo "  skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."
-  elif is_usb_stick_build_host; then
-    install_iso_image_tools
-  else
+  elif ! is_usb_stick_build_host; then
     install_iso_image_tools_skipped
+  elif [ "$usb_stick_tools" != true ]; then
+    echo "  skipping the usb stick builder tools (add --usb-stick-tools to build the sca usb stick)"
+  else
+    install_iso_image_tools
   fi
   log_detailed "install_online: finish (force=${force}, "\
 "yubikey_support=${yubikey_support}, "\
@@ -409,8 +424,9 @@ install_online() {
 # we use xorriso for creating the hybrid bios and uefi sca iso image,
 # squashfs-tools for reading and packing ubuntu live filesystem layers
 # (unsquashfs and mksquashfs), apt-mirror for mirroring apt repositories and
-# qemu for running the sca usb stick image in sca test. they are installed on
-# x86_64 hosts only, the only ones that build the sca usb stick.
+# qemu for running the sca usb stick image in sca test. they are installed with
+# --usb-stick-tools on x86_64 hosts only, the only ones that build the sca usb
+# stick.
 #
 install_iso_image_tools() {
   log_detailed "install_iso_image_tools: start"
@@ -519,7 +535,6 @@ install_add_bin_to_path() {
 }
 ################################################################################
 # core packages include key management packages
-# we use datefudge package for faking the creation date of ca certificates
 install_core_online() {
   log_detailed "install_core_online: start"
   local package_name
@@ -527,49 +542,6 @@ install_core_online() {
     install_package_from_repos $package_name
   done
   log_detailed "install_core_online: finish"
-}
-install_datefudge_packages_online() {
-  log_detailed "install_coinstall_datefudge_packages_onlinere_online: start"
-  install_package_from_repos datefudge
-  log_detailed "install_datefudge_packages_online: finish"
-}
-################################################################################
-# builds and installs pkcs11-provider from source (required for OpenSSL 3
-# provider API). the pkcs11-provider package is not available in standard
-# Ubuntu repos, so we build from the latchset/pkcs11-provider GitHub project.
-install_pkcs11_provider_from_source() {
-  local version="${1:-v1.1.0}"
-  local provider_target="/usr/lib/x86_64-linux-gnu/engines-3/pkcs11prov.so"
-
-  # Skip if already installed
-  if [ -f "$provider_target" ]; then
-    log_detailed "install_pkcs11_provider_from_source: pkcs11prov.so already present at $provider_target"
-    return 0
-  fi
-
-  log_detailed "install_pkcs11_provider_from_source: building pkcs11-provider $version from source"
-
-  # Build dependencies
-  install_package_from_repos meson
-  install_package_from_repos pkg-config
-  install_package_from_repos libssl-dev
-  install_package_from_repos gcc
-
-  local build_dir=$(mktemp -d /tmp/pkcs11-provider-build.XXXXXX)
-  git clone --depth 1 --branch "$version" \
-    https://github.com/latchset/pkcs11-provider.git "$build_dir/pkcs11-provider"
-  cd "$build_dir/pkcs11-provider"
-  meson setup builddir
-  meson compile -C builddir
-
-  # Install the provider .so to the OpenSSL engines directory
-  sudo cp builddir/src/pkcs11.so "$provider_target"
-  sudo chmod 644 "$provider_target"
-
-  cd - > /dev/null
-  rm -rf "$build_dir"
-
-  log_detailed "install_pkcs11_provider_from_source: installed pkcs11prov.so to $provider_target"
 }
 ################################################################################
 # installs pkcs11 related packages in online mode

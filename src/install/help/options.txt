@@ -29,10 +29,16 @@ install_options:
                                   the lines.
   -x, --exclude-pkcs11-support  - if specified excludes bundling of pkcs11
                                   support in the generated sca usb image
+  -u, --usb-stick-tools         - installs the usb stick builder tools
+                                  (xorriso, squashfs-tools, apt-mirror,
+                                  qemu-system-x86, qemu-utils), needed by
+                                  sca init sca_usb_stick and sca test.
+                                  online, x86_64 Ubuntu/Debian hosts only;
+                                  skipped with the reason elsewhere
   -n, --dry-run                 - print which packages are already installed
                                   and which would be installed, then exit
                                   without installing anything or running sudo
 
   online installs use apt (Ubuntu, Debian) or dnf (Fedora). --air-gapped and
-  the usb stick builder tools are Ubuntu only. the package names above are the
+  --usb-stick-tools are Ubuntu only. the package names above are the
   Debian ones; on Fedora their Fedora equivalents are installed.

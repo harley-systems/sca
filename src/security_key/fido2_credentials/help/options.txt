@@ -1,0 +1,21 @@
+list_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --pin-file FILE     - read the FIDO2 PIN from FILE instead of the terminal
+                        (one line; a trailing newline is dropped). /dev/fd/N
+                        and <(...) work. the PIN is never an option value
+
+delete_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - as for list
+  --pin-file FILE     - as for list
+  -f, --force         - delete without asking. needed when stdin is not a
+                        terminal
+
+  credential_id       - the start of the credential ID, in hex, as list shows
+                        it. upper case and a trailing '...' (as ykman shows
+                        IDs) are accepted. it must match exactly one
+                        credential

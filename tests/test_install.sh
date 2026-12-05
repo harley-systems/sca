@@ -34,7 +34,8 @@ sudo() {
   "$@"
 }
 # uname -m reports FAKE_ARCH, x86_64 unless a case sets it, so the usb stick
-# builder tools are installed whatever the architecture of the test host
+# builder tools are installed with --usb-stick-tools whatever the architecture
+# of the test host
 uname() {
   if [ "$1" = -m ]; then echo "${FAKE_ARCH:-x86_64}"; else command uname "$@"; fi
 }
@@ -278,7 +279,7 @@ status=$?
   || fail "failure message names ykcs11 and the retry command: ${output}"
 [[ "${output}" == *"opensc - retry with: sudo apt-get install -y opensc"* ]] \
   || fail "all failures are reported together: ${output}"
-grep -q 'install -y apt-mirror' "$HOME/apt-get.log" 2>/dev/null \
+grep -q 'install -y scdaemon' "$HOME/apt-get.log" 2>/dev/null \
   || fail "packages after the failed one are still attempted"
 
 # every package is listed, and its name is printed right before sudo runs
@@ -289,18 +290,62 @@ output="$(sca install 2>&1)"
 [[ "${output}" == *"  openssl: not installed, installing (sudo apt-get install -y openssl)"$'\n'"sudo: apt-get install -y openssl"* ]] \
   || fail "the package is named before sudo runs: ${output}"
 
-# the usb stick builder tools are installed on x86_64, with no skip line
+# without --usb-stick-tools the usb stick builder tools are not installed on
+# x86_64, and one line names the option. datefudge is never installed
 iso_image_tools="squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror"
+skip_hint="  skipping the usb stick builder tools (add --usb-stick-tools to build the sca usb stick)"
 reset_home
 output="$(FAKE_ARCH=x86_64 sca install 2>&1)" || fail "install on x86_64: ${output}"
+for package in ${iso_image_tools} datefudge; do
+  grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
+    && fail "${package} is not installed without --usb-stick-tools"
+done
+assert_eq 1 "$(grep -cxF "${skip_hint}" <<< "${output}")" \
+  "one skip line naming --usb-stick-tools: ${output}"
+
+# with --usb-stick-tools they are installed on x86_64, with no skip line
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --usb-stick-tools 2>&1)" \
+  || fail "install -u on x86_64: ${output}"
 for package in ${iso_image_tools}; do
   grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
-    || fail "${package} is installed on x86_64"
+    || fail "${package} is installed on x86_64 with --usb-stick-tools"
 done
 [[ "${output}" != *"skipping the usb stick builder tools"* ]] \
-  || fail "no skip line on x86_64: ${output}"
+  || fail "no skip line on x86_64 with --usb-stick-tools: ${output}"
 
-# on any other architecture they are skipped, with one line naming it
+# dry runs: -k lists none of them and no datefudge, -u would install each
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --dry-run -k 2>&1)" \
+  || fail "dry run -k on x86_64: ${output}"
+for package in ${iso_image_tools} datefudge; do
+  [[ "${output}" != *"${package}"* ]] \
+    || fail "dry run -k does not list ${package}: ${output}"
+done
+assert_eq 1 "$(grep -cxF "${skip_hint}" <<< "${output}")" \
+  "dry run -k prints the skip line once: ${output}"
+reset_home
+output="$(FAKE_ARCH=x86_64 sca install --dry-run -u 2>&1)" \
+  || fail "dry run -u on x86_64: ${output}"
+for package in ${iso_image_tools}; do
+  [[ "${output}" == *"  ${package}: not installed, would install (sudo apt-get install -y ${package})"* ]] \
+    || fail "dry run -u would install ${package}: ${output}"
+done
+[[ "${output}" != *"skipping the usb stick builder tools"* ]] \
+  || fail "no skip line in a dry run with -u: ${output}"
+
+# --usb-stick-tools with --air-gapped is refused before anything is installed
+reset_home
+sca_image
+output="$(sca install -u -a 2>&1)" && fail "-u -a succeeds"
+[[ "${output}" == *"--usb-stick-tools is for online installs; the sca usb stick is built on an online Ubuntu host. nothing was installed."* ]] \
+  || fail "-u -a says why: ${output}"
+if [ -e "$HOME/apt-get.log" ] || [ -e "$HOME/sudo.log" ] || [ -e "$HOME/bin/sca" ]; then
+  fail "nothing is installed for -u -a"
+fi
+
+# on any other architecture they are skipped, with one line naming it, with or
+# without --usb-stick-tools
 reset_home
 output="$(FAKE_ARCH=aarch64 sca install 2>&1)" || fail "install on aarch64: ${output}"
 for package in ${iso_image_tools}; do
@@ -311,6 +356,18 @@ assert_eq 1 "$(grep -c 'skipping the usb stick builder tools' <<< "${output}")" 
   "one skip line on aarch64"
 [[ "${output}" == *"skipping the usb stick builder tools"*"this host is aarch64."* ]] \
   || fail "the skip line names the architecture: ${output}"
+
+reset_home
+output="$(FAKE_ARCH=aarch64 sca install --usb-stick-tools 2>&1)" \
+  || fail "install -u on aarch64: ${output}"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
+    && fail "${package} is not installed on aarch64 with -u"
+done
+assert_eq 1 "$(grep -c 'skipping the usb stick builder tools' <<< "${output}")" \
+  "one skip line on aarch64 with -u"
+[[ "${output}" == *"skipping the usb stick builder tools"*"this host is aarch64."* ]] \
+  || fail "the skip line with -u names the architecture: ${output}"
 
 # a dry run on aarch64 prints the same skip line and no would-install for them
 reset_home
@@ -558,18 +615,24 @@ output="$(unset -f apt-get dpkg-query; PATH="${no_apt_bin}" sca install --yubike
 status=$?
 [ "${status}" -ne 0 ] || fail "install exits non-zero without apt-get"
 [ ! -e "$HOME/bin" ] || fail "\$HOME/bin is not touched without apt-get"
-[[ "${output}" == *"ykcs11"* && "${output}" == *"opensc"* && "${output}" == *"datefudge"* ]] \
+[[ "${output}" == *"ykcs11"* && "${output}" == *"opensc"* && "${output}" == *"openssl"* ]] \
   || fail "required packages are listed: ${output}"
+[[ "${output}" != *"datefudge"* ]] || fail "datefudge is not listed: ${output}"
 [[ "${output}" == *"docs/ssh-yubikey-options.md"* ]] \
   || fail "platform docs are referenced: ${output}"
 [ ! -e "$HOME/apt-get.log" ] || fail "nothing is installed without apt-get"
-# the builder tools are listed on x86_64 only, as only there are they installed
+# the builder tools are listed only with --usb-stick-tools on x86_64, as only
+# there are they installed
+output="$(unset -f apt-get dpkg-query; FAKE_ARCH=x86_64 PATH="${no_apt_bin}" sca install -u 2>&1)"
+for package in ${iso_image_tools}; do
+  [[ "${output}" == *" ${package}"* ]] || fail "${package} is listed on x86_64 with -u: ${output}"
+done
 output="$(unset -f apt-get dpkg-query; FAKE_ARCH=x86_64 PATH="${no_apt_bin}" sca install 2>&1)"
 for package in ${iso_image_tools}; do
-  [[ "${output}" == *" ${package}"* ]] || fail "${package} is listed on x86_64: ${output}"
+  [[ "${output}" != *" ${package}"* ]] || fail "${package} is not listed without -u: ${output}"
 done
-output="$(unset -f apt-get dpkg-query; FAKE_ARCH=aarch64 PATH="${no_apt_bin}" sca install 2>&1)"
-[[ "${output}" == *"datefudge"* ]] || fail "core packages are listed on aarch64: ${output}"
+output="$(unset -f apt-get dpkg-query; FAKE_ARCH=aarch64 PATH="${no_apt_bin}" sca install -u 2>&1)"
+[[ "${output}" == *"openssl"* ]] || fail "core packages are listed on aarch64: ${output}"
 for package in ${iso_image_tools}; do
   [[ "${output}" != *" ${package}"* ]] || fail "${package} is not listed on aarch64: ${output}"
 done
@@ -604,7 +667,7 @@ dnf_install() {
 reset_home
 output="$(RPM_INSTALLED="openssl gnupg2" FAKE_ARCH=x86_64 dnf_install -y -g -k 2>&1)" \
   || fail "install -y -g -k on dnf: ${output}"
-for package in openssh-clients datefudge openssl-pkcs11 pcsc-lite pcsc-lite-ccid \
+for package in openssh-clients openssl-pkcs11 pcsc-lite pcsc-lite-ccid \
     opensc pkcs11-provider yubico-piv-tool yubikey-manager gnupg2-scdaemon libfido2; do
   grep -q "^install -y ${package}\$" "$HOME/dnf.log" 2>/dev/null \
     || fail "${package} is installed with dnf: $(cat "$HOME/dnf.log" 2>/dev/null)"
@@ -624,8 +687,20 @@ for package in ${iso_image_tools}; do
 done
 [[ "${output}" == *"skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."* ]] \
   || fail "the builder tools skip line on dnf: ${output}"
+grep -q "install -y datefudge\$" "$HOME/dnf.log" && fail "datefudge is not installed on dnf"
 assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin on dnf"
 assert_eq "mirrors.fedoraproject.org/443" "$(probed_target)" "dnf probes the fedora mirrors"
+
+# --usb-stick-tools on dnf: the same skip line, nothing installed, exit 0
+reset_home
+output="$(FAKE_ARCH=x86_64 dnf_install --usb-stick-tools 2>&1)" \
+  || fail "install -u on dnf: ${output}"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package} is not installed on dnf with -u"
+done
+[[ "${output}" == *"skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."* ]] \
+  || fail "the builder tools skip line on dnf with -u: ${output}"
 
 # pcscd.socket: the enable command is printed when inactive, never run, and
 # not printed when active or when neither pkcs11 nor openpgp is installed

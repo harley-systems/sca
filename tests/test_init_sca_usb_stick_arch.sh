@@ -57,12 +57,12 @@ assert_eq 1 "${status}" "aarch64 host exits 1: ${output}"
 [[ "${output}" != *"sca install"* ]] || fail "sca install is not suggested: ${output}"
 [[ "${output}" != *"download reached"* ]] || fail "nothing is downloaded: ${output}"
 
-# x86_64 with a tool missing: the missing tools message is unchanged
+# x86_64 with a tool missing: the message names sca install --usb-stick-tools
 rm -f "${tools_bin}/apt-mirror"
 output="$(FAKE_ARCH=x86_64 PATH="${tools_bin}" init_sca_usb_stick -i 2>&1)"
 status=$?
 assert_eq 1 "${status}" "missing tool exits 1: ${output}"
-[[ "${output}" == *"missing tools: "*"apt-mirror. run 'sca install' to install them."* ]] \
+[[ "${output}" == *"missing tools: "*"apt-mirror. run 'sca install --usb-stick-tools' to install them."* ]] \
   || fail "missing tools are named: ${output}"
 
 test_done
