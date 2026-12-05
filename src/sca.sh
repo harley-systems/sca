@@ -206,7 +206,7 @@ sca_needs_no_config() {
     # these use gpg, git, ykman or ssh-keygen, and no CA settings
     "security_key fido2_credentials"|\
     "security_key fido2_git"|"security_key fido2_init"|"security_key fido2_reset"|\
-    "security_key fido2_ssh"|\
+    "security_key fido2_ssh"|"security_key oath"|\
     "security_key openpgp_ssh"|\
     "security_key openpgp_git"|"security_key openpgp_key"|\
     "security_key openpgp_init"|"security_key openpgp_reset"|\

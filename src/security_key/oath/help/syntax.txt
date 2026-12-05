@@ -1,0 +1,14 @@
+sca [<sca_options>] security_key [<security_key_options>] oath add [<add_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath list [<list_options>]
+sca [<sca_options>] security_key [<security_key_options>] oath code [<code_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath delete [<delete_options>] NAME
+
+  NAME - the account, as 'oath list' shows it ([ISSUER:]NAME). for add, the
+         name without the issuer; optional with an otpauth:// URI that names
+         the account
+
+@@@SCA OPTIONS@@@
+
+@@@SECURITY_KEY OPTIONS@@@
+
+@@@OPTIONS@@@

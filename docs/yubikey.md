@@ -600,6 +600,27 @@ sca security_key otp_chalresp test --device 87654321
 - **Replacing:** `setup` and `backup` refuse a slot 2 that is already programmed. `-f` replaces it, and the old secret is gone for good: a database or login that used it stops working.
 - The secret is handed to `ykman` on stdin: it never appears on a command line, in `~/.sca/log` or in the output. A slot protected by an OTP access code is not supported.
 
+## TOTP codes
+
+A YubiKey's OATH application keeps TOTP accounts: the six-digit two-factor codes a website asks for after the password. The secret stays on the key, so a phone or a computer that is lost or broken into doesn't give the codes away. Yubico Authenticator and `ykman` read the codes. This has nothing to do with PIV or the sca configuration.
+
+When a website shows its QR code, choose "can't scan it?" (or similar) to see the secret, or decode the QR code into its `otpauth://` URI. Add the account to two keys at once:
+
+```bash
+# type or paste the base32 secret or the otpauth:// URI when asked (it isn't echoed)
+sca security_key oath add --device 12345678 --backup-device 87654321 \
+  --issuer GitHub alice
+sca security_key oath list --device 12345678     # GitHub:alice
+sca security_key oath code --device 87654321 GitHub:alice
+sca security_key oath delete --device 12345678 GitHub:alice
+```
+
+- **Backup:** `--backup-device` writes the same account to the second key and checks that both keys give the same code. Without a backup key, losing the key locks you out of every account on it. The secret can't be read back from a key: once both keys have it, destroy its source (the QR code screenshot, the file) or keep it offline.
+- **Input:** the secret is read hidden from the terminal, or from a file with `--secret-file FILE` (mode 600; sca warns if others can read it). It is never an option value, and never appears on a command line, in `~/.sca/log` or in the output. A URI's label, issuer, algorithm, digits and period are used; `NAME` and `--issuer` replace its name and issuer. Only TOTP is supported: HOTP counters on two keys drift apart.
+- **Touch:** no touch is required by default. `--touch` requires one for every code. `code` without a `NAME` shows such accounts without a code.
+- **Replacing:** `add` refuses an account that exists on either key. `-f` replaces it, and the old secret is gone from that key. `delete` asks first (`-f` without a terminal), and only removes the account from the one key.
+- **Password:** if the OATH application has a password (`ykman oath access change`), sca never handles it: `ykman` asks for it on the terminal, possibly more than once, and without a terminal sca refuses.
+
 ## FIDO2 and passkeys
 
 A YubiKey's FIDO2 application holds passkeys (WebAuthn logins on websites) and FIDO2 SSH keys (`sca security_key fido2_ssh`). The **FIDO2 PIN** protects them: a website or ssh-keygen asks for it before using a passkey, a resident `-sk` SSH key, or a key created with `verify-required`, and a resident key can't be created or listed without it. It is separate from the PIV PIN and the OpenPGP PINs, and a new YubiKey has none.
