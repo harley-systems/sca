@@ -30,6 +30,15 @@ config_resolve() {
   get_relative_subfolder service_files_folder_suffix "${key_folder}" "${service_crt_file}"
   get_relative_subfolder host_files_folder_suffix "${key_folder}" "${host_crt_file}"
   get_relative_subfolder user_files_folder_suffix "${key_folder}" "${user_crt_file}"
+  # the transfer folders depend on the suffixes above, which depend on the
+  # *_crt_file paths the conventions set, so the conventions can't compute them
+  # themselves. this also overrides the stale lines an older conventions file
+  # still has (#428)
+  local entity suffix_var
+  for entity in ca subca service host user; do
+    suffix_var="${entity}_files_folder_suffix"
+    declare -gx "${entity}_transfer_files_folder=${transfer_folder}${!suffix_var}"
+  done
 
   if [[ $verbosity == vv* ]]; then redirect_err="2>>$(printf '%q' "${log_file}")"; else redirect_err='2> /dev/null'; fi
   if [[ $verbosity == vv* ]]; then redirect_err_out="2>&1 1>>$(printf '%q' "${log_file}")"; else redirect_err_out='2>&1 1> /dev/null'; fi

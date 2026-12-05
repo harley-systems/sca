@@ -110,9 +110,8 @@ export_p12() {
 
   # set output file if not provided
   if [ -z "$output_file" ]; then
-    local entity_transfer_folder=$(eval echo \${${entity}_transfer_files_folder})
-    mkdir -p "$entity_transfer_folder"
-    output_file="${entity_transfer_folder}${entity_name}.p12"
+    mkdir -p "$transfer_folder"
+    output_file="${transfer_folder}${entity_name}.p12"
   fi
 
   # build openssl command

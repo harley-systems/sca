@@ -139,7 +139,9 @@ config_set_temporarily() {
 ################################################################################
 # set an entity's id and name fields from the positional form of config set
 # (config set ca <name> <caps_name>, config set subca|user <id> <name>
-# <surname> <given_name> <initials>), for ca, subca and user.
+# <surname> <given_name> <initials>), for ca, subca and user. the key-value
+# id form (config set ca name <name>, config set subca subca <id>, config set
+# user user <id>) comes here too, with the id only.
 #
 # on the same id (or none), a field not given keeps its current value. on a
 # new id, the current entity's names are never kept: a field given (even as
@@ -239,7 +241,10 @@ config_set_ca() {
     local value="$2"
     config_set_check_key_algo ca "$key" "$value"
     config_set_check_yubikey_policy ca "$key" "$value"
-    if [ "$key" = "name" ] || [ "$key" = "caps_name" ] || [ "$key" = "domain" ]; then
+    if [ "$key" = "name" ]; then
+      # a new ca never keeps the previous one's caps_name
+      config_set_positional ca "$value"
+    elif [ "$key" = "caps_name" ] || [ "$key" = "domain" ]; then
       # These are global settings without ca_ prefix
       export "$key"="$value"
       config_set_persist "$key" "$value"
@@ -271,8 +276,8 @@ config_set_subca() {
     config_set_check_key_algo subca "$key" "$value"
     config_set_check_yubikey_policy subca "$key" "$value"
     if [ "$key" = "subca" ]; then
-      export subca="$value"
-      config_set_persist "subca" "$value"
+      # a new subca never keeps the previous one's names
+      config_set_positional subca "$value"
     else
       export "subca_$key"="$value"
       config_set_persist "subca_$key" "$value"
@@ -300,8 +305,8 @@ config_set_user() {
     config_set_check_key_algo user "$key" "$value"
     config_set_check_yubikey_policy user "$key" "$value"
     if [ "$key" = "user" ]; then
-      export user="$value"
-      config_set_persist "user" "$value"
+      # a new user never keeps the previous one's names
+      config_set_positional user "$value"
     else
       export "user_$key"="$value"
       config_set_persist "user_$key" "$value"

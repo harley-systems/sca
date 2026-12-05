@@ -193,7 +193,7 @@ export ca_pub_ssh_file=${ca_filename_prefix}pub.ssh
 #
 export ca_pub_ssh_filename=$(basename "${ca_pub_ssh_file}")
 #
-export ca_transfer_files_folder=${transfer_folder}${ca_files_folder_suffix}
+# ca_transfer_files_folder is set by config_resolve, once the folder suffix is known
 # name of the selected subca certificate signing request file
 export ca_csr_file=${ca_filename_prefix}csr.pem
 # name of the selected root ca authority certificate signature request signing
@@ -264,7 +264,7 @@ export subca_pub_ssh_file=${subca_filename_prefix}pub.ssh
 #
 export subca_pub_ssh_filename=$(basename "${subca_pub_ssh_file}")
 #
-export subca_transfer_files_folder=${transfer_folder}${subca_files_folder_suffix}
+# subca_transfer_files_folder is set by config_resolve, once the folder suffix is known
 # name of the selected subca certificate signing request file
 export subca_csr_file=${subca_filename_prefix}csr.pem
 #
@@ -341,7 +341,7 @@ export service_csr_file=${service_filename_prefix}csr.pem
 #
 export service_csr_filename=$(basename "${service_csr_file}")
 #
-export service_transfer_files_folder=${transfer_folder}${service_files_folder_suffix}
+# service_transfer_files_folder is set by config_resolve, once the folder suffix is known
 # name of the selected service certificate signature request signing
 # configuration file
 export service_csr_ini_file=${service_filename_prefix}csr.ini
@@ -399,7 +399,7 @@ export host_csr_file=${host_filename_prefix}csr.pem
 #
 export host_csr_filename=$(basename "${host_csr_file}")
 #
-export host_transfer_files_folder=${transfer_folder}${host_files_folder_suffix}
+# host_transfer_files_folder is set by config_resolve, once the folder suffix is known
 #
 export host_csr_ini_file=${host_filename_prefix}csr.ini
 #
@@ -446,7 +446,7 @@ export user_pub_filename=$(basename "${user_pub_file}")
 # for ssh for example
 export user_pub_ssh_file=${user_filename_prefix}pub.ssh
 #
-export user_transfer_files_folder=${transfer_folder}${user_files_folder_suffix}
+# user_transfer_files_folder is set by config_resolve, once the folder suffix is known
 #
 export user_pub_ssh_filename=$(basename "${user_pub_ssh_file}")
 # name of the selected user OpenSSH certificate, signed by sca create ssh_crt

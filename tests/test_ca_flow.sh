@@ -198,13 +198,18 @@ assert_eq '"api"' "$(run_sca config get service api)" "config get service api"
 step request host db
 step approve host db
 assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
-step config set subca subca other
+step config set subca other Other Other Other O.
 assert_eq '"ops" "Ops" "Admin" "Ops" "O.A."' \
   "$(run_sca config get subca ops)" "config get subca ops"
-step config set subca ops Ops Admin Ops O.A.
-step config set ca name other
+# switching back with the key-value form reads ops's and test's names from
+# their certificates
+step config set subca subca ops
+assert_eq '"ops" "Ops" "Admin" "Ops" "O.A."' \
+  "$(run_sca config get subca)" "config get subca after config set subca subca ops"
+step config set ca other Other
 assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca test"
 step config set ca name test
+assert_eq '"test" "Test Inc"' "$(run_sca config get ca)" "config get ca after config set ca name test"
 
 # list -o wide users shows what config get user shows. list runs sca from
 # PATH, so put the built one there
