@@ -71,6 +71,17 @@ appliance_info() {
     appliance_info_row ntp "$appliance_ntp_error"
   fi
 
+  local rtc_time
+  if appliance_gather_rtc_time; then
+    rtc_time="rtc0=${appliance_rtc_epoch}"
+  else
+    rtc_time=$appliance_rtc_error
+  fi
+  appliance_info_rows time "LocalRTC=${appliance_local_rtc:-unknown}
+${rtc_time}
+system=${appliance_now_epoch}
+floor=${appliance_source_epoch} (sca's source date, $(date -u -d "@${appliance_source_epoch}" +%F))"
+
   if [ -n "$platform" ]; then
     local unit units=''
     for unit in $(appliance_profile_get "$platform" masked_units); do

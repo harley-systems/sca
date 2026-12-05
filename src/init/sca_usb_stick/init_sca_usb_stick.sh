@@ -963,6 +963,10 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" > ${apt_folder}source
 #   notBefore dates on the certificates the ca issues
 # - keeps the journal on disk, bounded in size (4.6): armbian keeps it in RAM,
 #   so it is gone at every power cut
+# - keeps the rtc in utc (2.4): the kernel reads the rtc as utc at boot, so the
+#   time is right from the first instant, and it does not move an hour at a
+#   daylight saving change, which an rtc in local time cannot record. the
+#   time zone stays a display setting
 #
 # armbian-ramlog is disabled by copy_into_armbian_image, as it edits a file of
 # the image.
@@ -979,6 +983,7 @@ add_armbian_appliance_settings() {
   done
   printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxFileSize=8M\n' | \
     sudo tee ${journald_folder}zz-sca-appliance.conf > /dev/null
+  printf '0.0 0 0.0\n0\nUTC\n' | sudo tee ${live_filesystem_folder}etc/adjtime > /dev/null
   log_detailed "add_armbian_appliance_settings: finish (live_filesystem_folder=${live_filesystem_folder})"
 }
 ################################################################################

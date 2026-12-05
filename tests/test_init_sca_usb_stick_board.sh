@@ -75,6 +75,8 @@ reset() {
   echo "not really an armbian image" > "${armbian_image_file}"
   echo "BOARD=rock64" > "${rootfs}etc/armbian-release"
   printf 'ENABLED=true\nSIZE=50M\n' > "${rootfs}etc/default/armbian-ramlog"
+  # an rtc in local time, as found on the first boot of the rock64 (#241)
+  printf '0.0 0 0.0\n0\nLOCAL\n' > "${rootfs}etc/adjtime"
   printf 'Package: openssl\nStatus: install ok installed\n' > "${rootfs}var/lib/dpkg/status"
 }
 
@@ -204,6 +206,8 @@ assert_eq "$(printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxF
   "rock64: persistent journal"
 assert_eq "$(printf 'ENABLED=false\nSIZE=50M')" "$(cat "${rootfs}etc/default/armbian-ramlog")" \
   "rock64: armbian-ramlog disabled"
+# the rtc holds utc, replacing what the image had
+assert_eq "$(printf '0.0 0 0.0\n0\nUTC')" "$(cat "${rootfs}etc/adjtime" 2>/dev/null)" "rock64: rtc in utc"
 # the write instructions: the medium the board boots, the usb prerequisite,
 # and never a concrete device
 [[ "${output}" == *"written: ${sca_image}"* ]] || fail "rock64: image not named: ${output}"

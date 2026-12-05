@@ -224,6 +224,10 @@ The live environment automatically:
 2. Installs the packages bundled in `/opt/sca/packages/` (see [Tools on the stick](#tools-on-the-stick))
 3. Sets up sca in the live user environment
 
+On the [air-gapped appliance](air-gapped-appliance.md), set the clock from a
+trusted source before anything else, then run `sudo sca appliance verify`: see
+[Setting the clock](air-gapped-appliance.md#47-setting-the-clock).
+
 ### Root CA Operations
 
 #### Check the clock
