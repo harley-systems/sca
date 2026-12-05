@@ -80,6 +80,8 @@ reset() {
   echo "not really an armbian image" > "${armbian_image_file}"
   echo "BOARD=rock64" > "${rootfs}etc/armbian-release"
   printf 'ENABLED=true\nSIZE=50M\n' > "${rootfs}etc/default/armbian-ramlog"
+  # an rtc in local time, as found on the first boot of the rock64 (#241)
+  printf '0.0 0 0.0\n0\nLOCAL\n' > "${rootfs}etc/adjtime"
   printf 'Package: openssl\nStatus: install ok installed\n' > "${rootfs}var/lib/dpkg/status"
   touch "${rootfs}root/.not_logged_in_yet"
   # shellcheck disable=SC2016 # the drop-ins' own $TERM
@@ -242,6 +244,8 @@ assert_eq "/usr/share/zoneinfo/Etc/UTC" "$(readlink "${rootfs}etc/localtime")" "
 assert_eq "Etc/UTC" "$(cat "${rootfs}etc/timezone")" "rock64: timezone"
 assert_eq "LANG=C.UTF-8" "$(cat "${rootfs}etc/default/locale")" "rock64: locale"
 assert_eq "../locale.conf" "$(readlink "${rootfs}etc/default/locale")" "rock64: /etc/default/locale link"
+# the rtc holds utc, replacing what the image had
+assert_eq "$(printf '0.0 0 0.0\n0\nUTC')" "$(cat "${rootfs}etc/adjtime" 2>/dev/null)" "rock64: rtc in utc"
 # the write instructions: the medium the board boots, the usb prerequisite,
 # and never a concrete device
 [[ "${output}" == *"written: ${sca_image}"* ]] || fail "rock64: image not named: ${output}"

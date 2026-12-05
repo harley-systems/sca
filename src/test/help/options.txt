@@ -7,3 +7,7 @@ test_options:
   -s, --skip-air-gapped-tests   - perform tests only while staying online,
                                   without running simulation of a clean offline
                                   environment
+  -t, --timeout SECONDS         - stop the air-gapped vm and fail if it has not
+                                  powered off within SECONDS. without it, the
+                                  test_timeout setting is used, else 1200 (20
+                                  minutes). 0 means no limit

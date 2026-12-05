@@ -11,7 +11,11 @@ The test command runs named checks of sca and prints PASS or FAIL for each:
 
 Unless --skip-air-gapped-tests is given, it then rebuilds the sca usb stick
 test image, boots it in qemu without network, runs the same checks inside it
-and prints the results the guest left on a test disk.
+and prints the results the guest left on a test disk. The vm runs headless
+(no window), and its serial console is saved to
+~/.sca/test/air-gapped-serial.log. A vm that has not powered off within the
+time limit (--timeout, default 20 minutes) is stopped and reported as FAIL.
 
-Exit code is 0 when every check passed, and 1 when any check failed or the
-air-gapped guest left no results. Details are in ~/.sca/log.
+Exit code is 0 when every check passed, and 1 when any check failed, the
+air-gapped guest left no results, ran out of time or qemu failed. Details are
+in ~/.sca/log.
