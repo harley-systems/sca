@@ -351,11 +351,11 @@ security_key_init_backup() {
   [ $? != 0 ] && \
     error "security_key_init: ykman could not read the PIV application of the "\
 "key $device: $piv_info. nothing was changed." 1
-  local not_default=()
-  grep -qixF 'WARNING: Using default PIN!' <<< "$piv_info" || not_default+=(pin)
-  grep -qixF 'WARNING: Using default PUK!' <<< "$piv_info" || not_default+=(puk)
-  grep -qixF 'WARNING: Using default Management key!' <<< "$piv_info" || \
-    not_default+=('management key')
+  local not_default=() defaults name
+  defaults=$(security_key_piv_defaults "$piv_info")
+  for name in pin puk 'management key'; do
+    grep -qxF -- "$name" <<< "$defaults" || not_default+=("$name")
+  done
   if [ ${#not_default[@]} -ne 0 ]; then
     local list=$(printf '%s, ' "${not_default[@]}")
     local nl=$'\n'

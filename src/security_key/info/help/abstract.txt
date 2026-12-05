@@ -1,9 +1,18 @@
-The security key info command displays the status of all PIV slots on a connected
-YubiKey, including certificate details and private key presence.
+The security key info command displays the status of the PIV application of
+a connected YubiKey: its PIN and PUK tries, and every slot that holds a key or
+a certificate.
 
-For each populated slot, it shows the certificate subject, expiration date, and
-whether a private key is present. This is useful for verifying YubiKey contents
-and diagnosing issues with key storage.
+The PIV section starts with the PIN and PUK tries left, warns when the PIN,
+PUK or management key is still the factory default (naming init), and names
+unblock_pin when the PIN is blocked, or reset when the PUK is blocked too.
+Then it lists the slots 9a, 9c, 9d, 9e and 82 to 95 that hold a key or a
+certificate, each labelled with the sca entities configured for it. For each
+one it shows the certificate subject, expiration date and algorithm (or that
+there is none), whether a key is present with its algorithm, and its PIN and
+touch policies. The key and policies are read with ykman from firmware 5.3
+on; older firmware shows "(not reported by this firmware)". This is useful
+for verifying YubiKey contents, checking that a configured PIN or touch
+policy took effect, and diagnosing a blocked PIN.
 
 After the PIV slots it shows what is set up on the key's other applications,
 read with ykman:
@@ -22,7 +31,8 @@ PIN is set, or otp_chalresp setup when slot 2 is empty. An application that
 is disabled or not available on the key is reported as such.
 
 It asks for no PIN and changes nothing on the key. Without ykman, only the
-PIV slots are shown, and one line names sca install --yubikey-support.
+PIN tries and the PIV slots with a certificate are shown, and lines name
+sca install --yubikey-support.
 Without the PIV tools (yubico-piv-tool, opensc-tool), or on a key that has no
 PIV interface the PIV tools can reach (a Security Key series key, or CCID
 turned off), the PIV section says why it was not read, the key is picked with

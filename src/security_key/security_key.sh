@@ -412,6 +412,20 @@ warn_yubikey_touch_expected() {
     "confirm usage of the $entity key."
 }
 ################################################################################
+# prints which PIV values are still the factory defaults, one per line: pin,
+# puk, management key. ykman piv info warns for each one that is, reading it
+# from the key's metadata (firmware 5.3 and later), which spends no retries;
+# without the metadata it can't tell, and nothing is printed.
+#
+# parameters
+#   piv_info - the output of 'ykman piv info'
+security_key_piv_defaults() {
+  grep -qixF 'WARNING: Using default PIN!' <<< "$1" && echo pin
+  grep -qixF 'WARNING: Using default PUK!' <<< "$1" && echo puk
+  grep -qixF 'WARNING: Using default Management key!' <<< "$1" && echo 'management key'
+  return 0
+}
+################################################################################
 # the readers that hold a card, one per line: "<opensc reader number><TAB><name>"
 #
 # the reader NAME is carried alongside the number, not discarded: it is the only

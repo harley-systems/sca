@@ -96,42 +96,11 @@ security_key_info() {
     return 0
   fi
 
-  echo "YubiKey PIV Slot Information"
-  echo "============================"
-  echo ""
+  security_key_info_heading "YubiKey PIV Slot Information"
+  local serial="${selected_device%%$'\t'*}"
+  security_key_info_piv "$serial" "$status_output" "${reader_option[@]}"
 
-  # Slots to check (standard + first retired slot commonly used for CA)
-  local slots=("9a:PIV Authentication" "9c:Digital Signature" "9d:Key Management" "9e:Card Authentication" "82:Retired Key 1 (CA)")
-
-  for slot_info in "${slots[@]}"; do
-    local slot="${slot_info%%:*}"
-    local slot_name="${slot_info#*:}"
-
-    # Try to read certificate from slot
-    local cert_output
-    cert_output=$(yubico-piv-tool "${reader_option[@]}" -a read-certificate -s "$slot" 2>&1)
-
-    if echo "$cert_output" | grep -q "Failed\|error"; then
-      continue
-    fi
-
-    # Parse certificate details
-    local subject not_after key_algo
-    subject=$(echo "$cert_output" | openssl x509 -noout -subject -nameopt multiline 2>/dev/null | grep "commonName" | sed 's/.*= //')
-    [ -z "$subject" ] && subject=$(echo "$cert_output" | openssl x509 -noout -subject 2>/dev/null | sed 's/subject=//' | cut -c1-50)
-    not_after=$(echo "$cert_output" | openssl x509 -noout -enddate 2>/dev/null | sed 's/notAfter=//')
-    key_algo=$(echo "$cert_output" | openssl x509 -noout -text 2>/dev/null | grep "Public Key Algorithm" | head -1 | sed 's/.*: //')
-
-    echo "Slot $slot ($slot_name):"
-    echo "  Subject:   $subject"
-    echo "  Expires:   $not_after"
-    echo "  Algorithm: $key_algo"
-    echo ""
-  done
-
-  echo "Note: Use 'sca security_key verify <entity>' to test if private keys are present."
-
-  security_key_info_applications "${selected_device%%$'\t'*}"
+  security_key_info_applications "$serial"
 
   log_detailed "security_key_info: finished"
 }
@@ -169,6 +138,293 @@ security_key_info_applications() {
   security_key_info_openpgp "$serial" "$info"
   security_key_info_fido2 "$serial" "$info"
   security_key_info_otp "$serial" "$info"
+}
+################################################################################
+# the PIV section, after its heading: the PIN and PUK tries left, which of the
+# PIN, PUK and management key are still the factory defaults, what to run
+# when one is blocked, then every slot that holds a key or a certificate, with
+# its key and policies and the sca entities configured for it. it reads the
+# key with ykman piv info and piv keys info (stdin from /dev/null, always with
+# --device SERIAL) and yubico-piv-tool -a status and -a read-certificate (with
+# the key's --reader): nothing that takes a PIN or changes the key. without
+# ykman, or when ykman can't read PIV, it shows what yubico-piv-tool reads:
+# the PIN tries and the slots with a certificate.
+#
+# parameters
+#   serial    - the yubikey serial of the key PC/SC picked
+#   status    - the output of 'yubico-piv-tool -a status'
+#   reader... - the --reader option for yubico-piv-tool
+security_key_info_piv() {
+  local serial="$1" status="$2"
+  shift 2
+  local piv_info='' read_failed=''
+  if ! command -v ykman &> /dev/null; then
+    :
+  elif ! [[ "$serial" =~ ^[0-9]+$ ]]; then
+    read_failed="the key's serial could not be read with ykman (got '${serial}')"
+  elif ! piv_info=$(security_key_info_ykman "$serial" piv info && \
+      printf '%s' "$security_key_info_output"); then
+    read_failed=${piv_info#could not read: }
+    piv_info=''
+  fi
+
+  # keys: ykman lists the slots with a key, and piv keys info tells its
+  # policies (firmware 5.3 and later); old: ykman reads the key, but the
+  # firmware doesn't report keys; none: ykman didn't read it
+  local mode=none firmware=''
+  if [ -n "$piv_info" ]; then
+    mode=keys
+    firmware=$(security_key_info_value "$piv_info" "PIV version")
+    if [ -n "$firmware" ] && \
+        [ "$(printf '%s\n' 5.3.0 "$firmware" | sort -V | head -n 1)" != 5.3.0 ]; then
+      mode=old
+    fi
+  fi
+  local cert_slots slots
+  cert_slots=$(security_key_info_piv_slot_list "$status" '')
+  slots=$(security_key_info_piv_slot_list "$status" "$piv_info")
+  log_detailed "security_key_info_piv: mode=$mode firmware='$firmware' slots='$(printf '%s' "$slots" | tr '\n' ' ')'"
+
+  # the entities configured for each slot shown; the hints name the entity
+  # when there is only one
+  local slot labels=() entity='<entity>' named
+  for slot in $slots; do
+    labels+=("$(security_key_info_piv_entities "$serial" "$slot")")
+  done
+  named=$(printf '%s\n' "${labels[@]}" | sed 's/, /\n/g' | awk 'NF' | sort -u)
+  [ -n "$named" ] && [ "$(printf '%s\n' "$named" | wc -l)" -eq 1 ] && entity=$named
+
+  echo ""
+  [ -n "$read_failed" ] && echo "PIV details: could not read: $read_failed"
+  security_key_info_piv_summary "$serial" "$piv_info" "$status" "$entity"
+  if [ $mode = none ] && [ -z "$read_failed" ]; then
+    echo "PUK tries, default warnings, key-only slots and policies need ykman: "\
+"install it with sca install --yubikey-support"
+  fi
+
+  if [ -z "$slots" ]; then
+    echo ""
+    echo "No keys or certificates in the PIV slots."
+    return 0
+  fi
+  local i=0 label
+  for slot in $slots; do
+    label=${labels[i]}
+    i=$((i + 1))
+    echo ""
+    echo "Slot $slot ($(security_key_info_piv_slot_name "$slot"))${label:+ - $label}:"
+    if printf '%s\n' "$cert_slots" | grep -qxF -- "$slot"; then
+      security_key_info_piv_certificate "$slot" "$@"
+    else
+      echo "  Certificate: none"
+    fi
+    case $mode in
+      keys )
+        security_key_info_piv_slot_policy "$serial" "$slot" ;;
+      old )
+        echo "  Key:       (not reported by this firmware)"
+        echo "  Policies:  (not reported by this firmware)" ;;
+    esac
+  done
+}
+################################################################################
+# the PIN and PUK tries left, the values still at their factory defaults, and
+# what to run when the PIN or the PUK is blocked
+#
+# parameters
+#   serial   - the yubikey serial
+#   piv_info - the output of 'ykman piv info', or empty when ykman didn't
+#              read it: then the PIN tries come from yubico-piv-tool
+#   status   - the output of 'yubico-piv-tool -a status'
+#   entity   - the entity the suggested commands name, or '<entity>'
+security_key_info_piv_summary() {
+  local serial="$1" piv_info="$2" status="$3" entity="$4"
+  local device
+  device=$(security_key_info_device_arg "$serial")
+  local pin puk='' puk_left=''
+  if [ -n "$piv_info" ]; then
+    # "3/3" from firmware 5.3 on, a bare number before, with no PUK line:
+    # then ykman says only whether the PUK is blocked
+    pin=$(security_key_info_value "$piv_info" "PIN tries remaining")
+    puk=$(security_key_info_value "$piv_info" "PUK tries remaining")
+  else
+    pin=$(security_key_info_value "$status" "PIN tries left")
+  fi
+  local pin_left=${pin%%[!0-9]*}
+  echo "PIN tries left: $(security_key_info_piv_tries "$pin")"
+  if [ -n "$puk" ]; then
+    puk_left=${puk%%[!0-9]*}
+    echo "PUK tries left: $(security_key_info_piv_tries "$puk")"
+  elif [ -n "$piv_info" ]; then
+    if printf '%s\n' "$piv_info" | grep -qixF 'PUK is blocked'; then
+      puk_left=0
+      echo "PUK tries left: blocked"
+    else
+      echo "PUK tries left: (not reported by this firmware)"
+    fi
+  fi
+  log_detailed "security_key_info_piv_summary: pin='$pin' puk='$puk' puk_left='$puk_left'"
+
+  local defaults
+  defaults=$(security_key_piv_defaults "$piv_info")
+  if [ -n "$defaults" ]; then
+    local names=() name list
+    while IFS= read -r name; do
+      case "$name" in
+        pin|puk ) names+=("${name^^}") ;;
+        * ) names+=("$name") ;;
+      esac
+    done <<< "$defaults"
+    case ${#names[@]} in
+      1 ) echo "the ${names[0]} is still the factory default: set it with "\
+"sca security_key init$device $entity" ;;
+      2 ) echo "the ${names[0]} and ${names[1]} are still the factory defaults: "\
+"set them with sca security_key init$device $entity" ;;
+      * ) list=$(printf '%s, ' "${names[@]:0:${#names[@]}-1}")
+        echo "the ${list%, } and ${names[-1]} are still the factory defaults: "\
+"set them with sca security_key init$device $entity" ;;
+    esac
+  fi
+
+  if [ "$pin_left" = 0 ] && [ "$puk_left" = 0 ]; then
+    echo "the PIN and the PUK are blocked: only a PIV reset recovers the key, "\
+"and it erases every PIV key and certificate on it: sca security_key reset$device $entity"
+  elif [ "$pin_left" = 0 ]; then
+    echo "the PIN is blocked: unblock it with the PUK: sca security_key unblock_pin$device $entity"
+  elif [ "$puk_left" = 0 ]; then
+    echo "the PUK is blocked: if the PIN gets blocked too, only a PIV reset "\
+"recovers the key, and it erases every PIV key and certificate on it: "\
+"sca security_key reset$device $entity"
+  fi
+}
+################################################################################
+# prints the tries left as ykman or yubico-piv-tool give them: "3 of 3" for
+# "3/3", "blocked" for none left, the value as it is otherwise ("3", or
+# ykman's "15 or more")
+#
+# parameters
+#   tries - the value of the tries line
+security_key_info_piv_tries() {
+  local tries="$1"
+  case "$tries" in
+    '' ) echo "(could not parse them)" ;;
+    0 | 0/* ) echo "blocked" ;;
+    */* ) echo "${tries%%/*} of ${tries#*/}" ;;
+    * ) echo "$tries" ;;
+  esac
+}
+################################################################################
+# prints the PIV slots to show, one per line, lower case, in the order 9a, 9c,
+# 9d, 9e, 82 to 95: those yubico-piv-tool -a status lists a certificate in
+# ("Slot 9c:"), and those ykman piv info lists ("Slot 9C (SIGNATURE):"), which
+# from firmware 5.3 on includes the slots with a key and no certificate. the
+# attestation slot f9 is never shown.
+#
+# parameters
+#   status   - the output of 'yubico-piv-tool -a status'
+#   piv_info - the output of 'ykman piv info', or empty
+security_key_info_piv_slot_list() {
+  local found
+  found=$({
+    printf '%s\n' "$1" | sed -n 's/^Slot \([0-9A-Fa-f][0-9A-Fa-f]\):.*/\1/p'
+    printf '%s\n' "$2" | sed -n 's/^Slot \([0-9A-Fa-f][0-9A-Fa-f]\) .*/\1/p'
+  } | tr '[:upper:]' '[:lower:]')
+  local slot i
+  for slot in 9a 9c 9d 9e $(for ((i = 0x82; i <= 0x95; i++)); do printf '%x ' "$i"; done); do
+    printf '%s\n' "$found" | grep -qxF -- "$slot" && echo "$slot"
+  done
+  return 0
+}
+################################################################################
+# prints the name of a PIV slot: "Digital Signature" for 9c, "Retired Key N"
+# for the retired slots 82 (1) to 95 (20)
+#
+# parameters
+#   slot - the slot, lower case
+security_key_info_piv_slot_name() {
+  case "$1" in
+    9a ) echo "PIV Authentication" ;;
+    9c ) echo "Digital Signature" ;;
+    9d ) echo "Key Management" ;;
+    9e ) echo "Card Authentication" ;;
+    * ) echo "Retired Key $((0x$1 - 0x81))" ;;
+  esac
+}
+################################################################################
+# prints the sca entities whose key is configured for this slot of this key,
+# joined with ", " ("ca, user"), or nothing: those that use a yubikey, with
+# no security_key_id or this serial, and a pkcs11_id that maps to the slot
+#
+# parameters
+#   serial - the yubikey serial
+#   slot   - the slot, lower case
+security_key_info_piv_entities() {
+  local serial="$1" slot="$2"
+  local entity use type id pkcs11_id entity_slot found=''
+  for entity in ca subca user host service; do
+    use="${entity}_use_security_key"
+    type="${entity}_security_key_type"
+    id="${entity}_security_key_id"
+    pkcs11_id="${entity}_pkcs11_id"
+    [ "${!use:-}" = true ] || continue
+    [ "${!type:-yubikey}" = yubikey ] || continue
+    [ -z "${!id:-}" ] || [ "${!id}" = "$serial" ] || continue
+    entity_slot=$(map_pkcs11_id_to_yubikey_slot_id "${!pkcs11_id:-}" 2>/dev/null) || continue
+    [ "$entity_slot" = "$slot" ] || continue
+    found+="${found:+, }$entity"
+  done
+  printf '%s' "$found"
+}
+################################################################################
+# prints the subject, expiry and algorithm of the certificate in a slot, read
+# with yubico-piv-tool -a read-certificate, or why it could not be read
+#
+# parameters
+#   slot      - the slot, lower case
+#   reader... - the --reader option for yubico-piv-tool
+security_key_info_piv_certificate() {
+  local slot="$1"
+  shift
+  local cert_output
+  if ! cert_output=$(yubico-piv-tool "$@" -a read-certificate -s "$slot" 2>&1) || \
+      echo "$cert_output" | grep -q "Failed\|error"; then
+    echo "  Certificate: (could not read: $(security_key_info_last_line "$cert_output"))"
+    return 0
+  fi
+  local subject not_after key_algo
+  subject=$(echo "$cert_output" | openssl x509 -noout -subject -nameopt multiline 2>/dev/null | grep "commonName" | sed 's/.*= //')
+  [ -z "$subject" ] && subject=$(echo "$cert_output" | openssl x509 -noout -subject 2>/dev/null | sed 's/subject=//' | cut -c1-50)
+  not_after=$(echo "$cert_output" | openssl x509 -noout -enddate 2>/dev/null | sed 's/notAfter=//')
+  key_algo=$(echo "$cert_output" | openssl x509 -noout -text 2>/dev/null | grep "Public Key Algorithm" | head -1 | sed 's/.*: //')
+  echo "  Subject:   $subject"
+  echo "  Expires:   $not_after"
+  echo "  Algorithm: $key_algo"
+}
+################################################################################
+# prints whether a slot holds a key, with its algorithm, and its PIN and
+# touch policies, from ykman piv keys info (firmware 5.3 and later). "No key
+# stored" is a slot without a key; any other failure is shown and skipped.
+#
+# parameters
+#   serial - the yubikey serial
+#   slot   - the slot, lower case
+security_key_info_piv_slot_policy() {
+  local serial="$1" slot="$2"
+  local out
+  if ! out=$(security_key_info_ykman "$serial" piv keys info "$slot" && \
+      printf '%s' "$security_key_info_output"); then
+    case "$out" in
+      *"No key stored"* ) echo "  Key:       none" ;;
+      * ) echo "  Key:       ($out)" ;;
+    esac
+    return 0
+  fi
+  local algorithm pin touch
+  algorithm=$(security_key_info_value "$out" "Algorithm")
+  pin=$(security_key_info_value "$out" "PIN required for use" | tr '[:upper:]' '[:lower:]')
+  touch=$(security_key_info_value "$out" "Touch required for use" | tr '[:upper:]' '[:lower:]')
+  echo "  Key:       present${algorithm:+, $algorithm}"
+  echo "  Policies:  PIN ${pin:-(not reported)}, touch ${touch:-(not reported)}"
 }
 ################################################################################
 # prints the last non-empty line of the text

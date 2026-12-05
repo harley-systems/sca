@@ -246,6 +246,36 @@ sca security_key get_crt subca
 yubico-piv-tool -a read-certificate -s 9c
 ```
 
+The PIV section of `sca security_key info` starts with the PIN and PUK tries
+left, and names what to run next: `sca security_key init` while the PIN, PUK
+or management key is still the factory default,
+`sca security_key unblock_pin` for a blocked PIN, and `sca security_key reset`
+when the PUK is blocked too (a reset erases every PIV key and certificate).
+Then it lists every slot that holds a key or a certificate (9a, 9c, 9d, 9e
+and the retired slots 82 to 95), each labelled with the sca entities
+configured for it:
+
+```
+Slot 9c (Digital Signature) - subca:
+  Subject:   MyCompany SubCA - admin
+  Expires:   Jan 21 19:16:13 2036 GMT
+  Algorithm: rsaEncryption
+  Key:       present, RSA2048
+  Policies:  PIN once, touch always
+
+Slot 95 (Retired Key 20):
+  Certificate: none
+  Key:       present, ECCP256
+  Policies:  PIN never, touch never
+```
+
+The `Policies:` line shows whether a `yubikey_pin_policy` or
+`yubikey_touch_policy` set with `sca config set` took effect on the key. The
+key and its policies are read with ykman, from firmware 5.3 on; older
+firmware shows `(not reported by this firmware)`. Without ykman, only the
+PIN tries and the slots with a certificate are shown. Nothing asks for the
+PIN or spends a try.
+
 After the PIV slots, `sca security_key info` shows the rest of the key:
 
 - **OpenPGP:** the PIN tries left (user, reset code, admin), which slots hold
