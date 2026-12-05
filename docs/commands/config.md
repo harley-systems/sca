@@ -106,8 +106,10 @@ config_options:
 create_options:
 
   -h, --help              - print this help
-  -r, --recreate          - recreate any existing files by backing them up and
-                            recreating from default
+  -r, --recreate          - recreate any existing files from the defaults.
+                            each existing file is first backed up to
+                            <file>.<n>.bak, and a 'backed up <file> to
+                            <file>.<n>.bak' line says where it went
 
 allowed values for the entity are:
 

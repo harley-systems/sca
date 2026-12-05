@@ -50,8 +50,7 @@ config_create() {
   else
     # otherwise use existing or recreate depending on recreate flag
     if [ $recreate = true ]; then
-      log_detailed "config_create: backing up the existing config file '${config_file}' to '${config_file}.${random_number}.bak'."
-      mv "${config_file}" "${config_file}.${random_number}.bak"
+      config_create_backup "${config_file}" "${random_number}"
       echo "${sca_config_content}" > "${config_file}"
     else
       log_detailed "config_create: found existing configuration file ${config_file}. will use it."
@@ -68,8 +67,7 @@ config_create() {
     echo "${sca_conventions_content}" > "${conventions_file}"
   else
     if [ $recreate = true ]; then
-      log_detailed "config_create: backing up the exising conventions file '${conventions_file}' to '${conventions_file}.${random_number}.bak'."
-      mv "${conventions_file}" "${conventions_file}.$random_number.bak"
+      config_create_backup "${conventions_file}" "${random_number}"
       echo "${sca_conventions_content}" > "${conventions_file}"
     else
       log_detailed "config_create: found existing conventions file ${conventions_file}. will use it."
@@ -88,7 +86,7 @@ config_create() {
     echo "${sca_config_content}" > "${openssl_template_file}"
   else
     if [ $recreate = true ]; then
-      mv "${openssl_template_file}" "${openssl_template_file}.$random_number.bak"
+      config_create_backup "${openssl_template_file}" "${random_number}"
       echo "${sca_config_content}" > "${openssl_template_file}"
     else
       sca_config_content=$(<"${openssl_template_file}")
@@ -157,6 +155,18 @@ ____EOM
   done
 
   log_detailed "config_create: finish (entity='${entity}')"
+}
+################################################################################
+# moves an existing config file aside to <file>.<suffix>.bak before
+# config create --recreate writes the default over it, and tells the user
+# where it went. stops, leaving the file as it was, if the move fails
+config_create_backup() {
+  local file="$1"
+  local backup="$1.$2.bak"
+  log_detailed "config_create: backing up the existing file '${file}' to '${backup}'."
+  mv "${file}" "${backup}" \
+    || error "could not back up '${file}' to '${backup}'. it was not recreated." 1
+  echo "backed up ${file} to ${backup}"
 }
 ################################################################################
 # sets the pkcs11 library *_default lines in sca_config_content to the
