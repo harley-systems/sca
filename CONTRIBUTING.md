@@ -448,6 +448,17 @@ They need the network:
 These are meant for a scheduled or manually started CI job on the self-hosted
 runner, not for every pull request.
 
+`make check` runs the software-key OpenPGP tests
+(`tests/test_security_key_openpgp_*.sh`) with whatever gpg is on `PATH`, and parts
+of them skip without one. `make check-gnupg` runs them under each GnuPG release
+sca supports: 2.2 (`debian:bookworm`) and 2.4 (`debian:trixie`), one
+unprivileged Docker container each, as a normal user. It needs Docker and the
+network (the images, and `gnupg make git` from apt every run); no
+`--privileged`, volumes or YubiKey. It prints `PASS`/`FAIL` per test and image
+with the GnuPG version, and fails if a test fails, skips for lack of gpg or
+gives no result. `make check-gnupg GNUPG_IMAGES=debian:bookworm` runs one image.
+Run it after changing an `openpgp_*` command.
+
 ## Moving the pinned ROCK64 image
 
 `sca init sca_usb_stick --board rock64` uses only the Armbian image pinned in

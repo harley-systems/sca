@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-gnupg integration docs docs-check
 
 all: sca
 
@@ -390,6 +390,12 @@ check-ubuntu-key: sca
 # integration: build the sca usb stick image from a real ubuntu iso.
 integration: sca
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/run.sh
+
+# check-gnupg: the software-key openpgp tests under GnuPG 2.2 and 2.4, one
+# unprivileged docker container per image (it builds sca there, not here).
+GNUPG_IMAGES ?= debian:bookworm debian:trixie
+check-gnupg:
+	GNUPG_IMAGES="$(GNUPG_IMAGES)" ./tests/integration/gnupg.sh
 
 # Live check, not part of 'check': fails when the pinned armbian image of the
 # rock64 is gone from its github release, or its size or sha256 digest there
