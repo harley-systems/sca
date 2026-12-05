@@ -199,14 +199,18 @@ appliance_root_medium() {
     * ) echo "mmc-$(printf '%s' "$appliance_root_mmc_type" | tr '[:upper:]' '[:lower:]')" ;;
   esac
 }
-# every rtc, one per line: "<rtcN> <name> hctosys=<0|1>"
+# every rtc, one per line: "<rtcN> <name> hctosys=<0|1> time=<HH:MM:SS>".
+# time=unreadable when the rtc holds no valid time: rtc-ds1307 refuses to
+# read a DS3231 whose oscillator stopped (no cell, or never set) until the
+# time is written once
 appliance_gather_rtcs() {
-  local rtc name hctosys
+  local rtc name hctosys time
   for rtc in "$(appliance_path /sys/class/rtc)"/rtc*; do
     [ -e "$rtc" ] || continue
     name=$(cat "$rtc/name" 2>/dev/null)
     hctosys=$(cat "$rtc/hctosys" 2>/dev/null)
-    echo "$(basename "$rtc") ${name:-?} hctosys=${hctosys:-?}"
+    time=$(cat "$rtc/time" 2>/dev/null)
+    echo "$(basename "$rtc") ${name:-?} hctosys=${hctosys:-?} time=${time:-unreadable}"
   done
 }
 # the ntp state from timedatectl: sets appliance_ntp, appliance_ntp_synced and

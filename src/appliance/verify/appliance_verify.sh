@@ -141,20 +141,48 @@ appliance_verify_root() {
   return 0
 }
 # rtc0 is the profile's battery-backed clock, and the kernel sets the time
-# from it. when it is not, every rtc is listed: a PMIC clock holding rtc0 is
-# the usual reason.
+# from it. otherwise the detail names the remedy, for the first of:
+#   - the clock holds no valid time: it was never set, or lost its cell
+#   - it is rtc0, but the kernel did not set the time from it at this boot
+#   - it is not rtc0: a PMIC clock holds rtc0, the alias overlay is missing
+#   - there is no such clock: its I2C bus is off, or it is not wired
+# the last two list every rtc.
 appliance_verify_rtc() {
   local platform=$1
   local rtc_name=$(appliance_profile_get "$platform" rtc_name)
+  local rtcs=$(appliance_gather_rtcs)
+  local rtc_list=$(printf '%s\n' "$rtcs" | paste -sd ';' - | sed 's/;/; /g')
   local rtc0=$(appliance_path /sys/class/rtc/rtc0)
   local name=$(cat "$rtc0/name" 2>/dev/null)
   local hctosys=$(cat "$rtc0/hctosys" 2>/dev/null)
-  if [ -n "$name" ] && printf '%s\n' "$name" | grep -qE -- "$rtc_name" && [ "$hctosys" = 1 ]; then
+  local rtc0_matches=false
+  [ -n "$name" ] && printf '%s\n' "$name" | grep -qE -- "$rtc_name" && rtc0_matches=true
+  if [ $rtc0_matches = true ] && [ "$hctosys" = 1 ]; then
     detail="${name%% *} is rtc0, hctosys=1"
     return 0
   fi
-  local rtcs=$(appliance_gather_rtcs | paste -sd ';' - | sed 's/;/; /g')
-  detail=${rtcs:-no rtc}
+  # the profile's clocks, "<rtcN> <driver>", in the order of appliance_gather_rtcs
+  local line rtc rtc_device rtc_driver matching='' unset=''
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    rtc=${line%% *}
+    rtc_device=$(cat "$(appliance_path "/sys/class/rtc/$rtc")/name" 2>/dev/null)
+    if [ -z "$rtc_device" ] || ! printf '%s\n' "$rtc_device" | grep -qE -- "$rtc_name"; then
+      continue
+    fi
+    rtc_driver="$rtc ${rtc_device%% *}"
+    matching=${matching:-$rtc_driver}
+    [[ "$line" == *" time=unreadable" ]] && unset=${unset:-$rtc_driver}
+  done <<< "$rtcs"
+  if [ -n "$unset" ]; then
+    detail="${unset#* } (${unset%% *}) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot"
+  elif [ $rtc0_matches = true ]; then
+    detail="${name%% *} is rtc0, but the kernel did not set the time from it at this boot (hctosys=${hctosys:-?}): reboot"
+  elif [ -n "$matching" ]; then
+    detail="${matching#* } is ${matching%% *}, not rtc0: the alias overlay is missing (${rtc_list})"
+  else
+    detail="no rtc matches /${rtc_name}/: no battery-backed rtc, check its I2C bus and wiring (${rtc_list:-no rtc})"
+  fi
   return 1
 }
 # the clock the certificates' dates come from can be trusted, as far as the

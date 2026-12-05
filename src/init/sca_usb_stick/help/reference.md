@@ -53,8 +53,12 @@ image boots from a microSD card as written; booting it from a USB stick needs
 U-Boot in the board's SPI flash first, see
 [USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
+the DS3231 RTC brought up as the `rock64` platform profile says (I2C0 enabled,
+and the overlay that makes it `rtc0`, compiled on the build host with `dtc`),
 `fake-hwclock` masked, a persistent journal, `armbian-ramlog` disabled and the
 RTC kept in UTC.
+After the first boot, set the clock once and run `sudo sca appliance verify`:
+see [Required setup steps](../air-gapped-appliance.md#required-setup-steps-set-the-clock-once-then-verify).
 `--test-image` and `--include-apt-mirror` are not supported with it.
 
 ```bash

@@ -41,8 +41,10 @@ install_options:
                                   -x leaves these out.
   -u, --usb-stick-tools         - installs the usb stick builder tools
                                   (xorriso, squashfs-tools, apt-mirror,
-                                  qemu-system-x86, qemu-utils), needed by
-                                  sca init sca_usb_stick and sca test.
+                                  qemu-system-x86, qemu-utils, and
+                                  device-tree-compiler for an arm board's
+                                  image), needed by sca init sca_usb_stick
+                                  and sca test.
                                   online, x86_64 Ubuntu/Debian hosts only;
                                   skipped with the reason elsewhere
   -n, --dry-run                 - print which packages are already installed

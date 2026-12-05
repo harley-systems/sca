@@ -106,7 +106,10 @@ skipped:
   root      - the root file system is on one of the profile's root media: a
               USB disk, or on a ROCK64 its eMMC module; not a microSD card
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
-              from it at boot (hctosys=1)
+              from it at boot (hctosys=1). a failure names its remedy: a
+              clock that holds no valid time needs setting once
+              (timedatectl set-time, then reboot); one that is not rtc0
+              needs the alias overlay; a missing one, its I2C bus or wiring
   rtc time  - rtc0's time can be read, the RTC holds UTC and not local time,
               the time is not before the date of the source sca was built
               from, and rtc0 is within 120s of the system time
@@ -126,6 +129,9 @@ row names whichever of the two is missing. Run verify again after a power cut.
 Every check runs, even after one fails. The exit status is non-zero if any
 check fails, so verify can be used from a script. The power cut check reads the
 kernel log: run verify with sudo, or as a member of the systemd-journal group.
+
+Run verify on every new appliance before it is closed up, after setting the
+clock once and rebooting: setup is not finished until every row passes.
 
 The platform is detected from the device tree or, on a platform without one
 (x86), from the machine's architecture; --platform names it instead. A profile
@@ -160,7 +166,15 @@ $ sca appliance verify
 appliance verify: 2 check(s) failed
 ```
 
-The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. A root on the ROCK64's eMMC module, written with `sca init sca_usb_stick --write`, passes as `(mmc, eMMC)`: verify tells the two apart by the kernel's MMC device type, not by the transport. `rtc time` fails because the RTC holds local time, as `timedatectl set-local-rtc 1` leaves it: run `sudo timedatectl set-local-rtc 0`, then set the clock ([Setting the clock](../air-gapped-appliance.md#47-setting-the-clock)). When `rtc` fails, its row lists every RTC with its name and `hctosys`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row.
+The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. A root on the ROCK64's eMMC module, written with `sca init sca_usb_stick --write`, passes as `(mmc, eMMC)`: verify tells the two apart by the kernel's MMC device type, not by the transport. `rtc time` fails because the RTC holds local time, as `timedatectl set-local-rtc 1` leaves it: run `sudo timedatectl set-local-rtc 0`, then set the clock ([Setting the clock](../air-gapped-appliance.md#47-setting-the-clock)). When `rtc` fails, its row names the remedy. A DS3231 that was never set (or lost its cell) holds no valid time, and needs setting once:
+
+```bash
+$ sudo sca appliance verify
+  ...
+  rtc       rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot FAIL
+```
+
+Right after that set, before the reboot, the row says `reboot`. When the DS3231 is not `rtc0` (the alias overlay is missing) or not there at all (its I2C bus is off or it is not wired), the row lists every RTC with its name, `hctosys` and `time`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row. See [Required setup steps](../air-gapped-appliance.md#required-setup-steps-set-the-clock-once-then-verify): verify must pass before the appliance is closed up.
 
 On a board whose journal does not remember the previous boot, the `power cut` row has nothing to compare and reads `skipped`, which is neither a pass nor a failure:
 
