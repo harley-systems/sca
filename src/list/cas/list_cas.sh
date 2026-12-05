@@ -23,7 +23,7 @@ list_cas() {
 
   log_detailed "list_cas: start (ca_files_folder=${ca_files_folder},output_format=${output_format})"
 
-  local parent_folder=$(dirname ${ca_files_folder})
+  local parent_folder=$(dirname "${ca_files_folder}")
   if [ -d "${parent_folder}" ]; then
     case $output_format in
       ids)
@@ -31,7 +31,7 @@ list_cas() {
         ;;
       wide)
         echo -e "name\tcaps_name"
-        echo "$(ls -d ${parent_folder}/*/| xargs -n 1 basename | xargs -n 1 -I {} sca -c $config_file config get ca {} | sed -e 's/^"//g' | sed -e 's/"$//g' )" | sed -e 's/" "/\t/g'
+        list_wide ca '\t' "${parent_folder}" || return
         ;;
       *)
         error "output format not supported." 1
