@@ -179,7 +179,6 @@ sca export crt_pub_ssh user
 ### VPN Server
 
 ```bash
-sca config set service vpn-server
 sca config set host router
 
 sca create key host
@@ -189,11 +188,21 @@ sca approve host
 
 ### Deploy to Router
 
+`approve` already wrote `~/.sca/transfer/<ca>-<subca>-router-crt.pem.tgz`,
+which holds the certificates of the router, its sub-CA and its root CA, but not
+the router's private key. Copy the files from the key store instead, over a
+secure channel such as `scp`:
+
 ```bash
-# Copy certificates to router
-scp ~/.sca/keys/sb/harley/vpn-server/*-crt.pem root@router:/etc/ipsec.d/certs/
-scp ~/.sca/keys/sb/harley/vpn-server/*-key.pem root@router:/etc/ipsec.d/private/
-scp ~/.sca/keys/sb/sb-ca-crt.pem root@router:/etc/ipsec.d/cacerts/
+# Router certificate and private key
+scp ~/.sca/keys/<ca>/<subca>/hosts/router/<ca>-<subca>-router-crt.pem \
+    root@router:/etc/ipsec.d/certs/
+scp ~/.sca/keys/<ca>/<subca>/hosts/router/private/<ca>-<subca>-router-key.pem \
+    root@router:/etc/ipsec.d/private/
+# Root CA and sub-CA certificates, so strongSwan can build the chain
+scp ~/.sca/keys/<ca>/<ca>-ca-crt.pem \
+    ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem \
+    root@router:/etc/ipsec.d/cacerts/
 ```
 
 Or use Ansible:
@@ -587,7 +596,7 @@ sca revoke subca
 sca create crl subca
 
 # Distribute CRL to services
-scp ~/.sca/keys/<ca>/<subca>/<subca>-crl.pem root@router:/etc/ipsec.d/crls/
+scp ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crl.pem root@router:/etc/ipsec.d/crls/
 ```
 
 ---
