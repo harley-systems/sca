@@ -550,8 +550,10 @@ a deck of cards in footprint, and three decks thick.
 
 ![The assembled appliance: a ROCK64 in its closed Pine64 case, with power, HDMI and USB cables attached](photos/appliance-assembled.jpg)
 
-*The assembled appliance, closed. In service it has neither the HDMI cable nor
-a network cable: the console and the USB stick are all it needs.*
+*The assembled appliance, closed, with the three cables it is used over: the
+angled barrel connector is power, and the HDMI and the USB-C go to a monitor
+and to a hub with a keyboard and a mouse — together, the console. There is no
+network cable, and in service there is none.*
 
 ### 4.6 Persistent journal
 
