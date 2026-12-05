@@ -209,25 +209,49 @@ appliance_gather_rtcs() {
     echo "$(basename "$rtc") ${name:-?} hctosys=${hctosys:-?}"
   done
 }
-# the ntp state from timedatectl: sets appliance_ntp and appliance_ntp_synced,
-# or appliance_ntp_error and returns 1
+# the ntp state from timedatectl: sets appliance_ntp, appliance_ntp_synced and
+# appliance_local_rtc (yes when the rtc holds local time, empty when timedatectl
+# does not say), or appliance_ntp_error and returns 1. a missing LocalRTC is not
+# an error here: only the rtc time check needs it.
 appliance_gather_ntp() {
-  appliance_ntp='' appliance_ntp_synced='' appliance_ntp_error=''
+  appliance_ntp='' appliance_ntp_synced='' appliance_local_rtc='' appliance_ntp_error=''
   local output
   if ! command -v timedatectl >/dev/null 2>&1; then
     appliance_ntp_error="timedatectl not found"
     return 1
   fi
-  if ! output=$(timedatectl show -p NTP -p NTPSynchronized 2>&1); then
+  if ! output=$(timedatectl show -p NTP -p NTPSynchronized -p LocalRTC 2>&1); then
     appliance_ntp_error="timedatectl failed: $(printf '%s' "$output" | head -n 1)"
     return 1
   fi
   appliance_ntp=$(printf '%s\n' "$output" | sed -n 's/^NTP=//p')
   appliance_ntp_synced=$(printf '%s\n' "$output" | sed -n 's/^NTPSynchronized=//p')
+  appliance_local_rtc=$(printf '%s\n' "$output" | sed -n 's/^LocalRTC=//p')
   if [ -z "$appliance_ntp_synced" ]; then
     appliance_ntp_error="timedatectl did not report NTPSynchronized"
     return 1
   fi
+  return 0
+}
+# the time rtc0 holds and the system time, both in seconds since the epoch,
+# and the earliest time a correct clock can show: the date of the source sca
+# was built from. sets appliance_rtc_epoch (or appliance_rtc_error and returns
+# 1), appliance_now_epoch and appliance_source_epoch.
+#
+# reading since_epoch goes to the clock itself, so it fails when the clock has
+# lost its time: rtc-ds1307 returns EINVAL while the DS3231's oscillator-stop
+# flag is set, after a flat cell or before the clock was ever set.
+appliance_gather_rtc_time() {
+  appliance_rtc_epoch='' appliance_rtc_error=''
+  appliance_source_epoch=@@@SOURCE EPOCH@@@
+  appliance_now_epoch=$(date -u +%s)
+  local output
+  if ! output=$(cat "$(appliance_path /sys/class/rtc/rtc0/since_epoch)" 2>&1) \
+      || ! [[ "$output" =~ ^[0-9]+$ ]]; then
+    appliance_rtc_error="rtc0 since_epoch: $(printf '%s' "${output:-empty}" | head -n 1)"
+    return 1
+  fi
+  appliance_rtc_epoch=$output
   return 0
 }
 # the state of a systemd unit as systemctl is-enabled reports it, or

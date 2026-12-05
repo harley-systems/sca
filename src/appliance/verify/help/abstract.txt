@@ -8,6 +8,9 @@ skipped:
               USB disk, or on a ROCK64 its eMMC module; not a microSD card
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
               from it at boot (hctosys=1)
+  rtc time  - rtc0's time can be read, the RTC holds UTC and not local time,
+              the time is not before the date of the source sca was built
+              from, and rtc0 is within 120s of the system time
   clock     - the time is not synchronised from the network by NTP
   hwclock   - fake-hwclock, which can walk the clock backwards at boot, is
               masked
