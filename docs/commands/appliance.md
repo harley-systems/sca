@@ -66,8 +66,9 @@ the root device and its transport, the NTP state, the time (whether the RTC
 holds local time, the time rtc0 holds or why it cannot be read, the system
 time, and the earliest time the clock can show: the date of the source sca was
 built from), the state of each unit the profile wants masked, the raw value of
-the platform's boot probe, the commit of the running sca, and the commit and
-build time of the sca the image was built with, from /opt/sca/build-info.
+the platform's boot probe, the version and commit of the running sca, and the
+version, commit and build time of the sca the image was built with, from
+/opt/sca/build-info.
 
 It always exits 0, which makes it the command to run when verify fails. When
 no profile matches the platform, the platform-independent facts are still

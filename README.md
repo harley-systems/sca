@@ -112,6 +112,7 @@ either route works, and so does running `build/sca.sh` without installing.
 | Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
 | sudo with a touch (pam_u2f) | `-k` | `sca security_key fido2_login register` | [sudo with a touch](docs/yubikey.md#sudo-with-a-touch) | none: registering needs a touch |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
+| TOTP two-factor codes (OATH), on a key and its backup | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key oath add --device SERIAL --backup-device SERIAL NAME` | [TOTP codes](docs/yubikey.md#totp-codes) | [`oath.sh`](tests/hw/oath.sh) |
 
 `sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems
 `sca install` isn't supported: install the packages from the
@@ -230,6 +231,7 @@ and exports the bundle.
 | `install` | Install prerequisites |
 | `completion` | Shell completion scripts |
 | `scrub_log` | Redact PINs and keys from logs written by older versions |
+| `version` | Show which sca this is, for a bug report |
 | `test` | Check that sca and its tools work, on the host and air-gapped |
 
 Run `sca <command> --help` for detailed usage.

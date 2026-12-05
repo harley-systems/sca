@@ -1,0 +1,36 @@
+add_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey to add the account to, required when
+                            more than one is attached, and with --backup-device
+  --backup-device SERIAL  - add the same account to this second key too, then
+                            check that both give the same code
+  --issuer NAME           - the issuer (the service, e.g. GitHub). it replaces
+                            the one in an otpauth:// URI
+  --touch                 - require a touch for every code. without it, no
+                            touch is required
+  --secret-file FILE      - read the base32 secret, or the otpauth:// URI, from
+                            FILE. without it, it is typed at the terminal,
+                            hidden
+  -f, --force             - replace an account of the same name. its old
+                            secret is lost on that key
+
+list_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+code_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+delete_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+  -f, --force             - delete without asking. required when stdin is not
+                            a terminal

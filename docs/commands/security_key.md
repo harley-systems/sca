@@ -36,6 +36,7 @@ The security key command is one of the following:
   id        - retrieving ids of the currently inserted security key
   info      - show the status of every PIV slot on the security key
   init      - first time initialization of security_key
+  oath      - add TOTP accounts to a key and its backup; list them, show codes, delete
   openpgp_change_pin - change the OpenPGP user PIN, admin PIN or reset code
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
@@ -73,6 +74,7 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
+- `oath`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `add --backup-device SERIAL` also writes to a second key, which must be attached and differ from `--device`; `--device` is then required.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
 
 ```bash
@@ -97,6 +99,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
 - [info](#sca-security_key-info) - show the status of every PIV slot on the security key
 - [init](#sca-security_key-init) - first time initialization of security_key
+- [oath](#sca-security_key-oath) - add TOTP accounts to a key and its backup; list them, show codes, delete
 - [openpgp_change_pin](#sca-security_key-openpgp_change_pin) - change the OpenPGP user PIN, admin PIN or reset code
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
@@ -1140,6 +1143,113 @@ sca security_key verify --device 23456789 subca
 ```
 
 **Important:** Save the generated credentials! You'll need the PUK if you forget your PIN.
+
+---
+
+## sca security_key oath
+
+```text
+The security key oath command help
+
+The security key oath command keeps TOTP accounts, the six-digit two-factor
+codes websites ask for, in the OATH application of a YubiKey, and on a backup
+key. It needs no sca configuration, only ykman (sca install --yubikey-support).
+
+add reads the secret, either base32 or a whole otpauth:// URI (what a QR code
+holds), from the terminal without echoing it, or from --secret-file. It is
+never taken from an option value, and never appears on a command line, in the
+sca log or in the output: it reaches ykman on stdin. --backup-device adds the
+same account to a second key in the same run, and then checks that both keys
+give the same code. Without a backup key, losing the key locks you out of
+every account on it. add refuses an account that exists on either key unless
+-f is given. Only TOTP is supported: HOTP counters on two keys drift apart.
+
+list shows the accounts on a key. code prints the current codes of all of
+them (accounts that need a touch are shown without a code), or of the one
+NAME. delete removes one account, after asking on the terminal unless -f is
+given. NAME must match an account exactly.
+
+If the OATH application has a password, sca never handles it: ykman asks for
+it on the terminal, so a terminal is needed. With more than one YubiKey
+attached, choose one with --device SERIAL.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] oath add [<add_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath list [<list_options>]
+sca [<sca_options>] security_key [<security_key_options>] oath code [<code_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath delete [<delete_options>] NAME
+
+  NAME - the account, as 'oath list' shows it ([ISSUER:]NAME). for add, the
+         name without the issuer; optional with an otpauth:// URI that names
+         the account
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+add_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey to add the account to, required when
+                            more than one is attached, and with --backup-device
+  --backup-device SERIAL  - add the same account to this second key too, then
+                            check that both give the same code
+  --issuer NAME           - the issuer (the service, e.g. GitHub). it replaces
+                            the one in an otpauth:// URI
+  --touch                 - require a touch for every code. without it, no
+                            touch is required
+  --secret-file FILE      - read the base32 secret, or the otpauth:// URI, from
+                            FILE. without it, it is typed at the terminal,
+                            hidden
+  -f, --force             - replace an account of the same name. its old
+                            secret is lost on that key
+
+list_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+code_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+delete_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+  -f, --force             - delete without asking. required when stdin is not
+                            a terminal
+```
+
+**What it does:**
+- `add`: reads a base32 secret or an `otpauth://totp/` URI (from the terminal, hidden, or `--secret-file`), checks it, and runs `ykman oath accounts add -o TOTP` with the secret on stdin. A URI's label, `issuer`, `algorithm` (SHA1, SHA256, SHA512), `digits` (6, 7, 8) and `period` are used; `NAME` and `--issuer` override them. HOTP URIs are refused
+- `add --backup-device`: writes the account to the `--device` key, then to the backup key, and compares their codes (once more in the next period if they differ)
+- `add` refuses an account that already exists on either key unless `-f` is given, and refuses a `[ISSUER:]NAME` longer than the 64 bytes a YubiKey allows
+- `list`: `ykman oath accounts list`; `code`: `ykman oath accounts code`, or one account's code; `delete`: `ykman oath accounts delete` after confirmation (`-f` without a terminal)
+- `code NAME` and `delete NAME` act only on an account named exactly `NAME`, even when another name contains it
+- An account with a period other than 30 s is stored and listed as `PERIOD/[ISSUER:]NAME` (e.g. `60/GitHub:alice`). `code` and `delete` take either form; `add` refuses an existing account by that stored name
+- The secret and the URI reach ykman on stdin only: never on a command line, in `~/.sca/log` (even with `-d`) or in the output. No mode needs `sca config`
+- An OATH password is left to ykman, which asks on the terminal; without a terminal sca refuses
+
+**Example:**
+```bash
+sca install --yubikey-support
+# paste the otpauth:// URI or the base32 secret when asked
+sca security_key oath add --device 12345678 --backup-device 87654321 \
+  --issuer GitHub alice
+sca security_key oath list --device 12345678
+sca security_key oath code --device 87654321 GitHub:alice
+sca security_key oath delete --device 12345678 GitHub:alice
+```
+
+See [TOTP codes](../yubikey.md#totp-codes).
 
 ---
 

@@ -1,0 +1,1 @@
+Show the version, commit and commit date of this sca

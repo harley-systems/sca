@@ -12,6 +12,7 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
+- `oath`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `add --backup-device SERIAL` also writes to a second key, which must be attached and differ from `--device`; `--device` is then required.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
 
 ```bash

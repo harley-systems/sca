@@ -284,8 +284,9 @@ before downloading anything. The host's own completion (`make deploy`'s
 the stick.
 
 **What the image records:** `/opt/sca/build-info` on the image holds the
-shipped sca's commit (`sca_commit`, with `-dirty` if the tree had uncommitted
-changes) and commit date, its sha256 and when the image was built
+shipped sca's version (`sca_version`, as `sca version` prints it), commit
+(`sca_commit`, with `-dirty` if the tree had uncommitted changes) and commit
+date, its sha256 and when the image was built
 (`image_built`, UTC). `sca appliance info` shows it on the running appliance.
 
 **YubiKey tools on ARM boards:** `-y` is always on for a board other than `pc`:

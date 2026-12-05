@@ -1,0 +1,21 @@
+The security key oath command keeps TOTP accounts, the six-digit two-factor
+codes websites ask for, in the OATH application of a YubiKey, and on a backup
+key. It needs no sca configuration, only ykman (sca install --yubikey-support).
+
+add reads the secret, either base32 or a whole otpauth:// URI (what a QR code
+holds), from the terminal without echoing it, or from --secret-file. It is
+never taken from an option value, and never appears on a command line, in the
+sca log or in the output: it reaches ykman on stdin. --backup-device adds the
+same account to a second key in the same run, and then checks that both keys
+give the same code. Without a backup key, losing the key locks you out of
+every account on it. add refuses an account that exists on either key unless
+-f is given. Only TOTP is supported: HOTP counters on two keys drift apart.
+
+list shows the accounts on a key. code prints the current codes of all of
+them (accounts that need a touch are shown without a code), or of the one
+NAME. delete removes one account, after asking on the terminal unless -f is
+given. NAME must match an account exactly.
+
+If the OATH application has a password, sca never handles it: ykman asks for
+it on the terminal, so a terminal is needed. With more than one YubiKey
+attached, choose one with --device SERIAL.

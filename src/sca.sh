@@ -18,6 +18,7 @@
 #       - approve
 #       - revoke
 #       - scrub_log
+#       - version
 #       - config
 #       - list
 #       - completion
@@ -164,7 +165,7 @@ exiting.
 
   local rc=0
   case "$verb" in
-    create|display|export|import|init|request|security_key|appliance|approve|revoke|scrub_log|config|list|completion|install|test)
+    create|display|export|import|init|request|security_key|appliance|approve|revoke|scrub_log|version|config|list|completion|install|test)
       shift
       # only the verb and the subcommand: the rest of argv can hold a secret
       # (export p12 -p <password>), and each subcommand logs what it parsed.
@@ -176,8 +177,8 @@ exiting.
       read -r -d '' message <<- ____EOM
 invalid value '$verb' for first argument - the command.
 supported commands are 'create' 'display' 'export' 'import' 'init' 'install'
-'request' 'security_key' 'appliance' 'approve' 'revoke' 'scrub_log' 'completion'
-'test'.
+'request' 'security_key' 'appliance' 'approve' 'revoke' 'scrub_log' 'version'
+'config' 'list' 'completion' 'test'.
 ____EOM
       error "$message" 1
       ;;
@@ -195,9 +196,10 @@ ____EOM
 #
 sca_needs_no_config() {
   case "$1" in
-    # install (the bootstrap command) and completion (only prints a script)
-    # need no configuration, whatever their options
-    config|scrub_log|appliance|install|completion ) return 0 ;;
+    # install (the bootstrap command), completion (only prints a script) and
+    # version (only prints the build stamps) need no configuration, whatever
+    # their options
+    config|scrub_log|appliance|install|completion|version ) return 0 ;;
   esac
   # with no subcommand the dispatcher prints its own message, and 'create'
   # as the subcommand (config create, security_key create...) needs none
@@ -207,7 +209,7 @@ sca_needs_no_config() {
     "security_key fido2_credentials"|\
     "security_key fido2_git"|"security_key fido2_init"|"security_key fido2_login"|\
     "security_key fido2_reset"|\
-    "security_key fido2_ssh"|\
+    "security_key fido2_ssh"|"security_key oath"|\
     "security_key openpgp_ssh"|\
     "security_key openpgp_git"|"security_key openpgp_key"|\
     "security_key openpgp_init"|"security_key openpgp_reset"|\
