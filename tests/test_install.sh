@@ -573,6 +573,10 @@ assert_eq 0 "${status}" "offline install without a network exits 0: ${output}"
 # ... and writes the bash completion, as the online install does
 assert_file_exists "$HOME/bin/sca_completion" "offline install writes ~/bin/sca_completion"
 bash -n "$HOME/bin/sca_completion" || fail "offline ~/bin/sca_completion is valid bash"
+# bash -n accepts an empty file: check it really registers the completion
+bash -c '. "$1" && complete -p sca' _ "$HOME/bin/sca_completion" 2>/dev/null \
+  | grep -q -- '-F _sca_complete sca' \
+  || fail "offline ~/bin/sca_completion registers the sca completion"
 [[ "${output}" == *"run . ~/bin/sca_completion"* ]] \
   || fail "offline install tells how to load the completion: ${output}"
 # --force rewrites a stale completion instead of deleting it
@@ -583,6 +587,7 @@ assert_file_exists "$HOME/bin/sca_completion" "offline install --force keeps ~/b
 ! grep -q '# stale' "$HOME/bin/sca_completion" \
   || fail "offline install --force rewrites ~/bin/sca_completion"
 bash -n "$HOME/bin/sca_completion" || fail "offline --force ~/bin/sca_completion is valid bash"
+[ -s "$HOME/bin/sca_completion" ] || fail "offline install --force writes a non-empty ~/bin/sca_completion"
 # without --force an installed sca is skipped and its completion left alone
 echo '# kept' > "$HOME/bin/sca_completion"
 output="$(sca install --air-gapped 2>&1)"
