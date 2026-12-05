@@ -22,11 +22,13 @@
 # /casper/<live layer>.sca.squashfs - a new layer on top of the live layer:
 #     - /etc/apt/              - configuring apt to use local apt-mirror (only
 #                                with --include-apt-mirror)
-#     - /etc/bash_completion.d/- adding sca completion, generated from ~/bin/sca
+#     - /etc/bash_completion.d/- adding sca completion, generated from the sca
+#                                running the build
 #     - /etc/ssl/              - adding sca configuration related files
 #     - /etc/profile.d/sca.sh  - installs sca on login, adds ~/bin/ to path,
 #                                runs sca test on start as needed
-#     - /opt/sca               - apt-mirror, packages, sca
+#     - /opt/sca               - apt-mirror, packages, sca (the sca running the
+#                                build), build-info (what sca it is, see add_sca)
 # /boot/grub/grub.cfg          - boots directly into the live session with the
 # /boot/grub/loopback.cfg        sca layer
 # /md5sum.txt                  - checksums of the changed files
@@ -100,6 +102,10 @@ init_sca_usb_stick() {
         ;;
     esac
   done
+
+  # an arm board is an sca appliance, which keeps its ca keys on a yubikey
+  # (docs/air-gapped-appliance.md), so its image always has the yubikey tools
+  [ "$board" != pc ] && yubikey_support=true
 
   # use ubuntu version id specified below for the offline environment on sca usb
   # stick
@@ -268,8 +274,8 @@ get_sca_iso_options_file() {
 }
 ################################################################################
 # prints what changes the content of the sca image, including the sca shipped
-# on it (~/bin/sca, by its sha256), one per line, in the form kept in the
-# options file. so an image built by another sca is not reused.
+# on it (the sca running the build, by its sha256), one per line, in the form
+# kept in the options file. so an image built by another sca is not reused.
 get_sca_iso_options() {
   local yubikey_support=$1
   local include_apt_mirror=$2
@@ -278,7 +284,7 @@ get_sca_iso_options() {
   echo "yubikey_support=${yubikey_support}"
   echo "include_apt_mirror=${include_apt_mirror}"
   echo "exclude_pkcs11_support=${exclude_pkcs11_support}"
-  echo "sca_sha256=$(sha256sum ~/bin/sca 2> /dev/null | cut -d ' ' -f 1)"
+  echo "sca_sha256=$(sha256sum "$(get_sca_script_file)" 2> /dev/null | cut -d ' ' -f 1)"
 }
 ################################################################################
 # reuses a sca image built by an earlier run. succeeds, printing the write
@@ -425,11 +431,20 @@ check_iso_image_tools() {
   fi
 }
 ################################################################################
-# fails unless ~/bin/sca, the sca shipped on the sca usb stick, is present. the
-# stick's sca completion is generated from it as well.
+# prints the file of the sca that is running, its symlinks resolved. that is
+# the sca shipped on the sca usb stick, whether it was run from ~/bin/sca,
+# build/sca.sh or another install, or sourced.
+get_sca_script_file() {
+  readlink -f "${BASH_SOURCE[0]}"
+}
+################################################################################
+# fails unless the sca that is running, the sca shipped on the sca usb stick,
+# is a file that can be read. it is not when sca was run from a pipe, e.g.
+# bash <(curl ...). the stick's sca completion is generated from it as well.
 check_sca_to_ship() {
-  if [ ! -f ~/bin/sca ] || [ ! -r ~/bin/sca ]; then
-    error "init sca_usb_stick: ~/bin/sca not found: the stick ships the sca installed in ~/bin. run 'make deploy' (default INSTALL_DIR) or 'sca install' first." 1
+  local sca_file=$(get_sca_script_file)
+  if [ ! -f "${sca_file}" ] || [ ! -r "${sca_file}" ]; then
+    error "init sca_usb_stick: the running sca (${BASH_SOURCE[0]}) is not a readable file: the stick ships the sca that builds it. run an installed sca ('make deploy' or 'sca install') or build/sca.sh." 1
   fi
 }
 ################################################################################
@@ -1526,8 +1541,12 @@ add_repos() {
 }
 ################################################################################
 # adds sca to live_filesystem_folder so it will be available in offline boot:
-# copies ~/bin/sca and the sca configuration, and generates the sca completion
-# from ~/bin/sca. fails the build if any of them cannot be added.
+# copies the sca that is running and the sca configuration, generates the sca
+# completion from that sca, and records what sca it is in /opt/sca/build-info
+# (key=value lines: sca_commit, sca_commit_date, sca_sha256 and image_built,
+# shown by sca appliance info). fails the build if any of them cannot be
+# added, if the copy differs from the running sca, or if the copy cannot run
+# appliance verify (an sca too old to check the appliance it is shipped on).
 #
 # parameters
 #   - live_filesystem_folder  - the location of the sca filesystem layer
@@ -1555,18 +1574,35 @@ add_sca() {
   local systemd_user_folder=${live_filesystem_folder}etc/systemd/user/
   sudo mkdir -p ${sca_config_folder} ${sca_bin_folder} ${sca_completion_folder} ${profile_folder} ${systemd_user_folder}
   if [ $? != 0 ]; then error "add_sca: could not create the sca folders in ${live_filesystem_folder}." 1; fi
-  sudo cp ~/bin/sca $sca_bin_folder
-  if [ $? != 0 ]; then error "add_sca: could not copy ~/bin/sca to ${sca_bin_folder}." 1; fi
+  # the sca running the build, not whatever sca happens to be in ~/bin, which
+  # may be months older than the one the image is built by
+  local sca_file=$(get_sca_script_file)
+  local sca_sha256=$(sha256sum "${sca_file}" 2> /dev/null | cut -d ' ' -f 1)
+  sudo cp "${sca_file}" ${sca_bin_folder}sca
+  if [ $? != 0 ]; then error "add_sca: could not copy ${sca_file} to ${sca_bin_folder}." 1; fi
+  local shipped_sha256=$(sha256sum ${sca_bin_folder}sca 2> /dev/null | cut -d ' ' -f 1)
+  if [ -z "${sca_sha256}" ] || [ "${shipped_sha256}" != "${sca_sha256}" ]; then
+    error "add_sca: the sca copied to ${sca_bin_folder}sca (sha256 ${shipped_sha256:-none}) is not the running sca ${sca_file} (sha256 ${sca_sha256:-none})." 1
+  fi
+  # the sca shipped must be able to check the appliance it is shipped on. only
+  # its help is run: verify itself would judge this build host, not the board
+  if ! bash ${sca_bin_folder}sca appliance verify --help > /dev/null 2>&1; then
+    error "add_sca: the sca shipped (${sca_file}, commit ${sca_commit}) cannot run 'sca appliance verify'. build the image with a current sca: run 'make' and use build/sca.sh, or 'make deploy'." 1
+  fi
   # the completion is generated from the sca shipped on the stick, so it matches
   # it whatever way sca was installed on this host (make deploy or sca install).
   # it is generated as the user, only the write runs as root.
   (
     set -o pipefail
-    bash ~/bin/sca completion bash | sudo tee ${sca_completion_folder}sca > /dev/null
+    bash ${sca_bin_folder}sca completion bash | sudo tee ${sca_completion_folder}sca > /dev/null
   )
   if [ $? != 0 ]; then
-    error "add_sca: could not generate the sca completion from ~/bin/sca into ${sca_completion_folder}sca." 1
+    error "add_sca: could not generate the sca completion from ${sca_file} into ${sca_completion_folder}sca." 1
   fi
+  printf 'sca_commit=%s\nsca_commit_date=%s\nsca_sha256=%s\nimage_built=%s\n' \
+    "${sca_commit}" "${sca_commit_date}" "${sca_sha256}" "$(date -u +%FT%TZ)" | \
+    sudo tee ${live_filesystem_folder}opt/sca/build-info > /dev/null
+  if [ $? != 0 ]; then error "add_sca: could not write ${live_filesystem_folder}opt/sca/build-info." 1; fi
   # copy only the configuration files, not the backups 'config create' leaves
   # next to them (*.bak, *.bak-<timestamp>)
   sudo cp ~/.sca/config/*.config ~/.sca/config/*.conventions ~/.sca/config/*.ini $sca_config_folder

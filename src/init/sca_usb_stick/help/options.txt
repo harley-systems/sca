@@ -22,7 +22,9 @@ sca_usb_stick_options:
   -y, --yubikey-support         - optional flag bundles the yubikey tools in
                                   the image and installs them along with sca:
                                   ykcs11, yubico-piv-tool, yubikey-manager
-                                  (ykman), gnupg and scdaemon.
+                                  (ykman), gnupg and scdaemon. always on for
+                                  a board other than pc: the appliance keeps
+                                  its ca keys on a yubikey.
   -x, --exclude-pkcs11-support  - optional flag if specified excludes bundling of pkcs11
                                   support in the generated sca usb image:
                                   pcscd, libccid, opensc, opensc-pkcs11,
