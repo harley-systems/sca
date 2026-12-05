@@ -246,6 +246,17 @@ security_key_change_pin() {
 "approve, create crt and security_key piv_ssh setup --agent will ask for the "\
 "pin for '$entity', and fail where there is no terminal to ask on."
   fi
+  # every key of an entity shares its one pin file, so after a backup key
+  # (--device naming another key than the configured one) the file no longer
+  # holds the configured key's pin. unblock_pin --keep-pin sets the file's pin
+  # with the puk, which the keys share too, and needs no old pin.
+  if [ -n "$pin_tmp" ] && [ -n "$device" ] && [ -n "$configured_id" ] && \
+    [ "$device" != "$configured_id" ]; then
+    >&2 echo "note: '$entity_pin_file' now holds the pin of $device. if "\
+"$entity's configured key $configured_id does not have this pin yet, set it "\
+"there with 'sca security_key unblock_pin --keep-pin $entity', which uses the "\
+"puk in '$(eval echo \$${entity}_yubikey_puk_file)'."
+  fi
   if [ ${#left_alone[@]} -ne 0 ]; then
     >&2 echo "warning: these entities are configured for the same key, but "\
 "their pin files did not hold the old pin, so they were left as they are: "\
