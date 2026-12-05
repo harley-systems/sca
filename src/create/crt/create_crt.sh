@@ -85,7 +85,7 @@ create_crt() {
   local backup_old=false
 
   # check if the certificate file already exists in the file system
-  if [ -f $entity_crt_file ]; then
+  if [ -f "$entity_crt_file" ]; then
     if [ $force = false ]; then
       error "create_crt: the certificate file ($entity_crt_file) for entity "\
 "'$entity' already exists in the file-system. use --force if you want to "\
@@ -114,10 +114,10 @@ create_crt() {
       -name $sign_by_entity \
       -batch \
       -create_serial \
-      -in $entity_csr_file \
-      -out $new_crt_file \
+      -in $(printf '%q' "$entity_csr_file") \
+      -out $(printf '%q' "$new_crt_file") \
       -extensions $entity_extensions \
-      -keyfile $sign_by_entity_key_file \
+      -keyfile $(printf '%q' "$sign_by_entity_key_file") \
       -preserveDN \
       $selfsign "
   else
@@ -144,12 +144,12 @@ create_crt() {
         -name $sign_by_entity \
         -batch \
         -create_serial \
-        -in ${entity_csr_file} \
-        -out ${new_crt_file} \
+        -in $(printf '%q' "$entity_csr_file") \
+        -out $(printf '%q' "$new_crt_file") \
         -extensions $entity_extensions \
         -engine pkcs11 \
         -keyform engine \
-        -keyfile \"${pkcs11_keyfile}\" \
+        -keyfile $(printf '%q' "$pkcs11_keyfile") \
         -preserveDN $selfsign"
     else
       error "create_crt: Unable to find key file $sign_by_entity_key_file for"\

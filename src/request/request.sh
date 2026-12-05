@@ -34,7 +34,7 @@ request() {
   local config_set_command=request
 
   log_detailed "request: start (entity=${entity}, entity_id=${entity_id})"
-  eval OPENSSL_CONF=${sca_conf_folder}${entity}.ini
+  OPENSSL_CONF="${sca_conf_folder}${entity}.ini"
   log_detailed "request: using OPENSSL_CONF $OPENSSL_CONF"
   log_detailed "request: params before shift ${@@Q}"
   shift
@@ -59,6 +59,8 @@ request() {
     log_detailed "request: temporarily setting configuration for ${entity} to ${@@Q}"
     config_set_temporarily "$entity" "$@"
   fi
+  # before create_key, so a refused request leaves no key behind
+  common_placeholder_check "$entity"
 
   create_key ${entity}
   [[ $entity == ca || $entity == subca ]] && init_openssl_ca_db $entity

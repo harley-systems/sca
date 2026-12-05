@@ -89,6 +89,9 @@ The configuration create command help
 
 The configuration create command is used for creating the initial sca
 configuration.
+A fresh configuration names a placeholder ca, subca and user ('example',
+'example-subca', 'example-user'): create csr and request refuse to issue a
+certificate until you set your own with sca config set.
 ```
 
 **Syntax**
@@ -328,6 +331,8 @@ The configuration file format is a bash script with exported variables.
 The configuration set command help
 
 The configuration set command is used for setting the sca configuration.
+Set the ca, subca and user identity before the first certificate: create csr
+and request refuse the placeholders a fresh configuration holds.
 ```
 
 **Syntax**

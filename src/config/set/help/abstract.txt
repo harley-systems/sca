@@ -1,1 +1,3 @@
 The configuration set command is used for setting the sca configuration.
+Set the ca, subca and user identity before the first certificate: create csr
+and request refuse the placeholders a fresh configuration holds.

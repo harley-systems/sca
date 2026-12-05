@@ -2,7 +2,7 @@
 
 ```bash
 # Display PKCS#12 bundle contents
-sca display p12 ~/.sca/transfer/aharon.p12
+sca display p12 ~/.sca/transfer/alice.p12
 
 # Display p12 with the password on the command line
 # (fine for tests; for a real password leave out -p and type it at the prompt)

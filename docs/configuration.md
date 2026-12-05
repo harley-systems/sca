@@ -99,6 +99,22 @@ export sca_folder_default=~/bin/
 export sca_conf_folder_default=~/.sca/config/
 ```
 
+### Placeholder Identity
+
+`sca config create` writes a placeholder identity: the CA `example` (`Example
+Org`, domain `.com`), the sub-CA `example-subca` and the user `example-user`,
+each named `Example` with initials `X.X.`. `sca create csr` and `sca request`
+refuse to issue a certificate in the name of a placeholder, and say which
+command sets it, so set your own first:
+
+```bash
+sca config set ca mycompany "My Company"
+sca config set subca admin "Jane Doe" Doe Jane J.D.
+sca config set user alice "Alice Smith" Smith Alice A.S.
+```
+
+A configuration that already holds other values is not affected.
+
 ### Modifying Configuration
 
 Use `sca config set` to modify values:
@@ -327,7 +343,26 @@ Add to the appropriate extension section:
 
 #### Modify Subject Fields
 
-Adjust the `[req_distinguished_name]` section:
+The subjects come from the `ca_dn`, `subca_dn`, `host_dn`, `service_dn` and
+`user_dn` sections: organisation (`caps_name`), `OU = IT`, a common name and
+an e-mail address in the CA's domain. They have no country, state or city. To
+add them, add the same values to every `*_dn` section of each machine's
+template, for example:
+
+```ini
+[ ca_dn ]
+countryName                     = US
+stateOrProvinceName             = California
+localityName                    = San Francisco
+```
+
+A root CA whose template was written by an older sca has `countryName =
+match` in `[policy_c_o_match]`, and holds a country (`IL`) in its own
+certificate: it refuses a request without the same country. Add that
+`countryName` to the requester's `*_dn` sections, or set the root's
+`countryName` in `[policy_c_o_match]` to `optional`.
+
+For prompted fields, adjust the `[req_distinguished_name]` section:
 
 ```ini
 [req_distinguished_name]
