@@ -9,7 +9,7 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_login fido2_reset fido2_ssh get_crt id info init oath openpgp_change_pin openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
       change_pin )
@@ -23,6 +23,9 @@ _sca_security_key_complete() {
       ;;
       fido2_init )
         _sca_security_key_fido2_init_complete $subcommand_index
+      ;;
+      fido2_login )
+        _sca_security_key_fido2_login_complete $subcommand_index
       ;;
       fido2_reset )
         _sca_security_key_fido2_reset_complete $subcommand_index
@@ -41,6 +44,12 @@ _sca_security_key_complete() {
       ;;
       init )
         _sca_security_key_init_complete $subcommand_index
+      ;;
+      oath )
+        _sca_security_key_oath_complete $subcommand_index
+      ;;
+      openpgp_change_pin )
+        _sca_security_key_openpgp_change_pin_complete $subcommand_index
       ;;
       openpgp_git )
         _sca_security_key_openpgp_git_complete $subcommand_index
@@ -82,7 +91,7 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_login fido2_reset fido2_ssh get_crt id info init oath openpgp_change_pin openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
@@ -191,6 +200,26 @@ _sca_security_key_fido2_init_complete() {
     ;;
     * )
       suggestions=($(compgen -W "-h --help --device --change --new-pin-file --current-pin-file" -- "$current_word"))
+    ;;
+  esac
+}
+_sca_security_key_fido2_login_complete() {
+  local fido2_login_index=$1
+  local mode_index=$((fido2_login_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help register status enable disable" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  case "$mode" in
+    register )
+      suggestions=($(compgen -W "-h --help --backup --pin" -- "$current_word"))
+    ;;
+    status )
+      suggestions=($(compgen -W "-h --help" -- "$current_word"))
+    ;;
+    enable|disable )
+      suggestions=($(compgen -W "-h --help -f --force sudo" -- "$current_word"))
     ;;
   esac
 }
@@ -412,6 +441,20 @@ _sca_security_key_openpgp_reset_complete() {
     ;;
   esac
 }
+_sca_security_key_openpgp_change_pin_complete() {
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+    ;;
+    --current-pin-file|--new-pin-file )
+      suggestions=($(compgen -f -- "$current_word"))
+    ;;
+    * )
+      suggestions=($(compgen -W "-h --help --device --admin --reset-code --current-pin-file --new-pin-file" -- "$current_word"))
+    ;;
+  esac
+}
 _sca_security_key_openpgp_unblock_pin_complete() {
   local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
   case "$previous_word" in
@@ -565,6 +608,40 @@ _sca_security_key_openpgp_ssh_complete() {
           suggestions=($(compgen -W "-h --help -o --output" -- "$current_word"))
         ;;
       esac
+    ;;
+  esac
+}
+_sca_security_key_oath_complete() {
+  local oath_index=$1
+  local mode_index=$((oath_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help add list code delete" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device|--backup-device )
+      _sca_security_key_device_complete
+      return
+    ;;
+    --secret-file )
+      suggestions=($(compgen -f -- "$current_word"))
+      return
+    ;;
+    --issuer )
+      return
+    ;;
+  esac
+  case "$mode" in
+    add )
+      suggestions=($(compgen -W "-h --help --device --backup-device --issuer --touch --secret-file -f --force" -- "$current_word"))
+    ;;
+    list|code )
+      suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
+    ;;
+    delete )
+      suggestions=($(compgen -W "-h --help --device -f --force" -- "$current_word"))
     ;;
   esac
 }

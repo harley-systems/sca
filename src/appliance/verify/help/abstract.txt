@@ -4,7 +4,8 @@ skipped:
 
   boot      - the platform profile's own check, e.g. U-Boot booting from SPI;
               n/a on a platform that boots USB natively (boot_prep=none)
-  root      - the root file system is on a USB disk
+  root      - the root file system is on one of the profile's root media: a
+              USB disk, or on a ROCK64 its eMMC module; not a microSD card
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
               from it at boot (hctosys=1). a failure names its remedy: a
               clock that holds no valid time needs setting once

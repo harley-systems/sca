@@ -24,8 +24,13 @@ lsblk() {
   case "$*" in
     "-no PKNAME /dev/sda1" ) echo sda ;;
     "-no PKNAME /dev/mmcblk1p1" ) echo mmcblk1 ;;
+    "-no PKNAME /dev/mmcblk0p1" ) echo mmcblk0 ;;
+    "-no PKNAME /dev/vda1" ) echo vda ;;
     "-dno TRAN /dev/sda" ) echo usb ;;
     "-dno TRAN /dev/mmcblk1" ) echo ;;
+    # recent util-linux reports mmc, older versions nothing
+    "-dno TRAN /dev/mmcblk0" ) cat "$stub_state/mmcblk0_tran" 2>/dev/null ;;
+    "-dno TRAN /dev/vda" ) echo ;;
     * ) return 1 ;;
   esac
 }
@@ -90,8 +95,13 @@ setup_rock64() {
   rm -rf "${SCA_APPLIANCE_ROOT}" "$stub_state"
   mkdir -p "$stub_state" "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen" \
     "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0" "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc1" \
+    "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk0/device" "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk1/device" \
     "${SCA_APPLIANCE_ROOT}/root" "${SCA_APPLIANCE_ROOT}/etc"
   set_root_password "${root_hash}" 20791
+  # mmcblk0 is the eMMC module, mmcblk1 the microSD card
+  echo MMC > "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk0/device/type"
+  echo SD > "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk1/device/type"
+  echo mmc > "$stub_state/mmcblk0_tran"
   printf 'pine64,rock64\0rockchip,rk3328\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/compatible"
   printf 'Pine64 Rock64\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/model"
   printf '2026.04\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version"
@@ -191,6 +201,44 @@ expect_fail boot
 setup_rock64
 echo /dev/mmcblk1p1 > "$stub_state/root_source"
 expect_fail root
+grep -qF '/dev/mmcblk1p1 (mmc, SD card), not usb mmc-emmc' "${HOME}/out" \
+  || fail "the root row does not name the SD card"
+
+# root on the eMMC module written by init --write passes, whether lsblk reports
+# TRAN mmc or nothing (#401)
+for tran in mmc ''; do
+  setup_rock64
+  echo /dev/mmcblk0p1 > "$stub_state/root_source"
+  echo "$tran" > "$stub_state/mmcblk0_tran"
+  if ! sca appliance verify > "${HOME}/out" 2>&1; then
+    fail "eMMC root (TRAN '$tran'): verify failed"
+    cat "${HOME}/out" >&2
+  fi
+  assert_eq ok "$(row root)" "eMMC root (TRAN '$tran'): root row"
+  grep -qF '/dev/mmcblk0p1 (mmc, eMMC)' "${HOME}/out" \
+    || fail "eMMC root (TRAN '$tran'): the root row does not say eMMC"
+done
+
+# an mmc disk whose type cannot be read fails closed
+setup_rock64
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+rm "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk0/device/type"
+expect_fail root
+grep -qF '/dev/mmcblk0p1 (mmc, type unknown)' "${HOME}/out" \
+  || fail "unknown mmc type: the root row does not say so"
+
+# an mmc disk of another type (SDIO) fails too
+setup_rock64
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+echo SDIO > "${SCA_APPLIANCE_ROOT}/sys/block/mmcblk0/device/type"
+expect_fail root
+
+# a disk that is not mmc and reports no transport still fails
+setup_rock64
+echo /dev/vda1 > "$stub_state/root_source"
+expect_fail root
+grep -qF '/dev/vda1 (no transport), not usb mmc-emmc' "${HOME}/out" \
+  || fail "no transport: the root row does not say so"
 
 # the rtc row fails on an image built without the bring-up, naming the remedy
 # of each state, and lists every rtc where the overlay or the bus is the cause.
@@ -483,6 +531,11 @@ grep -qF 'rtc_cmos is rtc0, hctosys=1' "${HOME}/out" || fail "x86: rtc_cmos not 
 assert_eq n/a "$(row firstboot)" "x86: firstboot row"
 set_root_password "${root_hash}" 0
 assert_succeeds sca appliance verify
+# an eMMC root passes only where the profile names it: not on x86
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+sca appliance verify > "${HOME}/out" 2>&1 && fail "x86: verify exited 0 with an eMMC root"
+assert_eq FAIL "$(row root)" "x86: eMMC root row"
+echo /dev/sda1 > "$stub_state/root_source"
 # n/a does not hide a real failure elsewhere
 echo yes > "$stub_state/ntp_synced"
 sca appliance verify > "${HOME}/out" 2>&1 && fail "x86: verify exited 0 with NTP synced"
@@ -511,6 +564,10 @@ sca appliance verify > "${HOME}/out" 2>&1 || { fail "raspberrypi verify failed";
 assert_eq "profile raspberrypi is a proposal (unverified)" "$(head -n 1 "${HOME}/out")" "unverified banner"
 echo 0xf41 > "$stub_state/boot_order"
 firstboot_na=1 expect_fail boot
+# nor on the Raspberry Pi
+echo 0xf14 > "$stub_state/boot_order"
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+firstboot_na=1 expect_fail root
 
 # info shows what it finds and exits 0, even where verify fails
 setup_rock64
@@ -540,24 +597,41 @@ grep -qF -- 'base_image_check: size and sha256 pinned in sca' "${HOME}/out" || \
 grep -qF -- 'no upstream signature exists, so trust on first use' "${HOME}/out" || \
   fail "info lacks 'no upstream signature exists'"
 grep -qF -- 'gpg signature' "${HOME}/out" && fail "info claims a gpg signature for the base image"
-# the running sca's commit, and the image's build-info (#393), or that it is
-# missing
+grep -qF -- 'transport: none, mmc type: SD' "${HOME}/out" || fail "info lacks the SD card's mmc type"
+# the running sca's version and commit, and the image's build-info (#393,
+# #412), or that it is missing
+sca_version="$(grep -m 1 '^sca_version=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit="$(grep -m 1 '^sca_commit=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit_date="$(grep -m 1 '^sca_commit_date=' "${SCA}" | cut -d '"' -f 2)"
-grep -qF -- "sca       commit ${sca_commit} (${sca_commit_date})" "${HOME}/out" || \
-  fail "info lacks the running sca's commit: $(cat "${HOME}/out")"
+grep -qF -- "sca       ${sca_version}, commit ${sca_commit} (${sca_commit_date})" "${HOME}/out" || \
+  fail "info lacks the running sca's version and commit: $(cat "${HOME}/out")"
 grep -qF -- 'image     no /opt/sca/build-info: not built by sca init sca_usb_stick' "${HOME}/out" || \
   fail "info does not say build-info is missing: $(cat "${HOME}/out")"
 mkdir -p "${SCA_APPLIANCE_ROOT}/opt/sca"
 # read, never sourced: the command substitution must not run
 # shellcheck disable=SC2016 # the file holds it literally
-printf 'sca_commit=0123456789ab\nsca_commit_date=2026-12-01T10:00:00+00:00\nsca_sha256=$(touch %s/pwned)\nimage_built=2026-12-04T10:28:00Z\n' \
+printf 'sca_version=v9.9.9\nsca_commit=0123456789ab\nsca_commit_date=2026-12-01T10:00:00+00:00\nsca_sha256=$(touch %s/pwned)\nimage_built=2026-12-04T10:28:00Z\n' \
   "${HOME}" > "${SCA_APPLIANCE_ROOT}/opt/sca/build-info"
 sca appliance info > "${HOME}/out" 2>&1 || fail "info with build-info exited non-zero"
-grep -qF -- 'image     sca 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
+grep -qF -- 'image     sca v9.9.9, commit 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
   fail "info does not show the build-info: $(cat "${HOME}/out")"
 [ -e "${HOME}/pwned" ] && fail "info ran code from build-info"
+# a build-info from before sca_version was recorded
+sed -i '/^sca_version=/d' "${SCA_APPLIANCE_ROOT}/opt/sca/build-info"
+sca appliance info > "${HOME}/out" 2>&1 || fail "info with an old build-info exited non-zero"
+grep -qF -- 'image     sca unknown, commit 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
+  fail "info does not show an old build-info: $(cat "${HOME}/out")"
 rm -rf "${SCA_APPLIANCE_ROOT}/opt"
+# an eMMC root shows its type, a USB root nothing extra
+setup_rock64
+echo /dev/mmcblk0p1 > "$stub_state/root_source"
+sca appliance info > "${HOME}/out" 2>&1 || fail "eMMC: info exited non-zero"
+grep -qF -- 'root      /dev/mmcblk0p1 on mmcblk0, transport: mmc, mmc type: MMC' "${HOME}/out" \
+  || fail "info lacks the eMMC's mmc type"
+setup_rock64
+sca appliance info > "${HOME}/out" 2>&1 || fail "usb: info exited non-zero"
+grep -q 'mmc type' "${HOME}/out" && fail "info shows an mmc type for a USB root"
+grep -qF -- 'root      /dev/sda1 on sda, transport: usb' "${HOME}/out" || fail "info lacks the USB root"
 # on x86 the boot probe is n/a
 setup_x86
 sca appliance info > "${HOME}/out" 2>&1 || fail "x86: info exited non-zero"

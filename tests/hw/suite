@@ -20,10 +20,12 @@ security_key_secrets.sh
 sign_device.sh
 sca_piv_ca.sh               # resets PIV when it ends
 otp_chalresp.sh
+oath.sh                     # resets the OATH application before and after
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends
 openpgp_reset.sh            # resets the OpenPGP applet when it ends
 openpgp_unblock_pin.sh      # resets the OpenPGP applet when it ends
+openpgp_change_pin.sh       # resets the OpenPGP applet when it ends
 openpgp_touch.sh            # resets the OpenPGP applet when it ends
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
 fido2_ssh_restore_sign.sh

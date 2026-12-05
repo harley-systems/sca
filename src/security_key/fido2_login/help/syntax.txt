@@ -1,0 +1,10 @@
+sca [<sca_options>] security_key [<security_key_options>] fido2_login register [<register_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_login status
+sca [<sca_options>] security_key [<security_key_options>] fido2_login enable [<edit_options>] sudo
+sca [<sca_options>] security_key [<security_key_options>] fido2_login disable [<edit_options>] sudo
+
+@@@SCA OPTIONS@@@
+
+@@@SECURITY_KEY OPTIONS@@@
+
+@@@OPTIONS@@@

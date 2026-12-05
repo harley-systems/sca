@@ -154,6 +154,9 @@ install_package_list() {
     yubikey_manager ) echo yubikey-manager ;;
     openpgp ) echo gnupg scdaemon pcscd ;;
     fido2 ) echo openssh-client libfido2-1 ;;
+    # pam_u2f and pamu2fcfg, for security_key fido2_login. online only: the
+    # sca usb stick doesn't carry them
+    fido2_login ) echo libpam-u2f pamu2fcfg ;;
     iso_image_tools ) echo squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror device-tree-compiler ;;
   esac
 }
@@ -170,6 +173,7 @@ install_package_list_dnf() {
     yubikey_manager ) echo yubikey-manager ;;
     openpgp ) echo gnupg2 gnupg2-scdaemon pcsc-lite ;;
     fido2 ) echo openssh-clients libfido2 ;;
+    fido2_login ) echo pam-u2f pamu2fcfg ;;
   esac
 }
 ################################################################################
@@ -195,7 +199,7 @@ install_check_package_manager() {
   [ "$exclude_pkcs11_support" != true ] && packages+=" $(install_package_list pkcs11)"
   [ "$yubikey_support" = true ] && packages+=" $(install_package_list yubikey)"
   [ "$openpgp_support" = true ] && packages+=" $(install_package_list openpgp)"
-  [ "$fido2_support" = true ] && packages+=" $(install_package_list fido2)"
+  [ "$fido2_support" = true ] && packages+=" $(install_package_list fido2) $(install_package_list fido2_login)"
   if [ "$yubikey_support" != true ] && \
     { [ "$openpgp_support" = true ] || [ "$fido2_support" = true ]; }; then
     packages+=" $(install_package_list yubikey_manager)"
@@ -608,7 +612,9 @@ install_yubico_piv_tool() {
 #
 # online, everything comes from the repositories. offline, install_offline has
 # already installed every .deb on the sca usb stick, so a package that is still
-# missing is reported as not on the stick.
+# missing is reported as not on the stick. pam_u2f (fido2_login) is installed
+# online only: the stick doesn't carry it, and sudo with a touch is not for an
+# air-gapped machine.
 install_ssh_methods() {
   local mode=$1
   local packages_folder=$2
@@ -622,6 +628,7 @@ install_ssh_methods() {
   local groups=''
   [ "$openpgp_support" = true ] && groups+=' openpgp'
   [ "$fido2_support" = true ] && groups+=' fido2'
+  [ "$fido2_support" = true ] && [ "$mode" != offline ] && groups+=' fido2_login'
   [ -n "$groups" ] && [ "$yubikey_support" != true ] && \
     groups+=' yubikey_manager'
   local group package_name

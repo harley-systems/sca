@@ -29,12 +29,15 @@ The security key command is one of the following:
   fido2_credentials - list the passkeys and resident SSH keys, or delete one
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+  fido2_login - sudo with a touch of the YubiKey (pam_u2f): register, status, enable
   fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
   info      - show the status of every PIV slot on the security key
   init      - first time initialization of security_key
+  oath      - add TOTP accounts to a key and its backup; list them, show codes, delete
+  openpgp_change_pin - change the OpenPGP user PIN, admin PIN or reset code
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
@@ -67,10 +70,11 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
 - `fido2_reset`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `ykman fido reset` works only with one YubiKey connected, so it stops when another is attached.
-- `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
+- `openpgp_change_pin` and `openpgp_unblock_pin`: pick the key and make gpg act on it as `openpgp_init` does.
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
+- `oath`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `add --backup-device SERIAL` also writes to a second key, which must be attached and differ from `--device`; `--device` is then required.
 - `otp_chalresp`: talks to the OTP application over USB HID, so it picks the key from `ykman list --serials` rather than the PC/SC readers, and passes `--device <serial>` to every `ykman` call. With more than one key attached it needs `--device`, as `info` does.
 
 ```bash
@@ -88,12 +92,15 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [fido2_credentials](#sca-security_key-fido2_credentials) - list the passkeys and resident SSH keys, or delete one
 - [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+- [fido2_login](#sca-security_key-fido2_login) - sudo with a touch of the YubiKey (pam_u2f): register, status, enable
 - [fido2_reset](#sca-security_key-fido2_reset) - reset the FIDO2 application and start over (deletes its passkeys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
 - [info](#sca-security_key-info) - show the status of every PIV slot on the security key
 - [init](#sca-security_key-init) - first time initialization of security_key
+- [oath](#sca-security_key-oath) - add TOTP accounts to a key and its backup; list them, show codes, delete
+- [openpgp_change_pin](#sca-security_key-openpgp_change_pin) - change the OpenPGP user PIN, admin PIN or reset code
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
 - [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
@@ -449,6 +456,108 @@ sca security_key fido2_init --device 12345678 --new-pin-file fido2.pin
 ```
 
 See [YubiKey Setup](../yubikey.md#fido2-and-passkeys) for passkeys, and listing or deleting them.
+
+---
+
+## sca security_key fido2_login
+
+```text
+The security key fido2_login command help
+
+The security key fido2_login command sets up sudo with a touch of the
+YubiKey, through pam_u2f. It needs pamu2fcfg, pam_u2f.so and ykman (sca
+install --fido2), and no sca configuration.
+
+register adds the one YubiKey attached to ~/.config/Yubico/u2f_keys, pam_u2f's
+mapping file, for the current user: pamu2fcfg asks for a touch. The first key
+is registered without --backup, and every other one with it, on the same
+line. Both use pam_u2f's default origin and appid, pam://HOSTNAME: after a
+hostname change, register the keys again. sca records the serial of each key
+it registers in ~/.sca/fido2_login/registered, and refuses to register one
+twice; a key registered by hand can't be told apart. A symlinked mapping file
+or folder, or one owned by another user, is refused: whoever can write it can
+sudo as you. The FIDO2 PIN, with --pin, is asked for by pamu2fcfg: sca never
+reads it.
+
+status prints the mapping file, the keys registered for the user, whether
+/etc/pam.d/sudo uses pam_u2f, and whether pam_u2f.so and pamu2fcfg are
+installed. It needs no key and no root.
+
+enable sudo adds two lines to /etc/pam.d/sudo, before its first auth rule:
+
+  # added by sca security_key fido2_login enable sudo
+  auth       sufficient   pam_u2f.so cue
+
+With a registered key plugged in, sudo asks for a touch; with none, or after
+a timeout, it asks for the password as before. It shows the change and asks
+before making it, unless -f is given; without a terminal, -f is required. The
+file is backed up first, to /etc/pam.d/sudo.sca-backup-<UTC time>, and changed
+with sudo. It refuses when no key is registered, when pam_u2f.so is not
+installed, when the file has a pam_u2f line sca didn't add, and when it has no
+'auth' line or '@include common-auth' to put the line before.
+
+disable sudo removes exactly those two lines, backed up and confirmed in the
+same way. A pam_u2f line edited by hand is left alone: sca prints it, to be
+removed by hand.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_login register [<register_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_login status
+sca [<sca_options>] security_key [<security_key_options>] fido2_login enable [<edit_options>] sudo
+sca [<sca_options>] security_key [<security_key_options>] fido2_login disable [<edit_options>] sudo
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+register_options:
+
+  -h, --help          - print this help
+  --backup            - add another key for a user who has one registered
+                        already. the first key is registered without it
+  --pin               - pam_u2f asks for the FIDO2 PIN too, not only a
+                        touch, at sudo time (pamu2fcfg -N). pamu2fcfg asks for
+                        the PIN now: needs a terminal, and a FIDO2 PIN set on
+                        the key (sca security_key fido2_init)
+
+edit_options:
+
+  -h, --help          - print this help
+  -f, --force         - change /etc/pam.d/sudo without asking. needed when
+                        stdin is not a terminal
+
+  sudo                - the service: only sudo is supported
+```
+
+**See also**
+
+```text
+see also: sca security_key fido2_init -h, to set the FIDO2 PIN, and 'sudo
+with a touch' in docs/yubikey.md, for the login screen and the console
+```
+
+**What it does:**
+- `register`: needs exactly one YubiKey attached, as pamu2fcfg can't choose one. It reads `ykman fido info` first: when a FIDO2 PIN is set, pamu2fcfg may ask for it, so nothing runs when it is blocked or has one try left. Then it runs `pamu2fcfg -u USER` (the first key) or `pamu2fcfg -n` (`--backup`), with `-N` for `--pin`, and asks you to touch the key. Only pamu2fcfg's output line is read: its PIN prompt stays on the terminal, and sca never sees the PIN
+- The credential is added to `~/.config/Yubico/u2f_keys` (`USER:CREDENTIAL[:CREDENTIAL...]`, one line per user), through a temporary file in the same folder: every other line stays as it was. The folder is created with mode 0700 and the file with 0600. `XDG_CONFIG_HOME` is not followed, as sudo usually drops it: sca warns when it is set elsewhere
+- sca keeps `<serial> <user> <key handle start>` in `~/.sca/fido2_login/registered` for each key it registers, and refuses a key whose record still matches a credential in the mapping file. A record whose credential was removed is dropped
+- `status`: the mapping file, each credential's key handle start, its options (`+presence`, `+pin`) and the serial sca recorded, how `/etc/pam.d/sudo` uses pam_u2f, and where `pam_u2f.so` and `pamu2fcfg` are
+- `enable sudo` / `disable sudo`: print the change as `diff -u`, ask `apply it? [y/N]` (or `-f`), copy the file to `/etc/pam.d/sudo.sca-backup-<yyyymmddThhmmssZ>` with `cp -p`, then copy the new content over it, with sudo unless run as root. After enable then disable the file is byte for byte what it was. pam_u2f.so is looked for in `security/` under `/lib`, `/usr/lib`, `/lib64`, `/usr/lib64` and their subfolders
+- Debian and Ubuntu (`@include common-auth`) and Fedora (`auth include system-auth`) are supported. Elsewhere, or on macOS, `enable` refuses and changes nothing
+
+**Example:**
+```bash
+sca security_key fido2_login register            # the first key: touch it
+sca security_key fido2_login register --backup   # then the backup key, alone plugged in
+sca security_key fido2_login enable sudo         # shows the diff, asks, backs up
+sudo -k; sudo true                               # touch the key
+sca security_key fido2_login status
+sca security_key fido2_login disable sudo        # back to the password only
+```
+
+See [sudo with a touch](../yubikey.md#sudo-with-a-touch).
 
 ---
 
@@ -1034,6 +1143,190 @@ sca security_key verify --device 23456789 subca
 ```
 
 **Important:** Save the generated credentials! You'll need the PUK if you forget your PIN.
+
+---
+
+## sca security_key oath
+
+```text
+The security key oath command help
+
+The security key oath command keeps TOTP accounts, the six-digit two-factor
+codes websites ask for, in the OATH application of a YubiKey, and on a backup
+key. It needs no sca configuration, only ykman (sca install --yubikey-support).
+
+add reads the secret, either base32 or a whole otpauth:// URI (what a QR code
+holds), from the terminal without echoing it, or from --secret-file. It is
+never taken from an option value, and never appears on a command line, in the
+sca log or in the output: it reaches ykman on stdin. --backup-device adds the
+same account to a second key in the same run, and then checks that both keys
+give the same code. Without a backup key, losing the key locks you out of
+every account on it. add refuses an account that exists on either key unless
+-f is given. Only TOTP is supported: HOTP counters on two keys drift apart.
+
+list shows the accounts on a key. code prints the current codes of all of
+them (accounts that need a touch are shown without a code), or of the one
+NAME. delete removes one account, after asking on the terminal unless -f is
+given. NAME must match an account exactly.
+
+If the OATH application has a password, sca never handles it: ykman asks for
+it on the terminal, so a terminal is needed. With more than one YubiKey
+attached, choose one with --device SERIAL.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] oath add [<add_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath list [<list_options>]
+sca [<sca_options>] security_key [<security_key_options>] oath code [<code_options>] [NAME]
+sca [<sca_options>] security_key [<security_key_options>] oath delete [<delete_options>] NAME
+
+  NAME - the account, as 'oath list' shows it ([ISSUER:]NAME). for add, the
+         name without the issuer; optional with an otpauth:// URI that names
+         the account
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+add_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey to add the account to, required when
+                            more than one is attached, and with --backup-device
+  --backup-device SERIAL  - add the same account to this second key too, then
+                            check that both give the same code
+  --issuer NAME           - the issuer (the service, e.g. GitHub). it replaces
+                            the one in an otpauth:// URI
+  --touch                 - require a touch for every code. without it, no
+                            touch is required
+  --secret-file FILE      - read the base32 secret, or the otpauth:// URI, from
+                            FILE. without it, it is typed at the terminal,
+                            hidden
+  -f, --force             - replace an account of the same name. its old
+                            secret is lost on that key
+
+list_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+code_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+
+delete_options:
+
+  -h, --help              - print this help
+  --device SERIAL         - the YubiKey, required when more than one is
+                            attached
+  -f, --force             - delete without asking. required when stdin is not
+                            a terminal
+```
+
+**What it does:**
+- `add`: reads a base32 secret or an `otpauth://totp/` URI (from the terminal, hidden, or `--secret-file`), checks it, and runs `ykman oath accounts add -o TOTP` with the secret on stdin. A URI's label, `issuer`, `algorithm` (SHA1, SHA256, SHA512), `digits` (6, 7, 8) and `period` are used; `NAME` and `--issuer` override them. HOTP URIs are refused
+- `add --backup-device`: writes the account to the `--device` key, then to the backup key, and compares their codes (once more in the next period if they differ)
+- `add` refuses an account that already exists on either key unless `-f` is given, and refuses a `[ISSUER:]NAME` longer than the 64 bytes a YubiKey allows
+- `list`: `ykman oath accounts list`; `code`: `ykman oath accounts code`, or one account's code; `delete`: `ykman oath accounts delete` after confirmation (`-f` without a terminal)
+- `code NAME` and `delete NAME` act only on an account named exactly `NAME`, even when another name contains it
+- An account with a period other than 30 s is stored and listed as `PERIOD/[ISSUER:]NAME` (e.g. `60/GitHub:alice`). `code` and `delete` take either form; `add` refuses an existing account by that stored name
+- The secret and the URI reach ykman on stdin only: never on a command line, in `~/.sca/log` (even with `-d`) or in the output. No mode needs `sca config`
+- An OATH password is left to ykman, which asks on the terminal; without a terminal sca refuses
+
+**Example:**
+```bash
+sca install --yubikey-support
+# paste the otpauth:// URI or the base32 secret when asked
+sca security_key oath add --device 12345678 --backup-device 87654321 \
+  --issuer GitHub alice
+sca security_key oath list --device 12345678
+sca security_key oath code --device 87654321 GitHub:alice
+sca security_key oath delete --device 12345678 GitHub:alice
+```
+
+See [TOTP codes](../yubikey.md#totp-codes).
+
+---
+
+## sca security_key openpgp_change_pin
+
+```text
+The security key openpgp_change_pin command help
+
+The security key openpgp_change_pin command changes a PIN of the YubiKey's
+OpenPGP applet when you know the current one. It needs no sca configuration,
+and leaves the PIV PIN and PUK alone (sca security_key change_pin changes
+those).
+
+By default it changes the user PIN, with the current user PIN. With --admin it
+changes the admin PIN, with the current admin PIN. With --reset-code it sets or
+changes the reset code, with the admin PIN. The new value is typed twice.
+
+It reads the PIN retry counters first, and stops before any PIN is tried when
+the PIN it needs has one try left or none: it names sca security_key
+openpgp_unblock_pin for the user PIN, and sca security_key openpgp_reset, which
+resets the OpenPGP applet and deletes its keys, for the admin PIN. It does not
+change the retry counters, and prints them at the end.
+
+No PIN is ever put on a command line, in the log or in a file: gpg gets them on
+its stdin. sca does not store the PINs.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_change_pin [<openpgp_change_pin_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_change_pin_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --admin             - change the admin PIN (8 to 127 characters) instead of
+                        the user PIN
+  --reset-code        - set or change the reset code (8 to 127 characters)
+                        instead of the user PIN. it needs the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --current-pin-file FILE - the current user PIN; with --admin the current
+                            admin PIN; with --reset-code the admin PIN
+  --new-pin-file FILE     - the new user PIN (6 to 127 characters), admin PIN
+                            or reset code
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials` (`--device SERIAL` when more than one is attached), and gpg's current OpenPGP card must have that serial, or be switched to it; otherwise it refuses, so another key is never touched
+- Asks for the current PIN and the new value (twice), or reads them from `--current-pin-file` and `--new-pin-file`, and checks them before touching the card: the user PIN 6 to 127 characters, the admin PIN and reset code 8 to 127, each a single line; the new value must differ from the current PIN (in `--reset-code` mode, from the admin PIN), and a new user PIN `123456` or admin PIN `12345678` is refused
+- Reads the PIN retry counters. With one try left or none on the PIN it needs, it stops before trying it: for the user PIN it names `sca security_key openpgp_unblock_pin --device <serial>`, for the admin PIN `sca security_key openpgp_reset --device <serial>`, which deletes the OpenPGP keys
+- Changes the PIN with `gpg --change-pin` (menu 1 for the user PIN, 3 for the admin PIN, 4 for the reset code) under `--pinentry-mode loopback`, the PINs on its stdin. On a wrong current PIN it reports the tries left
+- Never changes the retry counters, and prints them read back from the card
+
+**Example:**
+```bash
+sca security_key openpgp_change_pin                # the user PIN
+sca security_key openpgp_change_pin --admin        # the admin PIN
+sca security_key openpgp_change_pin --reset-code   # the reset code, with the admin PIN
+```
+
+Unattended, with the PINs in files:
+```bash
+sca security_key openpgp_change_pin --device 12345678 \
+  --current-pin-file current.pin --new-pin-file new.pin
+```
+
+See [GPG with a YubiKey](../gpg-yubikey.md#pins) for the manual steps.
 
 ---
 

@@ -145,13 +145,15 @@ appliance_arch() {
 
 # the device the root file system comes from, its disk and the disk's
 # transport. sets appliance_root_source, appliance_root_disk and
-# appliance_root_tran, or appliance_root_error and returns 1.
+# appliance_root_tran, or appliance_root_error and returns 1. for an mmcblk
+# disk it also sets appliance_root_mmc_type to the kernel's MMC device type
+# (MMC for an eMMC module, SD for a card), left empty when it cannot be read.
 #
 # a live boot mounts an overlay on /, so the medium it was booted from is used
 # instead.
 appliance_gather_root() {
   appliance_root_source='' appliance_root_disk='' appliance_root_tran=''
-  appliance_root_error=''
+  appliance_root_mmc_type='' appliance_root_error=''
   local mount_point source
   for mount_point in / /run/live/medium /cdrom; do
     source=$(findmnt -n -o SOURCE "$mount_point" 2>/dev/null | head -n 1)
@@ -175,7 +177,27 @@ appliance_gather_root() {
     return 1
   fi
   appliance_root_tran=$(printf '%s' "$appliance_root_tran" | head -n 1 | tr -d '[:space:]')
+  if [[ "$disk" == mmcblk* ]]; then
+    appliance_root_mmc_type=$(head -n 1 "$(appliance_path "/sys/block/${disk}/device/type")" 2>/dev/null \
+      | tr -d '[:space:]')
+  fi
   return 0
+}
+# the root medium as a profile's root_transports names it: mmc-emmc or mmc-sd
+# for an mmcblk disk, told apart by its MMC device type and not by TRAN (which
+# is mmc or empty for both), mmc-unknown when the type could not be read, and
+# the disk's TRAN for any other disk. call after appliance_gather_root.
+appliance_root_medium() {
+  if [[ "$appliance_root_disk" != mmcblk* ]]; then
+    echo "$appliance_root_tran"
+    return
+  fi
+  case "$appliance_root_mmc_type" in
+    MMC ) echo mmc-emmc ;;
+    SD ) echo mmc-sd ;;
+    '' ) echo mmc-unknown ;;
+    * ) echo "mmc-$(printf '%s' "$appliance_root_mmc_type" | tr '[:upper:]' '[:lower:]')" ;;
+  esac
 }
 # every rtc, one per line: "<rtcN> <name> hctosys=<0|1> time=<HH:MM:SS>".
 # time=unreadable when the rtc holds no valid time: rtc-ds1307 refuses to

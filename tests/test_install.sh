@@ -135,7 +135,8 @@ grep -q 'install -y libfido2-1' "$HOME/apt-get.log" 2>/dev/null \
 # --openpgp and --fido2 install their package sets and yubikey-manager, once
 reset_home
 assert_succeeds sca install --openpgp --fido2
-for package in gnupg scdaemon pcscd openssh-client libfido2-1 yubikey-manager; do
+for package in gnupg scdaemon pcscd openssh-client libfido2-1 yubikey-manager \
+    libpam-u2f pamu2fcfg; do
   grep -q "install -y ${package}\$" "$HOME/apt-get.log" 2>/dev/null \
     || fail "${package} was not installed with --openpgp --fido2"
 done
@@ -598,6 +599,9 @@ output="$(dpkg-query() {
   || fail "missing fido2 package is named: ${output}"
 [[ "${output}" != *"openssh-client - not installed"* ]] \
   || fail "an installed package is not reported missing offline: ${output}"
+# pam_u2f is online only: the stick doesn't carry it
+[[ "${output}" != *"libpam-u2f"* && "${output}" != *"pamu2fcfg"* ]] \
+  || fail "pam_u2f is not looked for offline: ${output}"
 
 # no apt-get / dpkg-query: fail before touching ~/bin, listing the packages.
 # PATH is a folder linking every tool except those two, and dnf and rpm, which
@@ -621,6 +625,10 @@ status=$?
 [[ "${output}" == *"docs/ssh-yubikey-options.md"* ]] \
   || fail "platform docs are referenced: ${output}"
 [ ! -e "$HOME/apt-get.log" ] || fail "nothing is installed without apt-get"
+# -k lists pam_u2f too
+output="$(unset -f apt-get dpkg-query; PATH="${no_apt_bin}" sca install -k 2>&1)"
+[[ "${output}" == *" libfido2-1 libpam-u2f pamu2fcfg"* ]] \
+  || fail "-k lists the pam_u2f packages: ${output}"
 # the builder tools are listed only with --usb-stick-tools on x86_64, as only
 # there are they installed
 output="$(unset -f apt-get dpkg-query; FAKE_ARCH=x86_64 PATH="${no_apt_bin}" sca install -u 2>&1)"
@@ -668,7 +676,8 @@ reset_home
 output="$(RPM_INSTALLED="openssl gnupg2" FAKE_ARCH=x86_64 dnf_install -y -g -k 2>&1)" \
   || fail "install -y -g -k on dnf: ${output}"
 for package in openssh-clients openssl-pkcs11 pcsc-lite pcsc-lite-ccid \
-    opensc pkcs11-provider yubico-piv-tool yubikey-manager gnupg2-scdaemon libfido2; do
+    opensc pkcs11-provider yubico-piv-tool yubikey-manager gnupg2-scdaemon libfido2 \
+    pam-u2f pamu2fcfg; do
   grep -q "^install -y ${package}\$" "$HOME/dnf.log" 2>/dev/null \
     || fail "${package} is installed with dnf: $(cat "$HOME/dnf.log" 2>/dev/null)"
 done

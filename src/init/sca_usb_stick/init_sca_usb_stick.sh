@@ -1821,8 +1821,8 @@ add_repos() {
 # adds sca to live_filesystem_folder so it will be available in offline boot:
 # copies the sca that is running and the sca configuration, generates the sca
 # completion from that sca, and records what sca it is in /opt/sca/build-info
-# (key=value lines: sca_commit, sca_commit_date, sca_sha256 and image_built,
-# shown by sca appliance info). fails the build if any of them cannot be
+# (key=value lines: sca_version, sca_commit, sca_commit_date, sca_sha256 and
+# image_built, shown by sca appliance info). fails the build if any of them cannot be
 # added, if the copy differs from the running sca, or if the copy cannot run
 # appliance verify (an sca too old to check the appliance it is shipped on).
 #
@@ -1877,8 +1877,8 @@ add_sca() {
   if [ $? != 0 ]; then
     error "add_sca: could not generate the sca completion from ${sca_file} into ${sca_completion_folder}sca." 1
   fi
-  printf 'sca_commit=%s\nsca_commit_date=%s\nsca_sha256=%s\nimage_built=%s\n' \
-    "${sca_commit}" "${sca_commit_date}" "${sca_sha256}" "$(date -u +%FT%TZ)" | \
+  printf 'sca_version=%s\nsca_commit=%s\nsca_commit_date=%s\nsca_sha256=%s\nimage_built=%s\n' \
+    "${sca_version}" "${sca_commit}" "${sca_commit_date}" "${sca_sha256}" "$(date -u +%FT%TZ)" | \
     sudo tee ${live_filesystem_folder}opt/sca/build-info > /dev/null
   if [ $? != 0 ]; then error "add_sca: could not write ${live_filesystem_folder}opt/sca/build-info." 1; fi
   # copy only the configuration files, not the backups 'config create' leaves
