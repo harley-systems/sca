@@ -293,7 +293,7 @@ output="$(sca install 2>&1)"
 
 # without --usb-stick-tools the usb stick builder tools are not installed on
 # x86_64, and one line names the option. datefudge is never installed
-iso_image_tools="squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror"
+iso_image_tools="squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror device-tree-compiler"
 skip_hint="  skipping the usb stick builder tools (add --usb-stick-tools to build the sca usb stick)"
 reset_home
 output="$(FAKE_ARCH=x86_64 sca install 2>&1)" || fail "install on x86_64: ${output}"

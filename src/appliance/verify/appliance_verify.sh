@@ -2,8 +2,8 @@
 # check that the appliance is set up as intended, one row per check, and exit
 # non-zero if any check fails.
 #
-# five checks read only /proc, /sys, systemd and the journal, and so work on
-# any platform. the sixth is the platform profile's probe, or n/a on a platform
+# six checks read only /proc, /sys, systemd and the journal, and so work on
+# any platform. the seventh is the platform profile's probe, or n/a on a platform
 # that needs no boot preparation. every check runs, even after one has failed,
 # so one run shows everything that is wrong.
 #
@@ -56,6 +56,8 @@ appliance_verify() {
   appliance_verify_row root "$detail" $?
   appliance_verify_rtc "$platform"
   appliance_verify_row rtc "$detail" $?
+  appliance_verify_rtc_time
+  appliance_verify_row "rtc time" "$detail" $?
   appliance_verify_clock
   appliance_verify_row clock "$detail" $?
   appliance_verify_units "$platform"
@@ -131,21 +133,97 @@ appliance_verify_root() {
   return 0
 }
 # rtc0 is the profile's battery-backed clock, and the kernel sets the time
-# from it. when it is not, every rtc is listed: a PMIC clock holding rtc0 is
-# the usual reason.
+# from it. otherwise the detail names the remedy, for the first of:
+#   - the clock holds no valid time: it was never set, or lost its cell
+#   - it is rtc0, but the kernel did not set the time from it at this boot
+#   - it is not rtc0: a PMIC clock holds rtc0, the alias overlay is missing
+#   - there is no such clock: its I2C bus is off, or it is not wired
+# the last two list every rtc.
 appliance_verify_rtc() {
   local platform=$1
   local rtc_name=$(appliance_profile_get "$platform" rtc_name)
+  local rtcs=$(appliance_gather_rtcs)
+  local rtc_list=$(printf '%s\n' "$rtcs" | paste -sd ';' - | sed 's/;/; /g')
   local rtc0=$(appliance_path /sys/class/rtc/rtc0)
   local name=$(cat "$rtc0/name" 2>/dev/null)
   local hctosys=$(cat "$rtc0/hctosys" 2>/dev/null)
-  if [ -n "$name" ] && printf '%s\n' "$name" | grep -qE -- "$rtc_name" && [ "$hctosys" = 1 ]; then
+  local rtc0_matches=false
+  [ -n "$name" ] && printf '%s\n' "$name" | grep -qE -- "$rtc_name" && rtc0_matches=true
+  if [ $rtc0_matches = true ] && [ "$hctosys" = 1 ]; then
     detail="${name%% *} is rtc0, hctosys=1"
     return 0
   fi
-  local rtcs=$(appliance_gather_rtcs | paste -sd ';' - | sed 's/;/; /g')
-  detail=${rtcs:-no rtc}
+  # the profile's clocks, "<rtcN> <driver>", in the order of appliance_gather_rtcs
+  local line rtc rtc_device rtc_driver matching='' unset=''
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    rtc=${line%% *}
+    rtc_device=$(cat "$(appliance_path "/sys/class/rtc/$rtc")/name" 2>/dev/null)
+    if [ -z "$rtc_device" ] || ! printf '%s\n' "$rtc_device" | grep -qE -- "$rtc_name"; then
+      continue
+    fi
+    rtc_driver="$rtc ${rtc_device%% *}"
+    matching=${matching:-$rtc_driver}
+    [[ "$line" == *" time=unreadable" ]] && unset=${unset:-$rtc_driver}
+  done <<< "$rtcs"
+  if [ -n "$unset" ]; then
+    detail="${unset#* } (${unset%% *}) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot"
+  elif [ $rtc0_matches = true ]; then
+    detail="${name%% *} is rtc0, but the kernel did not set the time from it at this boot (hctosys=${hctosys:-?}): reboot"
+  elif [ -n "$matching" ]; then
+    detail="${matching#* } is ${matching%% *}, not rtc0: the alias overlay is missing (${rtc_list})"
+  else
+    detail="no rtc matches /${rtc_name}/: no battery-backed rtc, check its I2C bus and wiring (${rtc_list:-no rtc})"
+  fi
   return 1
+}
+# the clock the certificates' dates come from can be trusted, as far as the
+# appliance can tell on its own. fails on the first of:
+#   - rtc0's time cannot be read: a flat cell, or the clock was never set
+#   - the rtc holds local time: it is off by the utc offset whenever the zone
+#     is not known yet, and an hour off around every daylight saving change
+#   - the system time is before the date of the source sca was built from,
+#     which a correct clock cannot be: e.g. a reset or never set clock
+#   - rtc0 and the system time disagree: e.g. an rtc that still holds local
+#     time from an older image, now read as utc
+# a clock that is wrong but plausible, minutes stale, cannot be told from
+# inside the box: setting it at commissioning is the control for that.
+appliance_verify_rtc_time() {
+  # the most rtc0 and the system time may differ, in seconds: with no NTP
+  # nothing writes the system time back to rtc0, so the two drift apart by a
+  # few seconds a day while the appliance runs
+  local max_skew=120
+  if ! appliance_gather_rtc_time; then
+    detail="rtc0 time unreadable: set the clock"
+    return 1
+  fi
+  appliance_gather_ntp
+  if [ -z "$appliance_local_rtc" ]; then
+    case "$appliance_ntp_error" in
+      "timedatectl not found" | "timedatectl failed"* ) detail=$appliance_ntp_error ;;
+      * ) detail="timedatectl did not report LocalRTC" ;;
+    esac
+    return 1
+  fi
+  if [ "$appliance_local_rtc" != no ]; then
+    detail="rtc in local time (set-local-rtc 0)"
+    return 1
+  fi
+  if [ "$appliance_now_epoch" -lt "$appliance_source_epoch" ]; then
+    detail="clock before sca's source $(date -u -d "@${appliance_source_epoch}" +%F)"
+    return 1
+  fi
+  local skew=$((appliance_rtc_epoch - appliance_now_epoch))
+  if [ $skew -gt $max_skew ]; then
+    detail="rtc0 ${skew}s ahead of system clock"
+    return 1
+  fi
+  if [ $skew -lt -$max_skew ]; then
+    detail="rtc0 $((-skew))s behind system clock"
+    return 1
+  fi
+  detail="rtc0 in UTC, ${skew#-}s from system clock"
+  return 0
 }
 # the time does not come from the network
 appliance_verify_clock() {

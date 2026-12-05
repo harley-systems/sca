@@ -157,7 +157,7 @@ install_package_list() {
     # pam_u2f and pamu2fcfg, for security_key fido2_login. online only: the
     # sca usb stick doesn't carry them
     fido2_login ) echo libpam-u2f pamu2fcfg ;;
-    iso_image_tools ) echo squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror ;;
+    iso_image_tools ) echo squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror device-tree-compiler ;;
   esac
 }
 ################################################################################

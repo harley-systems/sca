@@ -244,7 +244,8 @@ init_sca_usb_stick() {
     $live_layer_file_name \
     $original_iso_image \
     $iso_image_sca_folder \
-    $new_iso_image_file || exit 1
+    $new_iso_image_file \
+    $test_image || exit 1
   echo "${requested_options}" > ${new_iso_options_file}
   [ $skip_cleanup != true ] && clean_up_live_usb_intermediary_files \
     $live_filesystem_folder \
@@ -419,8 +420,9 @@ check_iso_image_tools() {
   fi
 
   local tools=(wget gpgv base64 sha256sum md5sum xorriso mksquashfs unsquashfs apt-get)
-  # an armbian image is decompressed and its root file system loop mounted
-  [ "$board" != pc ] && tools=(wget gpgv base64 sha256sum xz losetup apt-get)
+  # an armbian image is decompressed and its root file system loop mounted, and
+  # the board's rtc overlay is compiled with dtc
+  [ "$board" != pc ] && tools=(wget gpgv base64 sha256sum xz losetup apt-get dtc)
   [ "$include_apt_mirror" = true ] && tools+=(apt-mirror)
   local missing_tools=()
   for tool in "${tools[@]}"; do
@@ -774,7 +776,11 @@ download_armbian_image() {
 # - stages /opt/sca, /etc/profile.d/sca.sh and the packages for the board's
 #   architecture with patch_live_filesystem, as for the pc image, plus the
 #   appliance settings, see add_armbian_appliance_settings
-# - copies the staged files into the root file system of the image
+# - stages the overlay that makes the board's battery-backed rtc rtc0, see
+#   stage_armbian_rtc
+# - copies the staged files into the root file system of the image, and enables
+#   the rtc's i2c bus and the overlay in boot/armbianEnv.txt, see
+#   enable_armbian_rtc
 #
 # nothing runs inside the image: sca is installed on the board at first login,
 # as on the pc image, so no chroot or qemu-user is needed. the root file system
@@ -853,9 +859,14 @@ build_armbian_image() {
     $live_dpkg_status_file \
     "${apt_options}"
   add_armbian_appliance_settings $live_filesystem_folder
+  if ! stage_armbian_rtc ${board} $live_filesystem_folder $image_sca_folder; then
+    rm -f ${new_image_file}.part
+    error "could not stage the rtc bring-up of the ${board}. the image was removed." 1
+  fi
   loop_device=$(attach_armbian_image ${new_image_file}.part ${root_partition} ${image_mount_folder}) || \
     { rm -f ${new_image_file}.part; exit 1; }
-  copy_into_armbian_image $live_filesystem_folder $image_mount_folder
+  copy_into_armbian_image $live_filesystem_folder $image_mount_folder && \
+    enable_armbian_rtc ${board} $image_mount_folder
   copied=$?
   detach_armbian_image ${image_mount_folder} ${loop_device}
   if [ $copied != 0 ]; then
@@ -962,6 +973,10 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" > ${apt_folder}source
 #   notBefore dates on the certificates the ca issues
 # - keeps the journal on disk, bounded in size (4.6): armbian keeps it in RAM,
 #   so it is gone at every power cut
+# - keeps the rtc in utc (2.4): the kernel reads the rtc as utc at boot, so the
+#   time is right from the first instant, and it does not move an hour at a
+#   daylight saving change, which an rtc in local time cannot record. the
+#   time zone stays a display setting
 #
 # armbian-ramlog is disabled by copy_into_armbian_image, as it edits a file of
 # the image.
@@ -978,6 +993,7 @@ add_armbian_appliance_settings() {
   done
   printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxFileSize=8M\n' | \
     sudo tee ${journald_folder}zz-sca-appliance.conf > /dev/null
+  printf '0.0 0 0.0\n0\nUTC\n' | sudo tee ${live_filesystem_folder}etc/adjtime > /dev/null
   log_detailed "add_armbian_appliance_settings: finish (live_filesystem_folder=${live_filesystem_folder})"
 }
 ################################################################################
@@ -1011,6 +1027,195 @@ copy_into_armbian_image() {
     sudo sed -i 's/^ENABLED=.*/ENABLED=false/' ${ramlog_file} || return 1
   fi
   log_detailed "copy_into_armbian_image: finish"
+}
+################################################################################
+# prints how the board's profile, src/appliance/platforms/<board>.conf, says
+# its battery-backed rtc is brought up: its rtc_method for an rtc=i2c-ds3231,
+# nothing for a board without one, which needs no bring-up. fails, naming the
+# method, for a method the build does not know: the image must never quietly
+# ship without the bring-up its profile declares (#392).
+#
+# parameters
+#   board - the board, for example rock64
+get_armbian_rtc_method() {
+  local board=$1
+
+  [ "$(appliance_profile_get ${board} rtc)" = i2c-ds3231 ] || return 0
+  local rtc_method=$(appliance_profile_get ${board} rtc_method)
+  case "${rtc_method}" in
+    '' | dt_overlay_aliases ) echo "${rtc_method}" ;;
+    * )
+      >&2 echo "the ${board} profile brings its rtc up with rtc_method=${rtc_method}, which sca init sca_usb_stick does not know."
+      return 1
+      ;;
+  esac
+}
+################################################################################
+# prints the device tree overlay that declares the board's ds3231 on its i2c bus
+# and makes it rtc0 with /aliases, ahead of the batteryless pmic clock. it is
+# the overlay of docs/air-gapped-appliance.md 4.1, word for word, which
+# tests/test_init_sca_usb_stick_board.sh checks: the aliases are literal paths
+# on purpose, and trickle-resistor-ohms is left out so the charger stays off.
+# the paths are those of the rock64 v2.0.
+#
+# parameters
+#   board - the board, for example rock64
+get_armbian_rtc_overlay_dts() {
+  local board=$1
+
+  case "${board}" in
+    rock64 )
+      cat <<'ROCK64_DS3231_DTS'
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&i2c0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			rtc@68 {
+				compatible = "maxim,ds3231";
+				reg = <0x68>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/aliases";
+		__overlay__ {
+			rtc0 = "/i2c@ff150000/rtc@68";
+			rtc1 = "/i2c@ff160000/pmic@18";
+		};
+	};
+};
+ROCK64_DS3231_DTS
+      ;;
+    * )
+      >&2 echo "sca has no rtc overlay for the ${board}."
+      return 1
+      ;;
+  esac
+}
+################################################################################
+# stages the board's rtc overlay, compiled with dtc on this host, as
+# boot/overlay-user/ds3231.dtbo, where armbian-add-overlay would put it on the
+# board. does nothing for a board whose profile declares no rtc bring-up, and
+# fails, saying why, if the overlay cannot be compiled.
+#
+# parameters
+#   board                   - the board, for example rock64
+#   live_filesystem_folder  - the staged files
+#   image_sca_folder        - intermediary files
+stage_armbian_rtc() {
+  local board=$1
+  local live_filesystem_folder=$2
+  local image_sca_folder=$3
+
+  log_detailed "stage_armbian_rtc: start (board=${board}, live_filesystem_folder=${live_filesystem_folder})"
+  local rtc_method
+  rtc_method=$(get_armbian_rtc_method ${board}) || return 1
+  if [ -z "${rtc_method}" ]; then
+    log_detailed "stage_armbian_rtc: finish (no rtc bring-up for ${board})"
+    return 0
+  fi
+  local dts_file=${image_sca_folder}ds3231.dts
+  local dtbo_file=${image_sca_folder}ds3231.dtbo
+  mkdir -p ${image_sca_folder}
+  get_armbian_rtc_overlay_dts ${board} > ${dts_file} || return 1
+  if ! dtc -@ -q -I dts -O dtb -o ${dtbo_file} ${dts_file}; then
+    >&2 echo "could not compile the rtc overlay ${dts_file} (dtc failed, see above)."
+    return 1
+  fi
+  sudo mkdir -p ${live_filesystem_folder}boot/overlay-user && \
+    sudo cp ${dtbo_file} ${live_filesystem_folder}boot/overlay-user/ds3231.dtbo || return 1
+  log_detailed "stage_armbian_rtc: finish (board=${board})"
+}
+################################################################################
+# enables, in boot/armbianEnv.txt of the mounted image, the i2c bus the board's
+# profile names (i2c_bus) and the rtc overlay staged by stage_armbian_rtc, as
+# docs/air-gapped-appliance.md 4.1 does by hand. the bus overlay is armbian's
+# own boot/dtb/*/overlay/<overlay_prefix>-<bus>.dtbo, named in overlays= without
+# the prefix, and must be in the image: u-boot silently ignores an overlay it
+# cannot find, so a renamed one would leave the rtc off with no error. does
+# nothing for a board whose profile declares no rtc bring-up, and fails, saying
+# why, otherwise.
+#
+# parameters
+#   board               - the board, for example rock64
+#   image_mount_folder  - where the root file system is mounted
+enable_armbian_rtc() {
+  local board=$1
+  local image_mount_folder=$2
+
+  log_detailed "enable_armbian_rtc: start (board=${board}, image_mount_folder=${image_mount_folder})"
+  local rtc_method
+  rtc_method=$(get_armbian_rtc_method ${board}) || return 1
+  if [ -z "${rtc_method}" ]; then
+    log_detailed "enable_armbian_rtc: finish (no rtc bring-up for ${board})"
+    return 0
+  fi
+  local env_file=${image_mount_folder}boot/armbianEnv.txt
+  if ! [ -f ${env_file} ]; then
+    >&2 echo "the image has no boot/armbianEnv.txt, so the rtc of the ${board} cannot be enabled."
+    return 1
+  fi
+  local overlay_prefix=$(sed -n 's/^overlay_prefix=//p' ${env_file} | tail -n 1)
+  if [ -z "${overlay_prefix}" ]; then
+    >&2 echo "boot/armbianEnv.txt of the image sets no overlay_prefix, so the overlay of the rtc's i2c bus cannot be named."
+    return 1
+  fi
+  local i2c_bus=$(appliance_profile_get ${board} i2c_bus)
+  if [ -z "${i2c_bus}" ]; then
+    >&2 echo "the ${board} profile names no i2c_bus for its rtc."
+    return 1
+  fi
+  # i2c-0 is enabled by the overlay i2c0
+  local i2c_overlay=${i2c_bus//-/}
+  local i2c_dtbo="boot/dtb/*/overlay/${overlay_prefix}-${i2c_overlay}.dtbo"
+  if ! compgen -G "${image_mount_folder}${i2c_dtbo}" > /dev/null; then
+    >&2 echo "the image has no ${i2c_dtbo}, the armbian overlay that enables ${i2c_bus}, the bus of the ${board}'s rtc. armbian may have renamed it."
+    return 1
+  fi
+  if ! [ -f ${image_mount_folder}boot/overlay-user/ds3231.dtbo ]; then
+    >&2 echo "the image has no boot/overlay-user/ds3231.dtbo, the rtc overlay."
+    return 1
+  fi
+  add_armbian_env_value ${env_file} overlays ${i2c_overlay} && \
+    add_armbian_env_value ${env_file} user_overlays ds3231 || return 1
+  log_detailed "enable_armbian_rtc: finish (board=${board}, overlays=${i2c_overlay}, user_overlays=ds3231)"
+}
+################################################################################
+# adds a value to a space-separated list in armbianEnv.txt, such as overlays=,
+# unless the list has it already. a missing list is added at the end, and every
+# other line is kept as it is.
+#
+# parameters
+#   env_file  - the armbianEnv.txt
+#   key       - the list, for example overlays
+#   value     - the value to add, for example i2c0
+add_armbian_env_value() {
+  local env_file=$1
+  local key=$2
+  local value=$3
+
+  local updated
+  updated=$(awk -v key="${key}" -v value="${value}" '
+    BEGIN { prefix = key "=" }
+    index($0, prefix) == 1 {
+      found = 1
+      n = split(substr($0, length(prefix) + 1), words, " ")
+      for (i = 1; i <= n; i++) if (words[i] == value) { print; next }
+      print (n ? $0 " " value : prefix value)
+      next
+    }
+    { print }
+    END { if (!found) print prefix value }' ${env_file}) || return 1
+  printf '%s\n' "${updated}" | sudo tee ${env_file} > /dev/null
 }
 ################################################################################
 # mounts the original iso image and extracts the files needed for building the
@@ -1168,13 +1373,20 @@ patch_live_filesystem() {
 #
 # casper mounts the layer named by layerfs-path together with all the layers
 # it is stacked on, so <live layer>.sca.squashfs brings in the live layer too.
+#
+# a test image (test_image=true) also sends the kernel console to the first
+# serial port, which sca test saves to ~/.sca/test/air-gapped-serial.log. tty0
+# comes last, so /dev/console and the desktop stay as on a regular image.
 patch_to_boot_into_live() {
   local grub_config=$1
   local sca_layer_file_name=$2
+  local test_image=${3:-false}
 
+  local kernel_options="layerfs-path=${sca_layer_file_name}"
+  [ "$test_image" = true ] && kernel_options+=" console=ttyS0,115200 console=tty0"
   sed -i \
     -e 's/^set timeout=.*/set timeout=0/' \
-    -e "s|^\([[:space:]]*linux[[:space:]]\+/casper/vmlinuz\)|\1 layerfs-path=${sca_layer_file_name}|" \
+    -e "s|^\([[:space:]]*linux[[:space:]]\+/casper/vmlinuz\)|\1 ${kernel_options}|" \
     ${grub_config}
 }
 ################################################################################
@@ -1220,11 +1432,12 @@ create_live_iso() {
   local iso_image_file=$3
   local iso_image_sca_folder=$4
   local new_iso_image_file=$5
+  local test_image=${6:-false}
 
   log_detailed "create_live_iso: start ("\
     "live_filesystem_folder=${live_filesystem_folder}, live_layer_file_name=${live_layer_file_name}, "\
     "iso_image_file=${iso_image_file}, iso_image_sca_folder=${iso_image_sca_folder}, "\
-    "new_iso_image_file=${new_iso_image_file})"
+    "new_iso_image_file=${new_iso_image_file}, test_image=${test_image})"
   local sca_layer_file_name=${live_layer_file_name%.squashfs}.sca.squashfs
   local sca_layer_file=${iso_image_sca_folder}${sca_layer_file_name}
   # mksquashfs appends to an existing file, so start from scratch
@@ -1240,7 +1453,7 @@ create_live_iso() {
   local grub_config
   for grub_config in grub.cfg loopback.cfg; do
     [ -f ${iso_image_sca_folder}${grub_config} ] || continue
-    patch_to_boot_into_live ${iso_image_sca_folder}${grub_config} ${sca_layer_file_name}
+    patch_to_boot_into_live ${iso_image_sca_folder}${grub_config} ${sca_layer_file_name} ${test_image}
     xorriso_map_options+=(-map ${iso_image_sca_folder}${grub_config} /boot/grub/${grub_config})
     [ -f ${md5sum_list} ] && update_md5sum_list ${md5sum_list} ${iso_image_sca_folder}${grub_config} /boot/grub/${grub_config}
   done
@@ -1295,6 +1508,17 @@ print_sca_disk_image_help() {
   fi
   echo "sudo umount /dev/sdX1"
   echo "sudo dd bs=4M if=${new_iso_image_file} of=/dev/sdX conv=fdatasync"
+  if [ "$board" != pc ]; then
+    # no build knows the time the board is first powered on at, and an
+    # air-gapped board has no ntp, so its rtc holds no valid time until set
+    echo
+    echo "after the first boot, and before the enclosure is closed, set the clock once,"
+    echo "reboot, and check the appliance (docs/air-gapped-appliance.md, required setup steps):"
+    echo "timedatectl                 # must show RTC in local TZ: no"
+    echo "sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC'"
+    echo "sudo reboot"
+    echo "sudo sca appliance verify   # every row must pass"
+  fi
 }
 ################################################################################
 # lists the disks the image can be written to, never loop devices
