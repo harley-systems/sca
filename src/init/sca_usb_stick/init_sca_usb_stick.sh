@@ -864,7 +864,7 @@ build_armbian_image() {
   mkdir -p ${image_sca_folder}
   cp ${image_mount_folder}var/lib/dpkg/status ${live_dpkg_status_file}
   local copied=$?
-  detach_armbian_image ${image_mount_folder} ${loop_device}
+  detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
   if [ $copied != 0 ]; then
     rm -f ${new_image_file}.part
     error "could not read the dpkg status of ${original_image}." 1
@@ -892,7 +892,7 @@ build_armbian_image() {
     { rm -f ${new_image_file}.part; exit 1; }
   copy_into_armbian_image $live_filesystem_folder $image_mount_folder
   copied=$?
-  detach_armbian_image ${image_mount_folder} ${loop_device}
+  detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
   if [ $copied != 0 ]; then
     rm -f ${new_image_file}.part
     error "could not add sca to ${new_image_file}. the image was removed." 1
@@ -935,15 +935,26 @@ attach_armbian_image() {
     sleep 0.5
     tries=$((tries+1))
   done
+  make_loop_partition_node ${root_device}
   mkdir -p ${image_mount_folder}
   if ! sudo mount -t ext4 ${root_device} ${image_mount_folder}; then
+    # why, before detaching drops the partition
+    local reason="sudo mount -t ext4 failed, see above"
+    if [ -b ${root_device} ]; then
+      :
+    elif [ -e "$(loop_partition_sys_dev ${root_device})" ]; then
+      reason="its device node is missing although the kernel has the partition: no udev made it, and sudo mknod from /sys/class/block/$(basename ${root_device})/dev failed, see above"
+    else
+      reason="the kernel found no partition ${root_partition} on ${loop_device}, so it has no device node: the image does not have the expected partition table"
+    fi
     sudo losetup -d ${loop_device}
+    remove_loop_partition_node ${root_device}
     rmdir ${image_mount_folder} 2> /dev/null
-    error "could not mount ${root_device}, partition ${root_partition} of ${image_file}, at ${image_mount_folder} (sudo mount -t ext4 failed, see above)." 1
+    error "could not mount ${root_device}, partition ${root_partition} of ${image_file}, at ${image_mount_folder} (${reason})." 1
   fi
   if ! [ -f ${image_mount_folder}etc/armbian-release ] || \
       ! [ -f ${image_mount_folder}var/lib/dpkg/status ]; then
-    detach_armbian_image ${image_mount_folder} ${loop_device}
+    detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
     error "$(basename ${image_file}) does not have the expected layout: an armbian root file system, with etc/armbian-release and var/lib/dpkg/status, on partition ${root_partition}." 1
   fi
   echo ${loop_device}
@@ -951,15 +962,69 @@ attach_armbian_image() {
 }
 ################################################################################
 # unmounts the root file system of a disk image and detaches its loop device
+#
+# parameters
+#   image_mount_folder  - where the root file system is mounted
+#   loop_device         - the loop device the image is attached to
+#   root_partition      - the number of the root file system partition
 detach_armbian_image() {
   local image_mount_folder=$1
   local loop_device=$2
+  local root_partition=$3
 
-  log_detailed "detach_armbian_image: start (image_mount_folder=${image_mount_folder}, loop_device=${loop_device})"
+  log_detailed "detach_armbian_image: start (image_mount_folder=${image_mount_folder}, loop_device=${loop_device}, root_partition=${root_partition})"
   sudo umount ${image_mount_folder}
   sudo losetup -d ${loop_device}
+  remove_loop_partition_node ${loop_device}p${root_partition}
   rmdir ${image_mount_folder}
   log_detailed "detach_armbian_image: finish"
+}
+################################################################################
+# prints the sysfs file holding the major:minor of a partition of a loop
+# device, e.g. /sys/class/block/loop7p2/dev for /dev/loop7p2. SCA_SYSFS_ROOT,
+# empty but in the tests, is the folder /sys is found in
+loop_partition_sys_dev() {
+  printf '%s/sys/class/block/%s/dev' "${SCA_SYSFS_ROOT}" "$(basename $1)"
+}
+################################################################################
+# makes the device node of a partition of a loop device when the kernel has the
+# partition but nothing made its node. udev makes it on a regular host, but a
+# privileged container (make integration, make check-appliance) has its own
+# /dev without udev, where losetup --partscan leaves /dev/loopNpM missing. the
+# node is made from the major:minor the kernel lists in sysfs, replacing a
+# stale node left with other numbers. nothing is done when there is no such
+# partition, the mount then fails and says so
+#
+# parameters
+#   root_device  - the partition device, e.g. /dev/loop7p2
+make_loop_partition_node() {
+  local root_device=$1
+  local sys_dev=$(loop_partition_sys_dev ${root_device})
+
+  [ -r "${sys_dev}" ] || return 0
+  local wanted=$(cat "${sys_dev}")
+  if [ -b ${root_device} ]; then
+    local major minor
+    read -r major minor <<< "$(stat -c '%t %T' ${root_device})"
+    [ "$((16#${major})):$((16#${minor}))" = "${wanted}" ] && return 0
+  fi
+  log_detailed "make_loop_partition_node: making ${root_device} (${wanted}), no udev made it"
+  sudo rm -f ${root_device}
+  sudo mknod ${root_device} b ${wanted%:*} ${wanted#*:}
+}
+################################################################################
+# removes the device node of a partition of a detached loop device when the
+# kernel no longer has the partition: one make_loop_partition_node made, which
+# no udev removes. a node of a partition still there is left alone
+#
+# parameters
+#   root_device  - the partition device, e.g. /dev/loop7p2
+remove_loop_partition_node() {
+  local root_device=$1
+
+  [ -e ${root_device} ] || return 0
+  [ -e "$(loop_partition_sys_dev ${root_device})" ] && return 0
+  sudo rm -f ${root_device}
 }
 ################################################################################
 # prints the apt-get options that resolve and download the packages for an arm
