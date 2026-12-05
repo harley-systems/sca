@@ -466,24 +466,22 @@ docs:
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) APPLIANCE_PLATFORMS='$(APPLIANCE_PLATFORMS)' \
 		./scripts/build-docs.sh
 
-# Fail when the committed command reference is stale, i.e. 'make docs' changes
-# or adds files under docs/. Changes already staged with 'git add' count as
-# committed. Also fail when README.md's Commands table or the top-level help
+# Fail when docs/commands.md or docs/commands/ in the working tree differs from
+# what 'make docs' generates: a page is missing or stale, or docs/commands/
+# holds a file 'make docs' doesn't generate (scripts/build-docs.sh --check).
+# It changes nothing and doesn't use git; the other pages under docs/ aren't
+# checked. Also fail when README.md's Commands table or the top-level help
 # (src/help/syntax.txt) is missing a command or lists one that doesn't exist.
 # See scripts/check-readme-commands.sh. And fail when a doc runs
 # 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) after 'sca approve X', or
 # 'sca security_key upload X key' after 'sca create key X', or runs
 # 'sca import' with an argument or 'sca export X' with X not crt_pub_ssh, csr
 # or p12 (see scripts/check-docs-approve.sh).
-docs-check: docs
+docs-check:
 	@./scripts/check-readme-commands.sh
 	@./scripts/check-docs-approve.sh
-	@git diff --exit-code -- docs/ || \
-		{ echo "docs are stale: run 'make docs' and commit the result" >&2; exit 1; }
-	@untracked=$$(git ls-files --others --exclude-standard -- docs/); \
-		if [ -n "$$untracked" ]; then \
-			echo "docs are stale: commit the new pages:" >&2; echo "$$untracked" >&2; exit 1; \
-		fi
+	@UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) APPLIANCE_PLATFORMS='$(APPLIANCE_PLATFORMS)' \
+		./scripts/build-docs.sh --check
 
 INSTALL_DIR ?= $(HOME)/bin
 COMPLETION_DIR ?= $(HOME)/.local/share/bash-completion/completions
