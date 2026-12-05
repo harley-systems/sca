@@ -395,9 +395,36 @@ else
   before="$(keyring)"
   output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/wrong" \
     --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "rotate with a wrong passphrase exits 0"
-  [[ "$output" == *"could not sign the revocation"*"nothing was changed"* ]] || fail "rotate with a wrong passphrase: $output"
+  [[ "$output" == *"could not unlock the master key of $fpr"*"nothing was changed"* ]] \
+    || fail "rotate with a wrong passphrase: $output"
   assert_eq "$before" "$(keyring)" "keyring after a wrong passphrase"
   assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after a wrong passphrase"
+  # past that check (the export stubbed to succeed), gpg failing the first
+  # revocation signature still changes nothing
+  gpgconf --kill gpg-agent 2>/dev/null
+  # shellcheck disable=SC2317 # called by sca
+  gpg() {
+    [[ "$*" == *"--export-secret-keys"* ]] && return 0
+    command gpg "$@"
+  }
+  export -f gpg
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/wrong" \
+    --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "rotate past the passphrase check exits 0"
+  export -n -f gpg
+  unset -f gpg
+  [[ "$output" == *"could not sign the revocation"*"nothing was changed"* ]] \
+    || fail "rotate with a wrong passphrase, past the passphrase check: $output"
+  assert_eq "$before" "$(keyring)" "keyring after a wrong passphrase, past the passphrase check"
+  assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after a wrong passphrase, past the passphrase check"
+  # extend: nothing changed, no public-<time>.asc
+  gpgconf --kill gpg-agent 2>/dev/null
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key extend --fingerprint "$fpr" --expire 3y --backup-dir "$HOME/wrong" \
+    --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "extend with a wrong passphrase exits 0"
+  [[ "$output" == *"could not unlock the master key of $fpr"*"nothing was changed"* ]] \
+    || fail "extend with a wrong passphrase: $output"
+  assert_eq "$before" "$(keyring)" "keyring after extend with a wrong passphrase"
+  assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after extend with a wrong passphrase"
   assert_no_secrets "rotate refusals"
 
   # --- only the public key: extend is refused, --show works

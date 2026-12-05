@@ -72,6 +72,11 @@ The `ykman` commands on this page use the **ykman 5.x** syntax
 the one in Ubuntu 18.04, use different subcommand names; check
 `ykman --version` and `ykman openpgp --help`.
 
+`sca security_key openpgp_*` supports **GnuPG 2.2.8 or later, up to 2.4**
+(`gpg --version`): Debian 12 ships 2.2.40, Ubuntu 22.04 2.2.27 and Debian 13
+2.4.7. `openpgp_key use_card --import` and `--fetch` read the key with
+`gpg --show-keys`, which needs 2.2.8.
+
 Check that GnuPG can see the card:
 
 ```bash
@@ -844,6 +849,8 @@ Other things to keep in mind:
 | Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
 | Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
+| `sca security_key openpgp_key` `create`, `extend` and `rotate` (a wrong passphrase changes nothing), and the stubbed card steps of every `openpgp_*` command: software keys, no YubiKey | none | Debian 12 (bookworm) | GnuPG 2.2.40 | `tests/test_security_key_openpgp_*.sh` |
+| The same: software keys, no YubiKey | none | Ubuntu 22.04 (jammy) | GnuPG 2.2.27 | `tests/test_security_key_openpgp_*.sh` |
 
 Nobody runs touch policies other than `off` on hardware: the test key is never
 touched. No test runs the by-hand steps (`--edit-key keytocard` per card,
@@ -858,6 +865,10 @@ It prints the key model, firmware, OS and tool versions to fill in here. The
 other rows are `tests/hw/openpgp_unblock_pin.sh` and
 `tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
 (see CONTRIBUTING.md).
+
+The GnuPG 2.2 rows are the unit tests, run with that GnuPG on `PATH` (e.g. in
+a `debian:bookworm` container with `apt-get install gnupg make`):
+`make && for t in tests/test_security_key_openpgp_*.sh; do bash "$t" || echo "FAIL $t"; done`.
 
 ## References
 
