@@ -866,9 +866,12 @@ other rows are `tests/hw/openpgp_unblock_pin.sh` and
 `tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
 (see CONTRIBUTING.md).
 
-The GnuPG 2.2 rows are the unit tests, run with that GnuPG on `PATH` (e.g. in
-a `debian:bookworm` container with `apt-get install gnupg make`):
-`make && for t in tests/test_security_key_openpgp_*.sh; do bash "$t" || echo "FAIL $t"; done`.
+The software-key rows are the unit tests `tests/test_security_key_openpgp_*.sh`,
+whose real-gpg parts skip without gpg. `make check-gnupg` runs them under GnuPG 2.2 and 2.4
+(`debian:bookworm` and `debian:trixie` containers; needs docker and the
+network) and prints the GnuPG version with each result. To run one release
+only: `make check-gnupg GNUPG_IMAGES=debian:bookworm`. See CONTRIBUTING.md
+(Tests).
 
 ## References
 
