@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 ################################################################################
 # simple ca - main entry method
 #
@@ -22,6 +22,44 @@
 #       - list
 #       - completion
 #       - test
+
+################################################################################
+# sca_check_requirements - stop early on a bash older than 4.4 or a non-GNU
+# getopt (stock macOS has bash 3.2 and BSD getopt), with one message saying
+# what to install
+#
+# this function and the call below it run as top-level code before bash has
+# parsed anything else in build/sca.sh, so they must stay first in the file
+# and use only bash 3.2 syntax (no local -n, [[ -v ]], ${x,,}, mapfile,
+# ${@@Q} or declare -A)
+#
+# parameters
+#   bash major version, bash minor version, bash version string
+# returns 0 and prints nothing when both are fine, otherwise prints the
+# message to stderr and returns 1
+sca_check_requirements() {
+  local bash_ok=true getopt_ok=true getopt_found
+  if [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -lt 4 ]; }; then
+    bash_ok=false
+  fi
+  # util-linux (GNU-style) getopt exits 4 on -T
+  getopt -T >/dev/null 2>&1
+  case "$?" in
+    4) getopt_found="GNU getopt" ;;
+    127) getopt_found="no getopt"; getopt_ok=false ;;
+    *) getopt_found="a non-GNU getopt"; getopt_ok=false ;;
+  esac
+  [ "${bash_ok}" = true ] && [ "${getopt_ok}" = true ] && return 0
+  echo "sca needs bash 4.4 or newer and GNU getopt (found bash $3, ${getopt_found})." >&2
+  # shellcheck disable=SC2016 # a command for the user to run, not expanded
+  echo 'On macOS: brew install bash gnu-getopt, and put $(brew --prefix gnu-getopt)/bin first in PATH.' >&2
+  return 1
+}
+# return stops a sourcing shell without closing it; run as a script, the
+# return fails and exit runs
+# shellcheck disable=SC2317
+sca_check_requirements "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSION}" || { return 1 2>/dev/null; exit 1; }
+
 sca() {
   export config_file
   export conventions_file
