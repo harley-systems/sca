@@ -40,6 +40,7 @@ With `--usb-stick-tools`, an online `sca install` on an x86_64 host also install
 - `squashfs-tools` - For reading and packing Ubuntu filesystem layers
 - `apt-mirror` - For offline package repositories
 - `qemu-system-x86`, `qemu-utils` - For testing images
+- `device-tree-compiler` - For compiling the RTC overlay into an ARM board's image (`--board rock64`)
 
 ### Create the Bootable Image
 

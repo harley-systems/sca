@@ -36,6 +36,17 @@ init_sca_usb_stick() {
       echo "${armbian_image_file}"
     }
     xz() { cat "$2"; }
+    # records its arguments, and writes the output file unless DTC_FAILS
+    dtc() {
+      echo "dtc $*" >> "${calls}"
+      [ -n "${DTC_FAILS}" ] && return 1
+      local output=''
+      while [ $# -gt 0 ]; do
+        [ "$1" = -o ] && output=$2
+        shift
+      done
+      echo "compiled overlay" > "${output}"
+    }
     sleep() { :; }
     lsblk() { echo "NAME TRAN RM SIZE MODEL"; }
     sudo() {
@@ -71,11 +82,32 @@ init_sca_usb_stick() {
 # reset - a stand-in armbian image and root file system, and no sca image
 reset() {
   rm -rf "${downloads}" "${rootfs}" "${calls}" "$HOME/.sca/armbian_image"
-  mkdir -p "${downloads}" "${rootfs}etc/default" "${rootfs}var/lib/dpkg"
+  mkdir -p "${downloads}" "${rootfs}etc/default" "${rootfs}var/lib/dpkg" \
+    "${rootfs}boot/dtb/rockchip/overlay"
   echo "not really an armbian image" > "${armbian_image_file}"
   echo "BOARD=rock64" > "${rootfs}etc/armbian-release"
   printf 'ENABLED=true\nSIZE=50M\n' > "${rootfs}etc/default/armbian-ramlog"
   printf 'Package: openssl\nStatus: install ok installed\n' > "${rootfs}var/lib/dpkg/status"
+  # as in trunk.137: no overlays= or user_overlays=, and the bus overlays named
+  # without the rk3328- of older images
+  printf 'verbosity=1\nbootlogo=false\nconsole=both\noverlay_prefix=rockchip-rk3328\nrootdev=UUID=0b2a\nrootfstype=ext4\n' \
+    > "${rootfs}boot/armbianEnv.txt"
+  echo "armbian's i2c0 overlay" > "${rootfs}boot/dtb/rockchip/overlay/rockchip-rk3328-i2c0.dtbo"
+}
+
+# expect_rtc_failure MESSAGE - the rock64 build fails and says MESSAGE, leaving
+# nothing attached, mounted or partial
+expect_rtc_failure() {
+  local message=$1
+  local output
+  rm -f "${calls}"
+  output="$(init_sca_usb_stick -y --board rock64 2>&1)" && fail "rock64 built: expected '${message}'"
+  [[ "${output}" == *"${message}"* ]] || fail "expected '${message}', got: ${output}"
+  assert_eq "$(grep -c '^sudo losetup --find' "${calls}")" "$(grep -c '^sudo losetup -d' "${calls}")" \
+    "${message}: loop devices attached and detached"
+  assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${calls}")" \
+    "${message}: mounts and unmounts"
+  [ -e "${sca_image}" ] || [ -e "${sca_image}.part" ] && fail "${message}: image left"
 }
 
 # expect_error MESSAGE ARGS... - init sca_usb_stick ARGS fails and says MESSAGE,
@@ -199,6 +231,15 @@ assert_eq "$(printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxF
   "rock64: persistent journal"
 assert_eq "$(printf 'ENABLED=false\nSIZE=50M')" "$(cat "${rootfs}etc/default/armbian-ramlog")" \
   "rock64: armbian-ramlog disabled"
+# the rtc bring-up of docs/air-gapped-appliance.md 4.1 (#392): i2c0 enabled,
+# the alias overlay compiled on this host and enabled, the image's own lines
+# kept
+grep -q "^dtc -@ -q -I dts -O dtb -o .*ds3231.dtbo .*ds3231.dts$" "${calls}" || \
+  fail "rock64: rtc overlay not compiled: $(grep '^dtc' "${calls}")"
+assert_eq "compiled overlay" "$(cat "${rootfs}boot/overlay-user/ds3231.dtbo" 2>/dev/null)" \
+  "rock64: rtc overlay in boot/overlay-user"
+assert_eq "$(printf 'verbosity=1\nbootlogo=false\nconsole=both\noverlay_prefix=rockchip-rk3328\nrootdev=UUID=0b2a\nrootfstype=ext4\noverlays=i2c0\nuser_overlays=ds3231')" \
+  "$(cat "${rootfs}boot/armbianEnv.txt")" "rock64: armbianEnv.txt"
 # the write instructions: the medium the board boots, the usb prerequisite,
 # and never a concrete device
 [[ "${output}" == *"written: ${sca_image}"* ]] || fail "rock64: image not named: ${output}"
@@ -210,6 +251,12 @@ assert_eq "$(printf 'ENABLED=false\nSIZE=50M')" "$(cat "${rootfs}etc/default/arm
 printf '%s\n' "${output}" | grep -E '/dev/(sd[a-z]|mmcblk[0-9])' | grep -qvE '/dev/sdX' && \
   fail "rock64: concrete device named: ${output}"
 [ -d "$HOME/.sca/live_filesystem" ] && fail "rock64: intermediary files left"
+
+# the build prints the one-time clock set and verify as the next steps
+[[ "${output}" == *"after the first boot, and before the enclosure is closed, set the clock once,"* ]] || \
+  fail "rock64: no one-time clock set: ${output}"
+[[ "${output}" == *"sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'"* ]] || fail "rock64: no set-time: ${output}"
+[[ "${output}" == *"sudo sca appliance verify"* ]] || fail "rock64: no verify: ${output}"
 
 # a second run reuses the image built with the same options, and refuses one
 # built with others
@@ -231,5 +278,68 @@ assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${cal
   "rock64 layout: mounts and unmounts"
 grep -q "^sudo losetup -d /dev/loop7" "${calls}" || fail "rock64 layout: loop device not detached"
 [ -e "${sca_image}" ] || [ -e "${sca_image}.part" ] && fail "rock64 layout: image left"
+
+# existing overlays= and user_overlays= lists are extended, never duplicated
+reset
+printf 'overlays=foo\nuser_overlays=ds3231\n' >> "${rootfs}boot/armbianEnv.txt"
+output="$(init_sca_usb_stick -y --board rock64 2>&1)" || fail "rock64 with overlays: ${output}"
+assert_eq "$(printf 'verbosity=1\nbootlogo=false\nconsole=both\noverlay_prefix=rockchip-rk3328\nrootdev=UUID=0b2a\nrootfstype=ext4\noverlays=foo i2c0\nuser_overlays=ds3231')" \
+  "$(cat "${rootfs}boot/armbianEnv.txt")" "rock64: existing overlay lists"
+for unit in fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer; do
+  assert_eq "/dev/null" "$(readlink "${rootfs}etc/systemd/system/${unit}")" "rock64 with overlays: ${unit} masked"
+done
+
+# the build fails, and leaves nothing behind, when the bring-up cannot be done:
+# armbian renamed the i2c0 overlay (u-boot would silently ignore overlays=i2c0)
+reset
+rm "${rootfs}boot/dtb/rockchip/overlay/rockchip-rk3328-i2c0.dtbo"
+expect_rtc_failure "the image has no boot/dtb/*/overlay/rockchip-rk3328-i2c0.dtbo, the armbian overlay that enables i2c-0"
+# no armbianEnv.txt
+reset
+rm "${rootfs}boot/armbianEnv.txt"
+expect_rtc_failure "the image has no boot/armbianEnv.txt"
+# dtc fails
+reset
+DTC_FAILS=1 expect_rtc_failure "could not compile the rtc overlay"
+# a profile rtc_method the build does not know
+reset
+output="$(
+  # shellcheck source=/dev/null
+  . "${SCA}"
+  # shellcheck disable=SC2317 # called by get_armbian_rtc_method
+  appliance_platform_profiles() { printf '[rock64]\nrtc=i2c-ds3231\nrtc_method=dt_overlay_magic\ni2c_bus=i2c-0\n'; }
+  get_armbian_rtc_method rock64 2>&1
+)" && fail "unknown rtc_method accepted"
+[[ "${output}" == *"rtc_method=dt_overlay_magic, which sca init sca_usb_stick does not know"* ]] || \
+  fail "unknown rtc_method: ${output}"
+# a board whose profile declares no ds3231 needs no bring-up
+output="$(
+  # shellcheck source=/dev/null
+  . "${SCA}"
+  get_armbian_rtc_method x86
+)" || fail "x86 rtc_method failed"
+assert_eq "" "${output}" "no rtc bring-up for rtc=builtin"
+
+# the overlay sca compiles is the one docs/air-gapped-appliance.md 4.1 shows
+doc_dts="$(awk '/^```dts$/ { in_dts = 1; next } in_dts && /^```$/ { exit } in_dts' \
+  "$(dirname "$0")/../docs/air-gapped-appliance.md")"
+[ -n "${doc_dts}" ] || fail "no dts block in docs/air-gapped-appliance.md"
+sca_dts="$(
+  # shellcheck source=/dev/null
+  . "${SCA}"
+  get_armbian_rtc_overlay_dts rock64
+)"
+assert_eq "${doc_dts}" "${sca_dts}" "the rtc overlay differs from docs/air-gapped-appliance.md 4.1"
+# and, where dtc is installed, it compiles to the aliases of the rock64 v2.0
+if command -v dtc > /dev/null; then
+  printf '%s\n' "${sca_dts}" > "$HOME/ds3231.dts"
+  dtc -@ -q -I dts -O dtb -o "$HOME/ds3231.dtbo" "$HOME/ds3231.dts" || fail "the rtc overlay does not compile"
+  decompiled="$(dtc -q -I dtb -O dts "$HOME/ds3231.dtbo")"
+  [[ "${decompiled}" == *'rtc0 = "/i2c@ff150000/rtc@68";'* ]] || fail "compiled overlay: ${decompiled}"
+  [[ "${decompiled}" == *'compatible = "maxim,ds3231";'* ]] || fail "compiled overlay: ${decompiled}"
+  [[ "${decompiled}" == *trickle* ]] && fail "compiled overlay turns the trickle charger on"
+else
+  echo "  skipped: compiling the rtc overlay (no dtc on this host)"
+fi
 
 test_done

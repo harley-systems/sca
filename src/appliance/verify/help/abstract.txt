@@ -6,7 +6,10 @@ skipped:
               n/a on a platform that boots USB natively (boot_prep=none)
   root      - the root file system is on a USB disk
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
-              from it at boot (hctosys=1)
+              from it at boot (hctosys=1). a failure names its remedy: a
+              clock that holds no valid time needs setting once
+              (timedatectl set-time, then reboot); one that is not rtc0
+              needs the alias overlay; a missing one, its I2C bus or wiring
   clock     - the time is not synchronised from the network by NTP
   hwclock   - fake-hwclock, which can walk the clock backwards at boot, is
               masked
@@ -23,6 +26,9 @@ row names whichever of the two is missing. Run verify again after a power cut.
 Every check runs, even after one fails. The exit status is non-zero if any
 check fails, so verify can be used from a script. The power cut check reads the
 kernel log: run verify with sudo, or as a member of the systemd-journal group.
+
+Run verify on every new appliance before it is closed up, after setting the
+clock once and rebooting: setup is not finished until every row passes.
 
 The platform is detected from the device tree or, on a platform without one
 (x86), from the machine's architecture; --platform names it instead. A profile

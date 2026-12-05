@@ -187,8 +187,17 @@ A YubiKey is needed too; see [YubiKey Setup](yubikey.md).
 
 ### 4.1 The DS3231 RTC
 
-The steps below are in the order you do them. Four of them are traps that
-leave no useful error message; each is headed by what you see when you hit it.
+**On an image built with `sca init sca_usb_stick --board rock64`, the software
+side is done by the build**: it enables I2C0, installs the alias overlay below
+as `/boot/overlay-user/ds3231.dtbo` (`user_overlays=ds3231`) and masks
+`fake-hwclock`. What is left is the [wiring](#wiring), [the cell](#the-cell)
+and the [required setup steps](#required-setup-steps-set-the-clock-once-then-verify),
+which no build can do for you.
+
+The steps below are in the order you do them on a **hand-built** system; on
+the built image they explain what the build did. Several of them are traps
+that leave no useful error message; each is headed by what you see when you
+hit it.
 
 #### Wiring
 
@@ -241,8 +250,16 @@ i2c@ff160000  status=okay       i2c1, GPIO2_A4/GPIO2_A5  <- header pins 28/27
 Enable it in `/boot/armbianEnv.txt`, then reboot:
 
 ```
-overlays=rk3328-i2c0
+overlays=i2c0
 ```
+
+The value is the name of Armbian's overlay file without the image's
+`overlay_prefix`: with `overlay_prefix=rockchip-rk3328`, as on
+`26.11.0-trunk.137`, `overlays=i2c0` loads
+`/boot/dtb/rockchip/overlay/rockchip-rk3328-i2c0.dtbo`. Check that the file
+exists: U-Boot **silently ignores** an overlay it cannot find. Older images
+named it `rk3328-i2c0`. The build checks the file is in the image, and fails
+if it is not.
 
 Armbian's own `README.rockchip-overlays` confirms `I2C0 pins (SCL, SDA):
 GPIO2_D0, GPIO2_D1`. Then check the bus (`i2cdetect` is in the `i2c-tools`
@@ -372,6 +389,52 @@ for boards with no RTC; once there is one, it must go:
 sudo systemctl disable --now fake-hwclock-save.timer fake-hwclock-save.service fake-hwclock-load.service
 sudo systemctl mask fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer
 ```
+
+#### RTC present but no time: set it once
+
+With the bus and the overlay in place, a DS3231 that has ever lost its backup
+power, including a new module, still gives no time. Its oscillator-stop flag
+is latched, and until the time is written once the driver refuses to read it:
+
+```
+rtc-ds1307 0-0068: SET TIME!
+rtc-ds1307 0-0068: hctosys: unable to read the hardware clock
+```
+
+and `timedatectl` shows `RTC time: n/a`. The appliance then has **no** usable
+clock, not a correct one. The remedy is the one-time set in the
+[required setup steps](#required-setup-steps-set-the-clock-once-then-verify).
+It works offline: `timedatectl set-time` writes the RTC even while
+`System clock synchronized: no`.
+
+#### Required setup steps: set the clock once, then verify
+
+No build can know the time the appliance is first powered on at, and an
+air-gapped appliance has no NTP. So on the first boot, **before the enclosure
+is closed**:
+
+1. Check that the RTC keeps UTC. `timedatectl` must show
+   `RTC in local TZ: no`; if it shows `yes`, run
+   `sudo timedatectl set-local-rtc 0` first, or the RTC is written in local
+   time and the clock moves by the timezone offset at every boot.
+2. Set the clock once, from a trusted clock:
+
+   ```bash
+   sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'
+   ```
+
+3. Reboot, so that the kernel takes the time from the RTC:
+
+   ```bash
+   sudo reboot
+   ```
+
+4. Run [`sudo sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify).
+   Every row must pass. Setup is not finished until it does: the `rtc` row
+   fails until the clock has been set and the board rebooted, and names which
+   of the two is missing.
+
+Then do the acceptance test below.
 
 #### Acceptance test
 
@@ -541,7 +604,10 @@ fails a good clock.
 Every step in [4.1](#41-the-ds3231-rtc) can fail **silently**: the board boots,
 the time looks right, and nothing reports an error. `sca appliance verify`
 checks for each of those failures in one run, prints one row per check and
-exits non-zero if any check fails, so it can also be used from a script:
+exits non-zero if any check fails, so it can also be used from a script. It is
+the last of the [required setup steps](#required-setup-steps-set-the-clock-once-then-verify):
+run it on every new appliance **before the enclosure is closed**, and do not
+put an appliance into service until every row passes.
 
 ```bash
 sudo sca appliance verify      # or as a member of the systemd-journal group
@@ -575,7 +641,7 @@ the platform profile. On a platform that boots USB out of the box
 |-----|-------|------------|----------|
 | `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
 | `root` | `findmnt /`, `lsblk -o PKNAME,TRAN` | the root file system is not on a USB disk | The board quietly booted the microSD card or eMMC |
-| `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row lists every RTC | [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0); [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0` |
+| `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys`, `time` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row names the remedy for the first of: the clock holds no valid time (`set the clock once`); it is `rtc0` but did not set the time at this boot (`reboot`); it is not `rtc0` (`the alias overlay is missing`); there is no such clock (`check its I2C bus and wiring`). The last two list every RTC | [RTC present but no time](#rtc-present-but-no-time-set-it-once): never set; [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0`; [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0) |
 | `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
 | `hwclock` | `systemctl is-enabled` | a `fake-hwclock` unit is neither masked nor absent | [Clock walks backwards at boot](#clock-walks-backwards-at-boot-remove-fake-hwclock) |
 | `power cut` | `journalctl -k -b 0`, `journalctl -b -1` | the time the kernel read from `rtc0` at boot is earlier than the previous boot's last log entry, or the line is missing. `skipped`, not failed, when the journal holds no previous boot: see [Persistent journal](#46-persistent-journal) | The RTC lost time while the power was off: a flat or missing cell, on the DS3231 or in a mini PC's CMOS |

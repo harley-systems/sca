@@ -72,7 +72,7 @@ sca install -y --configure-scdaemon   # also lets scdaemon and pcscd share the Y
 sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
 sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
-sca install -u              # --usb-stick-tools: xorriso, squashfs-tools, apt-mirror and qemu, to build the sca usb stick (x86_64 Ubuntu)
+sca install -u              # --usb-stick-tools: xorriso, squashfs-tools, apt-mirror, qemu and dtc, to build the sca usb stick (x86_64 Ubuntu)
 ```
 
 `sca install` installs packages with apt on Ubuntu and Debian, and with dnf
