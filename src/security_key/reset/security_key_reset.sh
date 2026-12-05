@@ -64,6 +64,13 @@ security_key_reset() {
   command -v ykman >/dev/null 2>&1 || \
     error "security_key_reset: ykman not found. install it (e.g. sudo apt "\
 "install yubikey-manager). nothing was changed." 1
+  # every key of an entity shares its pin, puk and management key files, so a
+  # reset of a backup key (--device naming another key than the configured one)
+  # leaves them as they are: the configured key still has those values.
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  local backup=false
+  [ -n "$device" ] && [ -n "$configured_id" ] && [ "$device" != "$configured_id" ] && \
+    backup=true
   # the key is chosen as init chooses it, and then named by its hardware serial
   # on every ykman call: a reset of whichever key ykman finds first could
   # destroy another key's PIV keys.
@@ -103,6 +110,11 @@ security_key_reset() {
       echo "they are."
     fi
     echo "the OpenPGP, FIDO2 and OTP applications are not touched."
+    if [ $backup = true ]; then
+      echo "$serial is a backup key of '$entity' (its configured key is"
+      echo "$configured_id): the pin, puk and management key files of '$entity' are"
+      echo "kept, as they are."
+    fi
   } >&2
   security_key_reset_confirm "$serial" "$yes"
   local reset_output
@@ -113,6 +125,32 @@ security_key_reset() {
     error "security_key_reset: ykman could not reset the PIV application of "\
 "the key $serial: $reset_output. the pin, puk and management key files were "\
 "left as they were." 1
+  if [ $backup = true ]; then
+    local entity_key_file=$(eval echo \$${entity}_key_file)
+    local entity_crt_file=$(eval echo \$${entity}_crt_file)
+    echo "the PIV application of the security key $serial is reset to its factory pin, puk and management key."
+    echo "the pin, puk and management key files of '$entity' were kept: they still hold the values of $configured_id."
+    # the backup holds the same private key as the configured key, so only
+    # that key is put back on it: a new key would not match the configured one
+    echo "next:"
+    echo "  sca security_key init --backup --device $serial $entity"
+    if [ -f "$entity_key_file" ]; then
+      echo "  sca security_key upload --device $serial $entity key"
+      if [ -f "$entity_crt_file" ]; then
+        echo "  sca security_key upload --device $serial $entity crt"
+      fi
+    else
+      echo "  restore $entity_key_file from your offline backup"
+      echo "  sca security_key upload --device $serial $entity key"
+      if [ -f "$entity_crt_file" ]; then
+        echo "  sca security_key upload --device $serial $entity crt"
+      fi
+      echo "  then delete $entity_key_file again"
+    fi
+    echo "  sca security_key verify --device $serial $entity"
+    log_detailed "security_key_reset: finished (entity=$entity, serial=$serial, backup of $configured_id, files kept)"
+    return
+  fi
   # the files now hold values the key no longer has. they are moved aside, never
   # deleted or overwritten, so that init can start from the factory defaults.
   local timestamp=$(date -u +%Y%m%dT%H%M%SZ)

@@ -204,7 +204,7 @@ done
 run_backup --backup --device 23456789 subca
 assert_eq 1 "$status" "second run: exit code"
 [[ "$out" == *"factory pin, puk, management key"* ]] || fail "second run: names all three: '$out'"
-[[ "$out" == *"ykman --device 23456789 piv reset"* ]] || fail "second run: gives the reset: '$out'"
+[[ "$out" == *"sca security_key reset --device 23456789 subca"* ]] || fail "second run: gives the reset: '$out'"
 assert_eq "" "$(cat "$HOME/actions")" "second run: nothing set"
 assert_eq "$before" "$(files_state)" "second run: files unchanged"
 
@@ -280,13 +280,25 @@ for changed in pin puk key metadata; do
   run_backup --backup --device 23456789 subca
   assert_eq 1 "$status" "not default ($changed): exit code"
   [[ "$out" == *"$expected"* ]] || fail "not default ($changed): output has '$expected': '$out'"
-  [[ "$out" == *"ykman --device 23456789 piv reset"* ]] || fail "not default ($changed): gives the reset: '$out'"
-  [[ "$out" == *"don't use 'sca security_key reset'"* ]] || \
-    fail "not default ($changed): warns off sca security_key reset: '$out'"
+  # reset --device on a backup key keeps the entity's files
+  [[ "$out" == *"sca security_key reset --device 23456789 subca"* ]] || \
+    fail "not default ($changed): gives the reset: '$out'"
   assert_eq "" "$(cat "$HOME/actions")" "not default ($changed): nothing set"
   assert_eq "$device_before" "$(device_state)" "not default ($changed): key unchanged"
   assert_eq "$before" "$(files_state)" "not default ($changed): files unchanged"
 done
+
+# --- no configured id: reset --device would move the files aside, so ykman is
+# named instead
+reset_state
+sca config set subca security_key_id '' >/dev/null 2>&1 || fail "clear id"
+printf '%s' 999999 > "$HOME/device/pin"
+before="$(files_state)"
+run_backup --backup --device 23456789 subca
+assert_eq 1 "$status" "not default, no id: exit code"
+[[ "$out" == *"ykman --device 23456789 piv reset"* ]] || fail "not default, no id: gives ykman: '$out'"
+[[ "$out" == *"sca security_key reset"* ]] && fail "not default, no id: names sca security_key reset: '$out'"
+assert_eq "" "$(cat "$HOME/actions")" "not default, no id: nothing set"
 
 # --- ykman can't read the key
 reset_state
@@ -331,7 +343,7 @@ for step in set-mgm-key change-pin change-puk; do
   esac
   [[ "$out" == *"$expected"* ]] || fail "$step fails: output has '$expected': '$out'"
   if [ "$step" != set-mgm-key ]; then
-    [[ "$out" == *"ykman --device 23456789 piv reset"* ]] || fail "$step fails: gives the reset: '$out'"
+    [[ "$out" == *"sca security_key reset --device 23456789 subca"* ]] || fail "$step fails: gives the reset: '$out'"
   fi
   assert_eq "$before" "$(files_state)" "$step fails: files unchanged"
   assert_no_secrets_leaked "$step fails"

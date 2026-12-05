@@ -2,11 +2,12 @@ change_pin_options:
 
   -h, --help          - print this help
   --device SERIAL     - use the security key with this serial instead of the
-                        one configured for the entity. needed to reach a
-                        second (backup) key of the same entity. every key
-                        of the entity shares one pin file: change the
-                        configured key first, then set the same pin on
-                        each backup with unblock_pin --device SERIAL.
+                        one configured for the entity. refused for a backup
+                        key (a serial other than the entity's
+                        security_key_id): every key of the entity shares one
+                        pin file, so change the configured key first, then
+                        set the same pin on each backup with
+                        unblock_pin --device SERIAL.
   --new-pin-file FILE - read the new pin from FILE (one line) rather than
                         asking for it on the terminal. the file is only
                         read: remove it afterwards.

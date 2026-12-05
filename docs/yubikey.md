@@ -332,14 +332,12 @@ sca security_key change_pin --no-pin-file user  # remove the PIN file: type the 
 - `--no-pin-file` removes the entity's PIN file instead. `approve`, `create crt`,
   `security_key verify` and `piv_ssh setup --agent` then ask for the PIN, and
   fail where there is no terminal. It is refused for `ca` and `subca`.
-- `--device SERIAL` changes the PIN of a backup key of the entity. Every key of
-  an entity shares its one PIN file (see
+- `--device SERIAL` with a backup key of the entity is refused, with nothing
+  changed. Every key of an entity shares its one PIN file (see
   [Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)),
-  so change the configured key first, then set the same PIN on each backup
-  with `sca security_key unblock_pin --device SERIAL <entity>`. If you change a
-  backup first, the PIN file holds the backup's PIN, and `change_pin` says to
-  set it on the configured key with `sca security_key unblock_pin --keep-pin
-  <entity>`.
+  so change the configured key first (`sca security_key change_pin <entity>`),
+  then set the same PIN on each backup with
+  `sca security_key unblock_pin --device SERIAL <entity>`.
 
 By hand, the PIN file is not updated, so write the new PIN to it straight away
 (no trailing newline: `printf '%s' <new-pin> > <pin-file>`):
@@ -496,9 +494,10 @@ sca security_key verify --device SERIAL subca
 `subca_security_key_id` naming the sub-CA's own key. It refuses a key that
 doesn't have its factory values (or whose firmware, older than 5.3, can't say).
 To start such a key over, reset its PIV application with
-`ykman --device SERIAL piv reset`, which erases every PIV key and certificate
-on it. `sca security_key reset` is not for backup keys: it also moves the
-sub-CA's PIN, PUK and management key files aside.
+`sca security_key reset --device SERIAL subca`, which erases every PIV key and
+certificate on it. For a backup key it keeps the sub-CA's PIN, PUK and
+management key files as they are, since the configured key still has those
+values, and prints the steps to set the backup up again.
 
 To roll the values, roll the configured key (`sca security_key init
 --roll-keys subca`), then reset each backup's PIV application and set it up
@@ -508,8 +507,9 @@ the PIN file on a backup key, `sca security_key unblock_pin --device SERIAL
 subca` keeps the PIN file as it is.
 
 Without a `security_key_id`, sca can't tell a backup from the configured key,
-and `unblock_pin --device` and `init --roll-keys --device` write the backup's
-new values to the files.
+and `unblock_pin --device`, `init --roll-keys --device` and `change_pin --device`
+write the backup's new values to the files, and `reset --device` moves the
+files aside.
 
 ### Signing with several keys attached
 

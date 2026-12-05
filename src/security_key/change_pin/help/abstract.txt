@@ -19,6 +19,7 @@ With --no-pin-file the entity's pin file is removed instead, so the pin is
 typed each time it is needed. This is refused for ca and subca, which sign
 with the pin from their file.
 
---device changes the pin of a second (backup) key of the same entity, and the
-entity's pin file then holds that key's pin: set the same new pin on both
-keys.
+Every key of an entity shares its one pin file, so --device naming a backup
+key (a serial other than the entity's security_key_id) is refused with nothing
+changed: change the configured key first, then set the same pin on each
+backup with 'sca security_key unblock_pin --device SERIAL <entity>'.
