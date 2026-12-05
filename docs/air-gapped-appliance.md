@@ -253,6 +253,12 @@ spare VCC/GND holes measured **3.32 V**.
 8.5 mm tall and the module 14 mm, against roughly 20 mm of clearance under the
 lid. Mount the module flat and connect it with soldered wires instead.
 
+![A DS3231 ZS-042 module wired to the Pi-2 header of a ROCK64 board](photos/rock64-ds3231-wiring.jpg)
+
+*Bring-up on the bench, with jumper wires: the pins are the ones in the table
+above, and the module is sitting on the board rather than mounted. In the case
+it goes flat, on soldered wires, as the paragraph above says.*
+
 #### The cell
 
 The ZS-042 carries a trickle charger (a diode and a `201` resistor) meant for a
@@ -541,6 +547,11 @@ running. A CA session takes minutes, so that is dozens of sessions per charge.
 
 The case and the power bank stacked come to about **92 x 61 x 54 mm**: roughly
 a deck of cards in footprint, and three decks thick.
+
+![The assembled appliance: a ROCK64 in its closed Pine64 case, with power, HDMI and USB cables attached](photos/appliance-assembled.jpg)
+
+*The assembled appliance, closed. In service it has neither the HDMI cable nor
+a network cable: the console and the USB stick are all it needs.*
 
 ### 4.6 Persistent journal
 
