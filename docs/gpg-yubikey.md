@@ -22,7 +22,8 @@ keys and PINs. Using one does not change the other.
 > daily use (5: signing, encryption, Git signing with
 > `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`),
 > a backup YubiKey with `openpgp_key to_card --from-backup` and `use_card` (6),
-> and, in recovery (7), `openpgp_unblock_pin`, a lost card with
+> changing a PIN with `openpgp_change_pin` (user PIN, admin PIN and reset
+> code), and, in recovery (7), `openpgp_unblock_pin`, a lost card with
 > `openpgp_key rotate` and `openpgp_reset` have been run on a YubiKey 5 with
 > GnuPG 2.4 on Debian; see [Tested on](#tested-on) at the bottom. The rest of
 > the page was checked against the GnuPG and `ykman` documentation but
@@ -904,6 +905,7 @@ Other things to keep in mind:
 | Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Backup YubiKey with `sca security_key openpgp_key to_card --from-backup` and `use_card` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Change a PIN with `sca security_key openpgp_change_pin` (user, admin, reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_change_pin.sh`](../tests/hw/openpgp_change_pin.sh) |
 | Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
 | Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
