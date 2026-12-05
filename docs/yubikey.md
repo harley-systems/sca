@@ -673,16 +673,51 @@ sudo usermod -aG plugdev $USER
 
 ### Enable Touch Policy
 
-Require physical touch for signing:
+A PIV slot's PIN and touch policies are written into the slot when the key is
+imported, and can't be changed afterwards without importing the key again.
+`sca security_key upload <entity> key` (which `sca create key` runs for an
+entity with `use_security_key` set to `true`) imports it with the entity's
+`yubikey_pin_policy` and `yubikey_touch_policy` settings. So set the policy
+first, then upload the key:
 
 ```bash
-yubico-piv-tool -a set-touch-policy -s 9c -T cached
+sca config set subca yubikey_touch_policy cached
+sca create key subca               # a new key: uploaded with the policy
+# or, for a key already in the slot, import it again from its key file
+# (restore it from the offline backup first, see Start over on a YubiKey)
+sca security_key upload --force subca key
 ```
+
+See [Start over on a YubiKey](#start-over-on-a-yubikey) for restoring the key
+file. A backup key gets the policy at its own
+`sca security_key upload --device SERIAL subca key` (see
+[Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)), so set
+it before that too. `sca security_key info` shows each slot's touch policy, to
+check the result.
+
+Defaults in a new config:
+
+| Entity | `yubikey_pin_policy` | `yubikey_touch_policy` |
+|--------|----------------------|------------------------|
+| `ca` | `always` | `always` |
+| `subca` | `once` | `always` |
+| `user` | `never` | `always` |
+| `host`, `service` | `never` | `never` |
+
+The sub-CA already needs a touch for every signature by default; set
+`cached` only to sign several certificates with one touch.
 
 Touch policies:
 - `never` - No touch required
 - `always` - Touch for every operation
 - `cached` - Touch once, cached for 15 seconds
+
+PIN policies:
+- `never` - No PIN required
+- `once` - PIN once per session
+- `always` - PIN for every operation
+
+`sca config set` refuses any other value.
 
 To test with a touch policy without someone at the desk, the [YubiKey touch fixture](../tools/yubikey-touch/README.md)
 touches a test key on command. Never use it with a key that protects anything real.
