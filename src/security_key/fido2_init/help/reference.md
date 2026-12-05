@@ -5,7 +5,7 @@
 - Asks for the new PIN twice, or reads it from `--new-pin-file`, and with `--change` the current one once (or `--current-pin-file`). It checks them before the key sees them: one line, at least the key's minimum length (4 by default), at most 63 bytes, and the new PIN not the current one
 - With `--change`, nothing is tried when the PIN is blocked or has one try left, or when the key must be unplugged after 3 wrong tries in a row
 - Runs `ykman fido access change-pin` with the PINs on its stdin, never on its command line. A wrong current PIN is reported with the tries left
-- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `ykman fido reset` unblocks it, which deletes every passkey and resident SSH key on the key
+- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `sca security_key fido2_reset` unblocks it, which deletes every passkey and resident SSH key on the key
 
 **Example:**
 ```bash

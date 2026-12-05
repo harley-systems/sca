@@ -9,11 +9,23 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
+      change_pin )
+        _sca_security_key_change_pin_complete $subcommand_index
+      ;;
+      fido2_credentials )
+        _sca_security_key_fido2_credentials_complete $subcommand_index
+      ;;
+      fido2_git )
+        _sca_security_key_fido2_git_complete $subcommand_index
+      ;;
       fido2_init )
         _sca_security_key_fido2_init_complete $subcommand_index
+      ;;
+      fido2_reset )
+        _sca_security_key_fido2_reset_complete $subcommand_index
       ;;
       fido2_ssh )
         _sca_security_key_fido2_ssh_complete $subcommand_index
@@ -70,10 +82,103 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
+}
+_sca_security_key_change_pin_complete() {
+  local change_pin_index=$1
+  local entity_index=$((change_pin_index+1))
+  while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
+    if [ $COMP_CWORD == $entity_index ]; then
+      suggestions=($(compgen -W "-h --help --device --new-pin-file --no-pin-file" -- "$current_word"))
+      return
+    fi
+    case "${COMP_WORDS[$entity_index]}" in
+      --device )
+        if [ $((entity_index+1)) == $COMP_CWORD ]; then
+          _sca_security_key_device_complete
+          return
+        fi
+        entity_index=$((entity_index+1))
+      ;;
+      --new-pin-file )
+        if [ $((entity_index+1)) == $COMP_CWORD ]; then
+          suggestions=($(compgen -f -- "$current_word"))
+          return
+        fi
+        entity_index=$((entity_index+1))
+      ;;
+    esac
+    entity_index=$((entity_index+1))
+  done
+  if [ $COMP_CWORD == $entity_index ]; then
+    suggestions=($(compgen -W "ca subca host service user" -- "$current_word"))
+  fi
+}
+_sca_security_key_fido2_credentials_complete() {
+  local fido2_credentials_index=$1
+  local mode_index=$((fido2_credentials_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help list delete" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+    ;;
+    --pin-file )
+      suggestions=($(compgen -f -- "$current_word"))
+    ;;
+    * )
+      case "$mode" in
+        list )
+          suggestions=($(compgen -W "-h --help --device --pin-file" -- "$current_word"))
+        ;;
+        delete )
+          suggestions=($(compgen -W "-h --help --device --pin-file -f --force" -- "$current_word"))
+        ;;
+      esac
+    ;;
+  esac
+}
+_sca_security_key_fido2_git_complete() {
+  local fido2_git_index=$1
+  local mode_index=$((fido2_git_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help setup public_key" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$mode" in
+    setup )
+      case "$previous_word" in
+        --key )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        --email )
+          :
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --key --email --local --no-tags -n --dry-run" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    public_key )
+      case "$previous_word" in
+        --key|-o|--output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --key -o --output" -- "$current_word"))
+        ;;
+      esac
+    ;;
+  esac
 }
 _sca_security_key_fido2_init_complete() {
   local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
@@ -86,6 +191,17 @@ _sca_security_key_fido2_init_complete() {
     ;;
     * )
       suggestions=($(compgen -W "-h --help --device --change --new-pin-file --current-pin-file" -- "$current_word"))
+    ;;
+  esac
+}
+_sca_security_key_fido2_reset_complete() {
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+    ;;
+    * )
+      suggestions=($(compgen -W "-h --help -y --yes --device" -- "$current_word"))
     ;;
   esac
 }
@@ -218,7 +334,7 @@ _sca_security_key_init_complete() {
   local entity_index=$((init_index+1))
   while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h -r --help --roll-keys --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h -r -b --help --roll-keys --backup --device" -- "$current_word"))
       return
     fi
     if [ "${COMP_WORDS[$entity_index]}" == --device ]; then
@@ -314,7 +430,7 @@ _sca_security_key_openpgp_key_complete() {
   local openpgp_key_index=$1
   local mode_index=$((openpgp_key_index+1))
   if [ $COMP_CWORD == $mode_index ]; then
-    suggestions=($(compgen -W "-h --help create to_card use_card touch extend" -- "$current_word"))
+    suggestions=($(compgen -W "-h --help create to_card use_card touch extend rotate revoke" -- "$current_word"))
     return
   fi
   local mode=${COMP_WORDS[$mode_index]}
@@ -358,8 +474,11 @@ _sca_security_key_openpgp_key_complete() {
         --device )
           suggestions=()
         ;;
+        --import )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
         * )
-          suggestions=($(compgen -W "-h --help --device" -- "$current_word"))
+          suggestions=($(compgen -W "-h --help --device --import --fetch" -- "$current_word"))
         ;;
       esac
     ;;
@@ -383,6 +502,35 @@ _sca_security_key_openpgp_key_complete() {
         ;;
         * )
           suggestions=($(compgen -W "-h --help --fingerprint --expire --backup-dir --passphrase-file --show" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    rotate )
+      case "$previous_word" in
+        --reason )
+          suggestions=($(compgen -W "compromised superseded" -- "$current_word"))
+        ;;
+        --algo )
+          suggestions=($(compgen -W "ed25519 rsa4096" -- "$current_word"))
+        ;;
+        --fingerprint|--expire )
+          suggestions=()
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --fingerprint --reason --algo --expire --backup-dir --passphrase-file --yes" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    revoke )
+      case "$previous_word" in
+        --fingerprint )
+          suggestions=()
+        ;;
+        --revocation-file|--output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --fingerprint --backup-dir --revocation-file --output --yes" -- "$current_word"))
         ;;
       esac
     ;;

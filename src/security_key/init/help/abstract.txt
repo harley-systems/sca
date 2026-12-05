@@ -21,6 +21,14 @@ file-system.
 Rolling (assigning new values to) the access keys is also performed by this
 command when ran with appropriate parameters.
 
+With --backup and --device SERIAL, init sets up a second (backup) key for an
+entity that already has its pin, puk and management key files: it sets the
+values from those files on the key SERIAL, which must still have its factory
+pin, puk and management key (checked with ykman, firmware 5.3 or later). It
+never writes, moves or changes a file, and never changes security_key_id.
+Then upload the entity's key and certificate to it with
+'sca security_key upload --device SERIAL'.
+
 init supports security_key_type 'yubikey' only; for 'pkcs11' tokens set the
 pin, puk and management key with the token's own tools.
 

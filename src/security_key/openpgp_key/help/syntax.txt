@@ -1,10 +1,12 @@
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key create --name NAME --email EMAIL [<create_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key to_card [<to_card_options>]
-sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key use_card [--device SERIAL] [--import FILE | --fetch]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [<touch_options>] <sig|dec|aut|att|all> <on|off|cached>
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--device SERIAL] --show
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [<extend_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [--fingerprint FPR] --show
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key rotate [<rotate_options>]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key revoke [<revoke_options>]
 
 @@@SCA OPTIONS@@@
 

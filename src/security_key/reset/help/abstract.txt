@@ -33,3 +33,10 @@ are left as they are. Then:
   approving the new csr there: revoke acts on the certificate file the root CA
   holds, which approving replaces.
 The command prints the steps that fit.
+
+Every key of an entity shares its pin, puk and management key files. When
+--device names a backup key, one other than the entity's security_key_id, the
+files are kept as they are, since the configured key still has those values.
+Set the backup up again with
+'sca security_key init --backup --device SERIAL <entity>', then upload the
+same key and certificate to it with 'sca security_key upload --device SERIAL'.

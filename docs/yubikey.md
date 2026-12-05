@@ -37,12 +37,31 @@ sudo systemctl enable pcscd
 sudo systemctl start pcscd
 ```
 
-**Or via SCA** (also installs `ykcs11`):
+**Fedora:**
+```bash
+sudo dnf install opensc pcsc-lite pcsc-lite-ccid yubico-piv-tool yubikey-manager
+sudo systemctl enable --now pcscd.socket
+```
+
+**Or via SCA** on Ubuntu, Debian or Fedora (also installs `ykcs11`):
 ```bash
 sca install --yubikey-support
 ```
 
 On the air-gapped SCA USB stick, use `sca install --air-gapped --yubikey-support` instead.
+
+`--yubikey-support` also installs `gnupg` and `scdaemon`. By default scdaemon
+talks to the YubiKey over its own CCID driver and keeps it once anything has
+run gpg. Then the PIV tools can't reach the key: `sca approve`,
+`sca security_key verify` and `ykman piv` fail as if no YubiKey were plugged
+in, until scdaemon exits. `sca install --yubikey-support` prints the
+`~/.gnupg/scdaemon.conf` lines (`disable-ccid`, `pcsc-shared`) that let
+scdaemon share the key through pcscd. To add them and restart scdaemon:
+
+```bash
+sca install --yubikey-support --configure-scdaemon
+gpgconf --kill scdaemon
+```
 
 ### Verify YubiKey Detection
 
@@ -54,6 +73,15 @@ sca security_key info
 ykman info
 ykman piv info
 ```
+
+`sca security_key info` lists the PIV slots, then a section each for the key
+itself (model, serial, firmware and which applications are enabled), OpenPGP,
+FIDO2 and OTP, so one command shows whether the key is detected and what is
+set up on it. It asks for no PIN and changes nothing. Without `ykman` it shows
+the PIV slots only, and names `sca install --yubikey-support`. Without the PIV
+tools, or on a key with no smart-card interface (a Security Key series key, or
+CCID turned off), the PIV section says why it was not read (`PIV: not read: ...`)
+and the OpenPGP, FIDO2 and OTP sections are still shown.
 
 ## Initial Setup
 
@@ -98,7 +126,8 @@ MGMT_KEY=$(openssl rand -hex 24)
 # Set management key
 yubico-piv-tool -a set-mgm-key -n $MGMT_KEY
 
-# Change PIN (from default 123456)
+# Change PIN (from default 123456). sca security_key change_pin does this and
+# writes the PIN file; by hand, write it yourself: printf '%s' <new-pin> > <pin-file>
 yubico-piv-tool -a change-pin
 
 # Change PUK (from default 12345678)
@@ -147,7 +176,9 @@ YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds:
 ```bash
 # A sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-# A second (backup) YubiKey: the key first, then its certificate
+# A second (backup) YubiKey: the sub-CA's pin, puk and management key, then
+# the key, then its certificate (see Backup key for the sub-CA below)
+sca security_key init --backup --device SERIAL subca
 sca security_key upload --device SERIAL subca key
 sca security_key upload --device SERIAL subca crt
 # Replace the key in the sub-CA's slot
@@ -215,6 +246,55 @@ sca security_key get_crt subca
 yubico-piv-tool -a read-certificate -s 9c
 ```
 
+The PIV section of `sca security_key info` starts with the PIN and PUK tries
+left, and names what to run next: `sca security_key init` while the PIN, PUK
+or management key is still the factory default,
+`sca security_key unblock_pin` for a blocked PIN, and `sca security_key reset`
+when the PUK is blocked too (a reset erases every PIV key and certificate).
+Then it lists every slot that holds a key or a certificate (9a, 9c, 9d, 9e
+and the retired slots 82 to 95), each labelled with the sca entities
+configured for it:
+
+```
+Slot 9c (Digital Signature) - subca:
+  Subject:   MyCompany SubCA - admin
+  Expires:   Jan 21 19:16:13 2036 GMT
+  Algorithm: rsaEncryption
+  Key:       present, RSA2048
+  Policies:  PIN once, touch always
+
+Slot 95 (Retired Key 20):
+  Certificate: none
+  Key:       present, ECCP256
+  Policies:  PIN never, touch never
+```
+
+The `Policies:` line shows whether a `yubikey_pin_policy` or
+`yubikey_touch_policy` set with `sca config set` took effect on the key. The
+key and its policies are read with ykman, from firmware 5.3 on; older
+firmware shows `(not reported by this firmware)`. Without ykman, only the
+PIN tries and the slots with a certificate are shown. Nothing asks for the
+PIN or spends a try.
+
+After the PIV slots, `sca security_key info` shows the rest of the key:
+
+- **OpenPGP:** the PIN tries left (user, reset code, admin), which slots hold
+  a key with its fingerprint and touch policy (ykman 5.6 and later; older
+  ykman shows the touch policies only), and what to run next:
+  `sca security_key openpgp_unblock_pin` for a blocked user PIN,
+  `sca security_key openpgp_reset` for a blocked admin PIN, or
+  `sca security_key openpgp_init` then `sca security_key openpgp_key` for a
+  card with no keys.
+- **FIDO2:** whether a PIN is set and its tries left, with
+  `sca security_key fido2_init` when none is set. The passkeys and `-sk` SSH
+  keys are not listed, because that needs the PIN: run
+  `sca security_key fido2_credentials list --device SERIAL`
+  (see [Managing passkeys and resident keys](#managing-passkeys-and-resident-keys)).
+- **OTP:** whether slots 1 and 2 are programmed, with
+  `sca security_key otp_chalresp setup` when slot 2 is empty.
+
+An application that is disabled or not on the key is reported as such.
+
 ## Verify Private Key Presence
 
 To confirm a private key is present and working on the YubiKey:
@@ -243,12 +323,12 @@ Run with `-d` to see which module was used.
 > (`<prefix>yubikey-pin.txt`, see [Initialize YubiKey](#1-initialize-yubikey)).
 > Changing or unblocking the PIN with `yubico-piv-tool` or `ykman` does not update
 > that file. Afterwards `sca approve` and `sca security_key verify` present the old
-> PIN, fail, and use up PIN retries until the PIN is blocked. Prefer
-> `sca security_key init --roll-keys <entity>`; if you do change the PIN by hand,
-> write the new PIN into the PIN file straight away (no trailing newline:
-> `printf '%s' <new-pin> > <pin-file>`).
+> PIN, fail, and use up PIN retries until the PIN is blocked. Change it with
+> `sca security_key change_pin <entity>` (below), which updates the PIN file; if
+> you do change the PIN by hand, write the new PIN into the PIN file straight
+> away (no trailing newline: `printf '%s' <new-pin> > <pin-file>`).
 
-`sca security_key init`, `unblock_pin`, `upload` and `verify` never put the PIN,
+`sca security_key init`, `change_pin`, `unblock_pin`, `upload` and `verify` never put the PIN,
 PUK or management key on a command line, where any local user could read it
 with `ps`. They pass them to `yubico-piv-tool` on stdin (`--stdin-input`, in
 yubico-piv-tool 1.4.3 and newer), and to `pkcs11-tool` in its environment
@@ -257,6 +337,40 @@ can read. With an older tool these commands stop with an error before they
 touch the key.
 
 ### Change PIN
+
+`sca security_key init` sets a random PIN. To set one you choose, for example a
+PIN you can remember for the `user` key you type it for:
+
+```bash
+sca security_key change_pin                     # the user's PIN; the new one is typed twice
+sca security_key change_pin subca               # the sub-CA's key
+sca security_key change_pin --new-pin-file new-pin.txt subca && rm new-pin.txt
+sca security_key change_pin --no-pin-file user  # remove the PIN file: type the PIN each time
+```
+
+- The current PIN comes from the entity's PIN file, or is asked for when there
+  is none. The new PIN is 6 to 8 printable characters with no spaces, and is
+  checked before the key is touched.
+- The PIN tries left are read first. With one or none left nothing is tried,
+  and it points to `unblock_pin`. The current PIN is tried once; if the key
+  refuses it, every PIN file is left as it was.
+- Once the key has taken the new PIN, it is written to the PIN file (mode 0600).
+- The PIN belongs to the YubiKey, not to the entity. When several entities are
+  configured with the same `security_key_id`, every PIN file that held the old
+  PIN gets the new one; a PIN file with another value is left alone and named in
+  a warning.
+- `--no-pin-file` removes the entity's PIN file instead. `approve`, `create crt`,
+  `security_key verify` and `piv_ssh setup --agent` then ask for the PIN, and
+  fail where there is no terminal. It is refused for `ca` and `subca`.
+- `--device SERIAL` with a backup key of the entity is refused, with nothing
+  changed. Every key of an entity shares its one PIN file (see
+  [Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)),
+  so change the configured key first (`sca security_key change_pin <entity>`),
+  then set the same PIN on each backup with
+  `sca security_key unblock_pin --device SERIAL <entity>`.
+
+By hand, the PIN file is not updated, so write the new PIN to it straight away
+(no trailing newline: `printf '%s' <new-pin> > <pin-file>`):
 
 ```bash
 yubico-piv-tool -a change-pin
@@ -273,6 +387,12 @@ stored by `sca security_key init`, and writes the new PIN to the PIN file:
 sca security_key unblock_pin subca             # sets a new random PIN
 sca security_key unblock_pin --keep-pin subca  # sets the PIN in the PIN file again
 ```
+
+`--device SERIAL` with a serial other than the entity's `security_key_id`
+reaches a backup key. It always sets the PIN already in the PIN file there, as
+`--keep-pin` does, and leaves the file alone, so the backup and the configured
+key keep the same PIN. `unblock_pin` works whether or not the PIN is blocked,
+so it is also how a backup key gets the entity's PIN.
 
 The PUK is tried once. If it is refused, the command stops, leaves the PIN file
 as it was and says how many PUK retries remain (`ykman piv info` shows them
@@ -376,6 +496,51 @@ sca security_key wait_for --device 12345678 subca
 sca security_key wait_for --timeout 30 subca
 ```
 
+### Backup key for the sub-CA (PIV)
+
+An entity has one PIN file, one PUK file and one management key file, and
+every key of the entity (the configured `security_key_id` and its backups)
+must hold those same values: `sca approve` and `sca create crt` log in with the
+PIN file whichever key they sign with. Set `<entity>_security_key_id`
+(`sca security_key init` records it), so sca can tell the configured key from a
+backup.
+
+Start with a backup key that still has its factory PIN, PUK and management
+key, and the sub-CA's own key already set up (`sca security_key init subca`).
+With the backup key attached:
+
+```bash
+# Set the sub-CA's PIN, PUK and management key (from its files) on the backup key
+sca security_key init --backup --device SERIAL subca
+# Restore the sub-CA key file from the offline backup if you deleted it, then
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
+# Check that the backup key signs
+sca security_key verify --device SERIAL subca
+# Delete the restored key file again
+```
+
+`init --backup` reads the files and never writes one, and it leaves
+`subca_security_key_id` naming the sub-CA's own key. It refuses a key that
+doesn't have its factory values (or whose firmware, older than 5.3, can't say).
+To start such a key over, reset its PIV application with
+`sca security_key reset --device SERIAL subca`, which erases every PIV key and
+certificate on it. For a backup key it keeps the sub-CA's PIN, PUK and
+management key files as they are, since the configured key still has those
+values, and prints the steps to set the backup up again.
+
+To roll the values, roll the configured key (`sca security_key init
+--roll-keys subca`), then reset each backup's PIV application and set it up
+again as above. `--roll-keys --device` with a backup's serial is refused,
+since the new values would not be on the configured key. To set the PIN from
+the PIN file on a backup key, `sca security_key unblock_pin --device SERIAL
+subca` keeps the PIN file as it is.
+
+Without a `security_key_id`, sca can't tell a backup from the configured key,
+and `unblock_pin --device`, `init --roll-keys --device` and `change_pin --device`
+write the backup's new values to the files, and `reset --device` moves the
+files aside.
+
 ### Signing with several keys attached
 
 With two YubiKeys plugged in (a personal key next to the sub-CA's, say), a key
@@ -450,20 +615,30 @@ ykman fido info                        # whether a PIN is set, and the tries lef
 - The PIN is 4 to 63 bytes long, on one line. For unattended use, read it from a file with `--new-pin-file` (and `--current-pin-file` with `--change`); it is never taken as an option value, and never appears on a command line, in `~/.sca/log` or in the output. sca does not store it.
 - 8 wrong tries in a row block FIDO2 (after 3 in a row, unplug and replug the key to try again). `fido2_init --change` tries nothing when one try is left.
 
-List the passkeys and resident SSH keys on the key, and delete one (both ask for the FIDO2 PIN):
+### Managing passkeys and resident keys
+
+A YubiKey holds a limited number of passkeys and resident `-sk` SSH keys (25 on firmware before 5.7, 100 from 5.7). To see them, retire an old SSH key, remove a passkey for a site you left, or make room, list them and delete one at a time. Both ask for the FIDO2 PIN:
 
 ```bash
-ykman fido credentials list
-ykman fido credentials delete QUERY    # QUERY: part of the RP ID, user name or credential ID
+sca security_key fido2_credentials list                 # ID, relying party, user name; the room left
+sca security_key fido2_credentials delete 3f2a91c0      # the start of an ID from the list; asks first
 ```
+
+- `list` shows each credential's short ID (the shortest start that no other ID shares, at least 8 hex characters), its relying party (a website, or `ssh:NAME` for an SSH key) and its user name, then how many more fit on the key. For an `ssh:NAME` key it names the `~/.ssh/id_ed25519_sk_rk_NAME` or `id_ecdsa_sk_rk_NAME` file when one exists: the match is by name only.
+- `delete` takes the start of a credential ID that matches exactly one credential, shows it and asks `delete it? [y/N]`. `-f` deletes without asking, and is required without a terminal. Deleting an SSH key makes its `~/.ssh` file and its lines in the servers' `authorized_keys` useless: remove them yourself, sca deletes no file. Deleting a passkey stops it logging in to its website; register the key again there if you need it.
+- Like `fido2_init`, both pick the key with `--device SERIAL` when more than one is attached, need no sca configuration, read the PIN from `--pin-file FILE` for unattended use (never from an option value, a command line or the log), and try nothing when no PIN is set, when it is blocked or when one try is left.
+- They need ykman 5 or newer (`sca install --fido2`): ykman 4 can't show the full credential IDs.
 
 **Reset.** A blocked FIDO2 PIN, or a forgotten one, only comes back with a reset of the FIDO2 application:
 
 ```bash
-ykman fido reset
+sca security_key fido2_reset --device 12345678   # type the serial to confirm, then re-plug and touch the key
+sca security_key fido2_init --device 12345678    # a new FIDO2 PIN
 ```
 
-It deletes everything FIDO2 on the key: every passkey, every resident and non-resident `-sk` SSH key it made (their `~/.ssh` files stop working), and the PIN. Websites and servers that know those keys must be set up again. It touches nothing else: the PIV keys and certificates, the OpenPGP keys and the OTP slots stay. The YubiKey accepts a reset only within a few seconds of being plugged in, and it must be confirmed with a touch.
+It deletes everything FIDO2 on the key: every passkey, every resident and non-resident `-sk` SSH key it made (their `~/.ssh` files stop working), and the PIN. Websites and servers that know those keys must be set up again. It touches nothing else: the PIV keys and certificates, the OpenPGP keys and the OTP slots stay. The YubiKey accepts a reset only within a few seconds of being plugged in, and it must be confirmed with a touch: `fido2_reset` shows what is on the key and the `~/.ssh` key files that may stop working, asks for the serial, then hands over to ykman, which asks for the re-plug and the touch. ykman resets FIDO2 only with one YubiKey connected, so unplug the others first.
+
+By hand, with only that key plugged in: `ykman --device 12345678 fido reset`.
 
 ## Troubleshooting
 
@@ -528,16 +703,52 @@ sudo usermod -aG plugdev $USER
 
 ### Enable Touch Policy
 
-Require physical touch for signing:
+A PIV slot's PIN and touch policies are written into the slot when the key is
+imported, and can't be changed afterwards without importing the key again.
+`sca security_key upload <entity> key` (which `sca create key` runs for an
+entity with `use_security_key` set to `true`) imports it with the entity's
+`yubikey_pin_policy` and `yubikey_touch_policy` settings. So set the policy
+first, then upload the key:
 
 ```bash
-yubico-piv-tool -a set-touch-policy -s 9c -T cached
+sca config set subca yubikey_touch_policy cached
+sca create key subca               # a new key: uploaded with the policy
+# or, for a key already in the slot, import it again from its key file
+# (restore it from the offline backup first, see Start over on a YubiKey)
+sca security_key upload --force subca key
 ```
+
+See [Start over on a YubiKey](#start-over-on-a-yubikey) for restoring the key
+file. A backup key gets the policy at its own
+`sca security_key upload --device SERIAL subca key` (see
+[Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)), so set
+it before that too. To check the result,
+`ykman --device SERIAL piv keys info 9c` prints the slot's PIN policy and
+touch policy (YubiKey firmware 5.3 and later).
+
+Defaults in a new config:
+
+| Entity | `yubikey_pin_policy` | `yubikey_touch_policy` |
+|--------|----------------------|------------------------|
+| `ca` | `always` | `always` |
+| `subca` | `once` | `always` |
+| `user` | `never` | `always` |
+| `host`, `service` | `never` | `never` |
+
+The sub-CA already needs a touch for every signature by default; set
+`cached` only to sign several certificates with one touch.
 
 Touch policies:
 - `never` - No touch required
 - `always` - Touch for every operation
 - `cached` - Touch once, cached for 15 seconds
+
+PIN policies:
+- `never` - No PIN required
+- `once` - PIN once per session
+- `always` - PIN for every operation
+
+`sca config set` refuses any other value.
 
 To test with a touch policy without someone at the desk, the [YubiKey touch fixture](../tools/yubikey-touch/README.md)
 touches a test key on command. Never use it with a key that protects anything real.

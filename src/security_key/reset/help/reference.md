@@ -3,6 +3,7 @@
 - **Destroys every PIV key and certificate on that YubiKey**, including other entities' keys on it; those configured with the same serial are listed first. OpenPGP, FIDO2 and OTP are not touched
 - Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
 - Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
+- `--device SERIAL` naming a backup key (a serial other than the configured `<entity>_security_key_id`): every key of an entity shares these files, so they are kept as they are. The next steps are [`sca security_key init --backup --device SERIAL <entity>`](#sca-security_key-init), `upload --device SERIAL <entity> key` and `crt`, and `verify --device SERIAL <entity>`
 
 - Prints the next steps: when the entity's private key file is on disk (kept by `sca create key`, or restored from your offline backup), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
 

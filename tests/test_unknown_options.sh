@@ -38,6 +38,9 @@ assert_rejected security_key openpgp_key create --bogus
 assert_rejected security_key openpgp_key to_card --bogus
 assert_rejected security_key openpgp_key use_card --bogus
 assert_rejected security_key openpgp_key extend --bogus
+assert_rejected security_key change_pin --bogus subca
+# --new-pin-file needs a value
+assert_rejected security_key change_pin subca --new-pin-file
 # --admin-pin-file needs a value
 assert_rejected security_key openpgp_key to_card --admin-pin-file
 assert_rejected export p12 --bogus service

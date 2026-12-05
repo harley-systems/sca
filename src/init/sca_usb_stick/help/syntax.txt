@@ -1,4 +1,4 @@
-sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [<ubuntu_version_id>]
+sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [--write <device>] [<ubuntu_version_id>]
 
 @@@SCA OPTIONS@@@
 

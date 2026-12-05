@@ -14,21 +14,27 @@ to_card moves the three subkeys to the signature, encryption and
 authentication slots of the card, then saves, which deletes their secrets
 from the disk. It refuses when more than one YubiKey is attached (unless
 --device names the one gpg will write to), when a slot already holds a key
-(unless --force), when there is no backup of the key (unless
---no-backup-check), and when ed25519 keys meet firmware before 5.2.3. If any
-step fails it quits without saving, so the subkeys stay on the disk. It does
-not change the touch policy: use touch for that.
+(unless --force), when the newest master-and-subkeys backup doesn't hold the
+key and the subkeys being moved (unless --no-backup-check), and when ed25519
+keys meet firmware before 5.2.3. If any step fails it quits without saving,
+so the subkeys stay on the disk. It does not change the touch policy: use
+touch for that.
 
 to_card --from-backup loads the same subkeys onto another card, such as a
-backup YubiKey, from subkeys.asc (or master-and-subkeys.asc) in the backup
-folder. It imports them into a temporary GNUPGHOME, moves them from there
-with the same checks, and deletes it, so your keyring and the backup files
-stay as they are. Run it on the offline machine.
+backup YubiKey, from the newest subkeys-<time>.asc (written by rotate), else
+subkeys.asc, else master-and-subkeys-<time>.asc or master-and-subkeys.asc, in
+the backup folder. It imports them into a temporary GNUPGHOME, moves them
+from there with the same checks, and deletes it, so your keyring and the
+backup files stay as they are. Run it on the offline machine.
 
 use_card points gpg at the card that is plugged in now, after swapping
 YubiKeys that hold the same subkeys (gpg-connect-agent "scd serialno" and
 "learn --force"), and says which card and key gpg now uses. It needs no PIN
-and does not change the card.
+and does not change the card. On a new machine, --import FILE (the public.asc
+create wrote) or --fetch (the URL stored on the card) first imports the public
+key, only if it holds no secret and the card's keys are subkeys of its one
+primary key, and sets that key's trust to ultimate: the card proves the key is
+yours. Otherwise it stops, and leaves the keyring and the trust alone.
 
 touch sets whether the signature (sig), encryption (dec), authentication (aut)
 or attestation (att) key, or all of them, needs a touch on the YubiKey for
@@ -47,6 +53,30 @@ and says how to import it on your other machines: the keys on the card don't
 change, so there is no to_card to redo. master-and-subkeys.asc and
 subkeys.asc keep the old dates. extend --show prints each subkey's expiry and
 the days left on any machine with the public key, and changes nothing.
+
+rotate replaces the subkeys when a card is lost or stolen (--reason
+compromised, the default) or for a planned rotation (--reason superseded): it
+revokes every subkey that isn't revoked yet, adds a new signing, encryption and
+authentication subkey, and writes master-and-subkeys-<time>.asc,
+subkeys-<time>.asc and public-<time>.asc to the backup folder, next to the old
+files, which it never changes. It needs the master key's secret, so run it on
+the offline machine. It lists the subkeys it will revoke and asks first
+(--yes skips the question). Then move the new subkeys to a card with to_card,
+and load a backup card with to_card --from-backup --force, which picks the
+newest subkeys-<time>.asc. If it fails after changing the keyring, it says
+what was done. Once it has added a subkey, don't run it again, as that would
+revoke the new subkeys: finish by hand.
+
+revoke revokes the master key itself, when it is lost or exposed, with the
+revocation certificate gpg made with the key (revoke.asc in the backup
+folder), which carries the reason "no reason specified". It checks that the
+file revokes that key before anything is imported, says this is permanent and
+asks first (--yes skips the question), removes the ':' gpg puts in front of
+the certificate in a temporary copy (the file itself is not changed), imports
+it, and checks that gpg lists the key as revoked. It writes the revoked public
+key to revoked-public-<fingerprint>.asc in the backup folder, and says where
+to publish it. It needs no card and no passphrase: the public key in the
+keyring is enough. A key that is already revoked is left as it is.
 
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends

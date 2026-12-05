@@ -8,7 +8,9 @@ The target slot is derived from the entity's `pkcs11_id` setting (e.g. `02` → 
 ```bash
 # Upload a sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-# Upload the sub-CA key, then its certificate, to a second (backup) YubiKey
+# A second (backup) YubiKey: give it the sub-CA's pin, puk and management key
+# first, then upload the key and its certificate
+sca security_key init --backup --device SERIAL subca
 sca security_key upload --device SERIAL subca key
 sca security_key upload --device SERIAL subca crt
 # Re-upload the sub-CA key, replacing the one in the slot

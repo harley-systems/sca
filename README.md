@@ -67,15 +67,19 @@ YubiKey paths you want; the flags can be combined:
 ```bash
 sca install -n              # dry run: list what is installed and what would be
 sca install                 # core and PKCS#11: openssl, openssh-client, opensc, pcscd, ...
-sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager)
+sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager, gnupg, scdaemon)
+sca install -y --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
 sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
+sca install -u              # --usb-stick-tools: xorriso, squashfs-tools, apt-mirror and qemu, to build the sca usb stick (x86_64 Ubuntu)
 ```
 
-`sca install` installs packages with apt, so it works on Ubuntu and Debian
-only. On other systems it stops and lists the packages it needs; install them
-by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
+`sca install` installs packages with apt on Ubuntu and Debian, and with dnf
+on Fedora (online only: `--air-gapped` and the USB stick tools are Ubuntu
+only; on Fedora it prints the command to enable `pcscd.socket` when that is
+not active). On other systems it stops and lists the packages it needs;
+install them by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
 [YubiKey Setup › Prerequisites](docs/yubikey.md#prerequisites)) and, if your
 system doesn't start it on demand, run `sudo systemctl enable --now pcscd`.
 
@@ -90,24 +94,32 @@ completion in different places:
 | `make deploy` | `$(INSTALL_DIR)/sca` (default `~/bin/sca`) | `$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`) |
 | `sca install` | `~/bin/sca` | `~/bin/sca_completion` |
 
-`sca init sca_usb_stick` ships `~/bin/sca` and generates the stick's completion
-from it, so either route works, but sca must be in `~/bin`.
+`sca init sca_usb_stick` ships the sca you run it with (`~/bin/sca`,
+`build/sca.sh` or any other) and generates the stick's completion from it, so
+either route works, and so does running `build/sca.sh` without installing.
 
 ## What you can do with a YubiKey
 
 | Path | `sca install` flag | First sca command | Guide | Hardware test |
 |------|--------------------|-------------------|-------|---------------|
 | CA / sub-CA signing (PIV) | `-y` | `sca security_key init subca` | [YubiKey Setup](docs/yubikey.md) | [`piv_sign.sh`](tests/hw/piv_sign.sh) |
-| SSH with PIV and an SSH CA | `-y` | `sca create ssh_crt user` | [SSH Integration](docs/ssh-integration.md) | – |
+| SSH with PIV (optional SSH CA: `sca create ssh_crt`) | `-y` | `sca security_key piv_ssh setup --agent` | [SSH Integration](docs/ssh-integration.md) | [`piv_ssh.sh`](tests/hw/piv_ssh.sh) |
+| TLS client certificate (PIV 9a) | `-y` | `sca security_key init user` | [Client certificate on a YubiKey](docs/procedures.md#client-certificate-on-a-yubikey) | [`piv_client_auth.sh`](tests/hw/piv_client_auth.sh) |
 | GPG signing and encryption | `-g` | `sca security_key openpgp_init` | [GPG with a YubiKey](docs/gpg-yubikey.md) | [`openpgp.sh`](tests/hw/openpgp.sh), [`openpgp_init.sh`](tests/hw/openpgp_init.sh) |
 | Git commit signing | `-g` | `sca security_key openpgp_git setup` | [GPG › Git signing](docs/gpg-yubikey.md#54-git-commit-and-tag-signing) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH with FIDO2 (`-sk` keys) | `-k` | `sca security_key fido2_ssh create` | [FIDO2 SSH](docs/ssh-yubikey-options.md#fido2-ssh--sk-keys) | [`fido2_ssh_restore_sign.sh`](tests/hw/fido2_ssh_restore_sign.sh) (restore and sign) |
+| Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
 
-`sca install` supports Ubuntu and Debian. On other operating systems
+`sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems
 `sca install` isn't supported: install the packages from the
-[Packages](docs/ssh-yubikey-options.md#packages) table yourself. The hardware
+[Packages](docs/ssh-yubikey-options.md#packages) table yourself. sca itself
+needs bash 4.4 or newer and GNU (util-linux) getopt, and stops with a message
+saying so when it finds anything older. macOS is untested: its stock bash 3.2
+and BSD getopt are too old, so run
+`brew install bash gnu-getopt` and put `$(brew --prefix gnu-getopt)/bin`
+first in PATH. The hardware
 tests run on one YubiKey 5 with touch turned off; the guides' "Tested On"
 tables give the models, firmware and OS versions
 ([GPG](docs/gpg-yubikey.md#tested-on), [SSH](docs/ssh-yubikey-options.md#tested-on)).

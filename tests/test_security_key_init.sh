@@ -231,6 +231,64 @@ for value in 987654 13572468 A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6; d
   [[ "$stderr" == *"$value"* ]] && fail "files with values: output has a secret value"
 done
 
+# --- --roll-keys on a backup key (--device naming another key than the
+# configured one) is refused before any tool is called: the files are the
+# configured key's too
+reset_state
+sca security_key init subca >/dev/null 2>&1 || fail "init before the backup roll"
+sca config set subca security_key_id 87654321 >/dev/null 2>&1 || fail "set id"
+before="$(files_state)"
+config_before="$(cat "$HOME/.sca/config/sca.config")"
+rm -f "$HOME/calls"
+stderr="$(sca security_key init --roll-keys --device 12345678 subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "backup roll: exit code"
+assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "backup roll: no tool called"
+assert_eq "$before" "$(files_state)" "backup roll: files unchanged"
+assert_eq "$config_before" "$(cat "$HOME/.sca/config/sca.config")" "backup roll: config unchanged"
+for expected in 'configured key 87654321' 'sca security_key init --roll-keys subca' \
+  'sca security_key init --backup --device 12345678 subca' 'nothing was changed'; do
+  [[ "$stderr" == *"$expected"* ]] || fail "backup roll: stderr has '$expected': '$stderr'"
+done
+[[ "$stderr" == *wait_for* ]] && fail "backup roll: error names wait_for: '$stderr'"
+# --device naming the configured key rolls as before
+export STUB_SERIAL=87654321
+assert_succeeds sca security_key init --roll-keys --device 87654321 subca
+assert_eq 6 "$(credential_files | wc -l)" "roll on the configured key with --device"
+
+# --- --roll-keys with a file that can not hold the value on the key stops
+# before any tool is called, names every such file and prints no value
+for bad in empty-pin empty-puk-short-key nonhex-key; do
+  reset_state
+  sca security_key init subca >/dev/null 2>&1 || fail "$bad: init"
+  case $bad in
+    empty-pin ) : > "$pin_file"; named=("$pin_file") ;;
+    empty-puk-short-key )
+      : > "$puk_file"
+      printf '%s' 0102030405 > "$key_file"
+      named=("$puk_file" "$key_file") ;;
+    nonhex-key )
+      printf '%s' ZZ0203040506070801020304050607080102030405060708 > "$key_file"
+      named=("$key_file") ;;
+  esac
+  before="$(files_state)"
+  rm -f "$HOME/calls"
+  stderr="$(sca security_key init --roll-keys subca 2>&1)"
+  assert_eq 1 "$?" "$bad: exit code"
+  assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "$bad: no tool called"
+  assert_eq "$before" "$(files_state)" "$bad: files unchanged"
+  for f in "${named[@]}"; do
+    [[ "$stderr" == *"'$f'"* ]] || fail "$bad: stderr names '$f': '$stderr'"
+  done
+  for f in "$key_file" "$pin_file" "$puk_file"; do
+    [[ " ${named[*]} " == *" $f "* ]] && continue
+    [[ "$stderr" == *"'$f'"* ]] && fail "$bad: stderr names the good file '$f': '$stderr'"
+  done
+  for f in "$key_file" "$pin_file" "$puk_file"; do
+    [ -s "$f" ] && [[ "$stderr" == *"$(cat "$f")"* ]] && fail "$bad: a value in the output"
+  done
+done
+[[ "$stderr" == *"not 48 hex characters"* ]] || fail "nonhex-key: says why: '$stderr'"
+
 # --- only a pin file with a value: --roll-keys would fail, so only reset and
 # moving it aside are offered
 reset_state

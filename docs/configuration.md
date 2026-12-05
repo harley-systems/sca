@@ -229,6 +229,34 @@ the defaults it now fails until the entity is set to `rsa` as above.
   certificate about 7.5 KB, against 1.7 KB and 1.1 KB for RSA-2048. This
   matters for p12 bundles and the appliance image.
 
+## YubiKey PIN and touch policy
+
+For an entity whose key is on a YubiKey, `<entity>_yubikey_pin_policy` and
+`<entity>_yubikey_touch_policy` (`ca_`, `subca_`, `service_`, `host_`,
+`user_`) set when its PIV slot asks for the PIN and for a touch. Set them with
+`sca config set <entity> yubikey_pin_policy <value>` and
+`sca config set <entity> yubikey_touch_policy <value>`.
+
+| Entity | `yubikey_pin_policy` | `yubikey_touch_policy` |
+|--------|----------------------|------------------------|
+| `ca` | `always` | `always` |
+| `subca` | `once` | `always` |
+| `user` | `never` | `always` |
+| `host`, `service` | `never` | `never` |
+
+| Setting | Values |
+|---------|--------|
+| `yubikey_pin_policy` | `never`, `once` (once per session), `always` (every operation) |
+| `yubikey_touch_policy` | `never`, `always` (every operation), `cached` (once per 15 seconds) |
+
+`sca config set` refuses any other value (they are case-sensitive), and leaves
+the config file as it was.
+
+The policies are written into the slot when the key is uploaded
+(`sca create key`, or `sca security_key upload <entity> key`), so a new value
+takes effect only at the next upload. See
+[Enable Touch Policy](yubikey.md#enable-touch-policy).
+
 ## Naming Conventions (conventions.sh)
 
 Controls how file paths are constructed from entity names.

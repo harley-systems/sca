@@ -197,7 +197,8 @@ output="$(sca security_key openpgp_ssh public_key -o "$HOME/out/key.pub" 2>&1)" 
   && fail "public_key exits 0 when the export fails"
 [ ! -e "$HOME/out/key.pub" ] || fail "a failed export leaves the -o file"
 assert_eq "" "$(ls -A "$HOME/out")" "a failed export leaves a temporary file"
-[[ "$output" == *"gpg --import"* ]] || fail "failed export does not say to import the key: $output"
+[[ "$output" == *"openpgp_key use_card --import"* ]] || fail "failed export does not say to import the key: $output"
+[[ "$output" != *"card-edit"* ]] || fail "failed export still names gpg --card-edit: $output"
 
 # --- a card with no authentication key
 reset_state
