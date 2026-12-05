@@ -63,7 +63,7 @@ key_type() {
 
 step config create all
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Aharon Haravon Aharon A.H.
 step config set service service web
 step config set ca use_security_key false
 step config set subca use_security_key false
@@ -205,7 +205,7 @@ grep -q "NIST CURVE: P-384" <<< "$(openssl pkey -in "${host_key}" -noout -text)"
 if [ "${have_ml_dsa}" = true ]; then
   step config create --recreate all
   step config set ca pq "PQ Inc"
-  step config set subca subca ops
+  step config set subca ops Aharon Haravon Aharon A.H.
   step config set service service web
   step config set ca use_security_key false
   step config set subca use_security_key false

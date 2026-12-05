@@ -58,7 +58,7 @@ openssl_mode() { echo "$1" > "${openssl_mode_file}"; }
 
 step config create all
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Aharon Haravon Aharon A.H.
 
 private="${HOME}/.sca/keys/test/ops/users/aharon/private"
 key="${private}/test-ops-aharon-key.pem"

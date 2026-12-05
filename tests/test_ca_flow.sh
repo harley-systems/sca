@@ -50,7 +50,7 @@ p12_password="ca-flow-test-password"
 step config create all
 # positional, with a space in the organisation: the form that broke on #205
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Aharon Haravon Aharon A.H.
 step config set service service web
 step config set ca use_security_key false
 step config set subca use_security_key false
@@ -198,13 +198,18 @@ assert_eq '"api"' "$(run_sca config get service api)" "config get service api"
 step request host db
 step approve host db
 assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
-step config set subca subca other
+step config set subca other Other Other Other O.
 assert_eq '"ops" "Aharon" "Haravon" "Aharon" "A.H."' \
   "$(run_sca config get subca ops)" "config get subca ops"
+# switching back with the key-value form reads ops's and test's names from
+# their certificates
 step config set subca subca ops
-step config set ca name other
+assert_eq '"ops" "Aharon" "Haravon" "Aharon" "A.H."' \
+  "$(run_sca config get subca)" "config get subca after config set subca subca ops"
+step config set ca other Other
 assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca test"
 step config set ca name test
+assert_eq '"test" "Test Inc"' "$(run_sca config get ca)" "config get ca after config set ca name test"
 
 # list -o wide users shows what config get user shows. list runs sca from
 # PATH, so put the built one there

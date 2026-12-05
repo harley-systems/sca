@@ -381,8 +381,9 @@ when it has neither, config set stops, names the missing fields and changes
 nothing. for example 'sca config set user bob "Bob Smith" Smith Bob B.S.'
 selects a new user bob, and 'sca config set ca newco "New Co"' a new ca. with
 the current id, fields left out keep their values. the key-value form
-('sca config set user user bob', 'sca config set ca name newco') changes only
-the id and keeps every other field.
+('sca config set user user bob', 'sca config set ca name newco') follows the
+same rule: it reads bob's names from his certificate or csr, and stops if he
+has neither.
 
 single settings are set with the key-value form:
 

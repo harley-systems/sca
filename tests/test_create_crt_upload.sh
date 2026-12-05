@@ -109,8 +109,8 @@ assert_contains() {
 
 # a software ca and subca, then both moved onto (stubbed) keys: their key
 # files go to soft_keys, where only the openssl stub finds them
-for args in "config create all" "config set ca test Test" "config set subca subca ops" \
-  "config set user user alice" "config set ca use_security_key false" \
+for args in "config create all" "config set ca test Test" "config set subca ops Aharon Haravon Aharon A.H." \
+  "config set user alice Aharon Haravon Aharon A.H." "config set ca use_security_key false" \
   "config set subca use_security_key false" "create key ca" "create csr ca" \
   "create crt ca" "create key subca" "create csr subca" "approve subca" \
   "create key user" "create csr user"; do
