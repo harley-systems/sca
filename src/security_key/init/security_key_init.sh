@@ -51,6 +51,24 @@ security_key_init() {
       error "security_key_init: unsupported security_key_type "\
 "'$entity_security_key_type' for '$entity'. nothing was changed." 1 ;;
   esac
+  # read before the wait: --device does not count as a configured id
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  # every key of an entity shares its one pin, puk and management key file, so
+  # new values rolled on a backup key (--device naming another key than the
+  # configured one) would leave the files out of step with the configured key
+  if [ $roll_keys = true ] && [ -n "$device" ] && [ -n "$configured_id" ] && \
+    [ "$device" != "$configured_id" ]; then
+    error "security_key_init: --roll-keys is refused for '$device', which is not "\
+"$entity's configured key $configured_id. the pin, puk and management key files "\
+"are shared by every key of '$entity', so rolling them on a backup key would "\
+"leave $configured_id out of step with them. roll the configured key first: "\
+"'sca security_key init --roll-keys $entity', then set the same values on the "\
+"backup key: the puk and management key by hand with 'yubico-piv-tool -a "\
+"change-puk' and 'yubico-piv-tool -a set-mgm-key', then the pin with 'sca "\
+"security_key unblock_pin --device $device $entity', which sets the pin in "\
+"'$entity_pin_file' (see docs/yubikey.md, Multiple YubiKeys). nothing was "\
+"changed." 1
+  fi
   local default_management_key='010203040506070801020304050607080102030405060708'
   local default_pin='123456'
   local default_puk='12345678'
@@ -65,17 +83,19 @@ security_key_init() {
         "$entity_pin_file" "$entity_puk_file"
     else
       if [ -f "$entity_management_key_file" ] && [ -f "$entity_pin_file" ] && [ -f "$entity_puk_file" ]; then
+        security_key_init_check_old "$entity" "$entity_management_key_file" \
+          "$entity_pin_file" "$entity_puk_file"
         old_management_key=$(cat "$entity_management_key_file")
         old_pin=$(cat "$entity_pin_file")
         old_puk=$(cat "$entity_puk_file")
       else
-        error "security_key_init: roll keys requested while some of the files are missing."\
-"Check management key, pin and puk configuraiton." 1
+        error "security_key_init: roll keys requested while some of the files are "\
+"missing. Check the management key, pin and puk configuration." 1
       fi
     fi
   else
     if [ $roll_keys = true ]; then
-      error "security_key_init: requested to roll keys but at least one of the"\
+      error "security_key_init: requested to roll keys but at least one of the "\
 "configured entity keys doesn't exist." 1
     else
       old_management_key="$default_management_key"
@@ -90,8 +110,6 @@ security_key_init() {
   # more than one key attached need not be the one just waited for.
   local device_option=()
   [ -n "$device" ] && device_option=(--device "$device")
-  # read before the wait: --device does not count as a configured id
-  local configured_id=$(eval echo \$${entity}_security_key_id)
   local reader_slot_number
   reader_slot_number=$(security_key_wait_for "${device_option[@]}" "$entity") || exit $?
   # the serial of the key waited for, recorded at the end if none is configured
@@ -262,6 +280,30 @@ security_key_init_files_exist() {
 "nothing was changed."
   fi
   error "$msg" 1
+}
+# security_key_init_check_old ENTITY KEY_FILE PIN_FILE PUK_FILE - stops --roll-keys
+# before the key is touched unless the current values can be sent to it: each
+# file holds something, and the management key is 48 hex characters. every
+# file that fails is named, never what is in it.
+security_key_init_check_old() {
+  local entity="$1" key_file="$2" pin_file="$3" puk_file="$4"
+  local nl=$'\n'
+  local list='' file
+  for file in "$key_file" "$pin_file" "$puk_file"; do
+    [ -s "$file" ] || list+="  '$file': empty$nl"
+  done
+  if [ -s "$key_file" ]; then
+    local key
+    key=$(cat "$key_file")
+    [[ $key =~ ^[0-9A-Fa-f]{48}$ ]] || \
+      list+="  '$key_file': not 48 hex characters$nl"
+  fi
+  [ -z "$list" ] && return 0
+  error "security_key_init: --roll-keys needs the values now on the security "\
+"key, and these files can not hold them:$nl$list"\
+"put the values the key has in them, or, if they are not known, reset the "\
+"key's PIV application (this erases every PIV key and certificate on it): "\
+"sca security_key reset $entity. nothing was changed." 1
 }
 security_key_init_help() {
   cat <<'SCA_HELP'
