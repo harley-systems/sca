@@ -39,21 +39,24 @@ install_options:
   -f, --force                   - overwrite any existing installations of sca
   -y, --yubikey-support         - includes apt-mirror of the yubikey tools in
                                   the image and installs the tools (PIV:
-                                  yubico-piv-tool, ykcs11, yubikey-manager)
-                                  along with sca installation.
+                                  yubico-piv-tool, ykcs11, yubikey-manager,
+                                  gnupg, scdaemon) along with sca
+                                  installation. prints the scdaemon.conf
+                                  lines that let scdaemon share the yubikey
+                                  with the PIV tools, when they are missing.
   -g, --openpgp                 - installs the OpenPGP ssh packages (gnupg,
                                   scdaemon, pcscd) and yubikey-manager
   -k, --fido2                   - installs the FIDO2 ssh packages
                                   (openssh-client, libfido2-1) and
                                   yubikey-manager. warns if OpenSSH is older
                                   than 8.2
-      --configure-scdaemon      - with --openpgp, adds disable-ccid and
-                                  pcsc-shared to ~/.gnupg/scdaemon.conf so
-                                  scdaemon and
+      --configure-scdaemon      - with --yubikey-support or --openpgp, adds
+                                  disable-ccid and pcsc-shared to
+                                  ~/.gnupg/scdaemon.conf so scdaemon and
                                   pcscd can share the yubikey. lines already
-                                  present are left alone.
-                                  without it, sca install --openpgp
-                                  --yubikey-support only prints the lines.
+                                  present are left alone. without it,
+                                  sca install --yubikey-support only prints
+                                  the lines.
   -x, --exclude-pkcs11-support  - if specified excludes bundling of pkcs11
                                   support in the generated sca usb image
   -n, --dry-run                 - print which packages are already installed
@@ -106,3 +109,11 @@ sca install --force
 - `libengine-pkcs11-openssl`, `pkcs11-provider` - PKCS#11 OpenSSL engine and provider
 - `yubico-piv-tool`, `ykcs11`, `yubikey-manager`, `gnupg`, `scdaemon` - YubiKey tools (with `-y`), from the Ubuntu archive
 - `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (x86_64 hosts only; skipped elsewhere)
+
+**scdaemon and the PIV tools:** `-y` (and `-g`) install `scdaemon`, which by
+default takes the YubiKey over its own CCID driver once anything runs gpg, and
+then `sca approve` and `sca security_key` can't reach it. When
+`~/.gnupg/scdaemon.conf` lacks `disable-ccid` or `pcsc-shared`, `sca install -y`
+prints the missing lines. `sca install -y --configure-scdaemon` appends them
+(existing lines are left alone, `~/.gnupg` is created with mode 700); run
+`gpgconf --kill scdaemon` afterwards. With `-n` it only says what it would add.

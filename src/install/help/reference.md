@@ -43,3 +43,11 @@ sca install --force
 - `libengine-pkcs11-openssl`, `pkcs11-provider` - PKCS#11 OpenSSL engine and provider
 - `yubico-piv-tool`, `ykcs11`, `yubikey-manager`, `gnupg`, `scdaemon` - YubiKey tools (with `-y`), from the Ubuntu archive
 - `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (x86_64 hosts only; skipped elsewhere)
+
+**scdaemon and the PIV tools:** `-y` (and `-g`) install `scdaemon`, which by
+default takes the YubiKey over its own CCID driver once anything runs gpg, and
+then `sca approve` and `sca security_key` can't reach it. When
+`~/.gnupg/scdaemon.conf` lacks `disable-ccid` or `pcsc-shared`, `sca install -y`
+prints the missing lines. `sca install -y --configure-scdaemon` appends them
+(existing lines are left alone, `~/.gnupg` is created with mode 700); run
+`gpgconf --kill scdaemon` afterwards. With `-n` it only says what it would add.

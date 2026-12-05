@@ -44,6 +44,19 @@ sca install --yubikey-support
 
 On the air-gapped SCA USB stick, use `sca install --air-gapped --yubikey-support` instead.
 
+`--yubikey-support` also installs `gnupg` and `scdaemon`. By default scdaemon
+talks to the YubiKey over its own CCID driver and keeps it once anything has
+run gpg. Then the PIV tools can't reach the key: `sca approve`,
+`sca security_key verify` and `ykman piv` fail as if no YubiKey were plugged
+in, until scdaemon exits. `sca install --yubikey-support` prints the
+`~/.gnupg/scdaemon.conf` lines (`disable-ccid`, `pcsc-shared`) that let
+scdaemon share the key through pcscd. To add them and restart scdaemon:
+
+```bash
+sca install --yubikey-support --configure-scdaemon
+gpgconf --kill scdaemon
+```
+
 ### Verify YubiKey Detection
 
 ```bash
