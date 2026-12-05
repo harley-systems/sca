@@ -5,4 +5,6 @@ unblock_pin_options:
                     new random one
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
-                    (backup) key of the same entity.
+                    (backup) key of the same entity. for a key other than
+                    the configured one, the pin in the pin file is set (as
+                    with --keep-pin) and the file is not changed.

@@ -332,8 +332,14 @@ sca security_key change_pin --no-pin-file user  # remove the PIN file: type the 
 - `--no-pin-file` removes the entity's PIN file instead. `approve`, `create crt`,
   `security_key verify` and `piv_ssh setup --agent` then ask for the PIN, and
   fail where there is no terminal. It is refused for `ca` and `subca`.
-- `--device SERIAL` changes the PIN of a backup key of the entity. The PIN file
-  then holds that key's PIN, so set the same new PIN on both keys.
+- `--device SERIAL` changes the PIN of a backup key of the entity. Every key of
+  an entity shares its one PIN file (see
+  [Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)),
+  so change the configured key first, then set the same PIN on each backup
+  with `sca security_key unblock_pin --device SERIAL <entity>`. If you change a
+  backup first, the PIN file holds the backup's PIN, and `change_pin` says to
+  set it on the configured key with `sca security_key unblock_pin --keep-pin
+  <entity>`.
 
 By hand, the PIN file is not updated, so write the new PIN to it straight away
 (no trailing newline: `printf '%s' <new-pin> > <pin-file>`):
@@ -353,6 +359,12 @@ stored by `sca security_key init`, and writes the new PIN to the PIN file:
 sca security_key unblock_pin subca             # sets a new random PIN
 sca security_key unblock_pin --keep-pin subca  # sets the PIN in the PIN file again
 ```
+
+`--device SERIAL` with a serial other than the entity's `security_key_id`
+reaches a backup key. It always sets the PIN already in the PIN file there, as
+`--keep-pin` does, and leaves the file alone, so the backup and the configured
+key keep the same PIN. `unblock_pin` works whether or not the PIN is blocked,
+so it is also how a backup key gets the entity's PIN.
 
 The PUK is tried once. If it is refused, the command stops, leaves the PIN file
 as it was and says how many PUK retries remain (`ykman piv info` shows them
@@ -458,11 +470,16 @@ sca security_key wait_for --timeout 30 subca
 
 ### Backup key for the sub-CA (PIV)
 
-A second YubiKey can hold the same sub-CA key, with the same PIN, PUK and
-management key, so one set of files works for both. Start with a backup key
-that still has its factory PIN, PUK and management key, and the sub-CA's own
-key already set up (`sca security_key init subca`). With the backup key
-attached:
+An entity has one PIN file, one PUK file and one management key file, and
+every key of the entity (the configured `security_key_id` and its backups)
+must hold those same values: `sca approve` and `sca create crt` log in with the
+PIN file whichever key they sign with. Set `<entity>_security_key_id`
+(`sca security_key init` records it), so sca can tell the configured key from a
+backup.
+
+Start with a backup key that still has its factory PIN, PUK and management
+key, and the sub-CA's own key already set up (`sca security_key init subca`).
+With the backup key attached:
 
 ```bash
 # Set the sub-CA's PIN, PUK and management key (from its files) on the backup key
@@ -482,6 +499,17 @@ To start such a key over, reset its PIV application with
 `ykman --device SERIAL piv reset`, which erases every PIV key and certificate
 on it. `sca security_key reset` is not for backup keys: it also moves the
 sub-CA's PIN, PUK and management key files aside.
+
+To roll the values, roll the configured key (`sca security_key init
+--roll-keys subca`), then reset each backup's PIV application and set it up
+again as above. `--roll-keys --device` with a backup's serial is refused,
+since the new values would not be on the configured key. To set the PIN from
+the PIN file on a backup key, `sca security_key unblock_pin --device SERIAL
+subca` keeps the PIN file as it is.
+
+Without a `security_key_id`, sca can't tell a backup from the configured key,
+and `unblock_pin --device` and `init --roll-keys --device` write the backup's
+new values to the files.
 
 ### Signing with several keys attached
 

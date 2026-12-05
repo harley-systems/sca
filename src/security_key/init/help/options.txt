@@ -9,4 +9,6 @@ init_options:
                     its factory defaults; no file is written.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
-                    (backup) key of the same entity.
+                    (backup) key of the same entity. --roll-keys is
+                    refused for a key other than the configured one: its
+                    files are shared by every key of the entity.

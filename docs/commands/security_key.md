@@ -155,7 +155,10 @@ change_pin_options:
   -h, --help          - print this help
   --device SERIAL     - use the security key with this serial instead of the
                         one configured for the entity. needed to reach a
-                        second (backup) key of the same entity.
+                        second (backup) key of the same entity. every key
+                        of the entity shares one pin file: change the
+                        configured key first, then set the same pin on
+                        each backup with unblock_pin --device SERIAL.
   --new-pin-file FILE - read the new pin from FILE (one line) rather than
                         asking for it on the terminal. the file is only
                         read: remove it afterwards.
@@ -174,7 +177,7 @@ The entity is one of ca, subca, user, host or service, and defaults to user.
 - The current PIN is tried once only. If the key refuses it, every PIN file is left as it was and the tries left are given
 - Once the key has taken the new PIN, it is written to the PIN file (mode 0600). Other entities configured with the same `security_key_id` whose PIN file held the old PIN get the new PIN too; PIN files with another value are left alone and named in a warning
 - `--no-pin-file`: remove the entity's PIN file instead, so the PIN is typed each time `approve`, `create crt`, `security_key verify` or `piv_ssh setup --agent` needs it. Refused for `ca` and `subca`
-- `--device SERIAL`: change the PIN of a second (backup) key of the entity. The entity's PIN file then holds that key's PIN, so set the same new PIN on both keys
+- `--device SERIAL`: change the PIN of a second (backup) key of the entity. Every key of an entity shares one PIN file, which then holds that key's PIN. Change the configured key first, then set the same PIN on each backup with [`sca security_key unblock_pin --device SERIAL`](#sca-security_key-unblock_pin). If a backup was changed first, a note says to set its PIN on the configured key with `sca security_key unblock_pin --keep-pin <entity>`
 
 **Example:**
 ```bash
@@ -913,7 +916,9 @@ init_options:
                     its factory defaults; no file is written.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
-                    (backup) key of the same entity.
+                    (backup) key of the same entity. --roll-keys is
+                    refused for a key other than the configured one: its
+                    files are shared by every key of the entity.
 
 The entity parameter is the type of the entity for which we want to initialize
 the security key for. The sca configuration file assigns a cryptographic token
@@ -937,6 +942,13 @@ storage device (a security key) to each of the declared default entity types
 - If setting a value fails, the files still match what is on the key: when
   nothing changed they are left as they were; when only part changed, they
   record the new values for what changed, and the error says which ones
+- Every key of an entity shares one PIN, PUK and management key file.
+  `--roll-keys --device SERIAL` with a serial other than the configured
+  `<entity>_security_key_id` is refused before the key is touched: roll the
+  configured key, then set the same values on the backup (see
+  docs/yubikey.md, Multiple YubiKeys)
+- `--roll-keys` checks first that all three files hold a value and that the
+  management key is 48 hex characters, and names any file that does not
 - If `<entity>_security_key_id` is empty, records the serial of the key it
   initialised there (the `--device` serial, if given) once init has succeeded
 
@@ -1892,7 +1904,9 @@ unblock_pin_options:
                     new random one
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
-                    (backup) key of the same entity.
+                    (backup) key of the same entity. for a key other than
+                    the configured one, the pin in the pin file is set (as
+                    with --keep-pin) and the file is not changed.
 
 entity is one of: ca, subca, user, service, host
 ```
@@ -1901,6 +1915,7 @@ entity is one of: ca, subca, user, service, host
 - Reads the PUK from `<prefix>yubikey-puk.txt` and runs `yubico-piv-tool -a unblock-pin` on the entity's key
 - By default sets a new random PIN and, once the key has taken it, writes it to `<prefix>yubikey-pin.txt` (mode 0600)
 - `-k`, `--keep-pin`: set the PIN already in the PIN file again; the file is not changed
+- Every key of an entity shares one PIN file. `--device SERIAL` with a serial other than the configured `<entity>_security_key_id` (a backup key) always works as `--keep-pin`, so the backup gets the same PIN as the configured key
 - The PUK is tried once only. If the PUK file is missing, or the key refuses the PUK, it stops with the PIN file unchanged and says how many PUK retries remain. A blocked PUK leaves only a PIV reset with [`sca security_key reset`](#sca-security_key-reset), which destroys the keys on it
 
 **Example:**

@@ -216,12 +216,18 @@ install_check_package_manager() {
 # with a network only warns, as an air-gapped appliance should not reach one.
 # with --dry-run a failing check is printed as "would fail" and the run goes on.
 #
+# both modes probe the same target, picked by install_probe_target: the mirror
+# host of the package manager, or the proxy. online, no default route and a
+# failed connect get different messages, the latter naming the target.
+#
 # SCA_INSTALL_ROOT (empty by default) is a test hook: the tests point it at a
-# fake root holding /proc/net and /opt/sca.
+# fake root holding /proc/net, /etc/os-release and /opt/sca.
 install_check_mode() {
   local mode=$1
   local packages_folder=$2
 
+  local probe_host probe_port probe_via
+  read -r probe_host probe_port probe_via <<< "$(install_probe_target)"
   # not message: log_detailed and error set a global of that name
   local failure=''
   if [ "$mode" = offline ]; then
@@ -233,13 +239,25 @@ install_check_mode() {
     [ ${#missing[@]} -gt 0 ] && failure="sca install: this host was not booted "\
 "from an sca image: ${missing[*]} not found, so there is nothing to install "\
 "with --air-gapped. nothing was installed."
-    if install_network_reachable; then
+    if install_network_reachable "$probe_host" "$probe_port"; then
       >&2 echo "sca install: warning: this host can reach the network. an air-gapped sca appliance should not."
     fi
-  elif ! install_network_reachable; then
-    failure="sca install: no network is reachable, so packages can't be "\
+  else
+    local reachable=0
+    install_network_reachable "$probe_host" "$probe_port" || reachable=$?
+    if [ "$reachable" -eq 1 ]; then
+      failure="sca install: no network is reachable, so packages can't be "\
 "installed from the repositories. on an air-gapped sca image, run "\
 "'sca install --air-gapped' instead. nothing was installed."
+    elif [ "$reachable" -ne 0 ]; then
+      local via_text=''
+      [ "$probe_via" != direct ] && via_text=" (the proxy in ${probe_via})"
+      failure="sca install: could not connect to ${probe_host}:${probe_port}"\
+"${via_text} within 3 seconds, so packages can't be installed from the "\
+"repositories. check the firewall and the proxy settings (https_proxy, "\
+"http_proxy). on an air-gapped sca image, run 'sca install --air-gapped' "\
+"instead. nothing was installed."
+    fi
   fi
   [ -z "$failure" ] && return
   if [ "$dry_run" = true ]; then
@@ -249,14 +267,67 @@ install_check_mode() {
   error "$failure" 1
 }
 ################################################################################
-# returns 0 when the host can reach the network, 1 when it can't.
+# prints the host and port the network probe connects to, and how it gets
+# there: "host port via", where via is the proxy variable used, or direct.
+#
+# the first of https_proxy, HTTPS_PROXY, http_proxy and HTTP_PROXY that is set
+# wins (no_proxy is not read), and its host and port are probed. its user and
+# password are dropped here, so they are never printed or logged. a proxy with
+# no port gets 443 for https:// and 80 otherwise.
+#
+# without a proxy: mirrors.fedoraproject.org:443 for dnf, deb.debian.org:80 for
+# apt on debian and its derivatives that are not ubuntu ones, read from
+# /etc/os-release (never sourced), and archive.ubuntu.com:80 otherwise.
+install_probe_target() {
+  local name value host port
+  for name in https_proxy HTTPS_PROXY http_proxy HTTP_PROXY; do
+    value="${!name:-}"
+    [ -n "$value" ] || continue
+    port=80
+    [[ "$value" == [Hh][Tt][Tt][Pp][Ss]://* ]] && port=443
+    value="${value#*://}"
+    value="${value##*@}"
+    value="${value%%/*}"
+    if [[ "$value" == \[* ]]; then
+      host="${value%%]*}"
+      host="${host#[}"
+      value="${value#*]}"
+    else
+      host="${value%%:*}"
+      value="${value#"$host"}"
+    fi
+    value="${value#:}"
+    [ -n "$value" ] && port="$value"
+    echo "${host} ${port} ${name}"
+    return
+  done
+  if [ "$package_manager" = dnf ]; then
+    echo "mirrors.fedoraproject.org 443 direct"
+    return
+  fi
+  local os_release="${SCA_INSTALL_ROOT}/etc/os-release"
+  local os_id os_id_like
+  os_id="$(sed -n 's/^ID=//p' "$os_release" 2> /dev/null | tr -d "\"'")"
+  os_id_like="$(sed -n 's/^ID_LIKE=//p' "$os_release" 2> /dev/null | tr -d "\"'")"
+  log_detailed "install_probe_target: os-release ID='${os_id}' ID_LIKE='${os_id_like}'"
+  if [ "$os_id" = ubuntu ] || [[ " ${os_id_like} " == *" ubuntu "* ]]; then
+    echo "archive.ubuntu.com 80 direct"
+  elif [ "$os_id" = debian ] || [[ " ${os_id_like} " == *" debian "* ]]; then
+    echo "deb.debian.org 80 direct"
+  else
+    echo "archive.ubuntu.com 80 direct"
+  fi
+}
+################################################################################
+# probes host:port. returns 0 when the host can reach it, 1 when there is no
+# default route and 2 when the connect failed.
 #
 # a host with no default route can't, which is answered from /proc/net without
 # any traffic or dns. with a route, one tcp connect is tried, capped by timeout
 # so a dead dns or a black-holed route does not hang the install.
 install_network_reachable() {
-  local probe_host=archive.ubuntu.com
-  local probe_port=80
+  local probe_host=$1
+  local probe_port=$2
   local probe_seconds=3
 
   # ipv4: destination and mask 00000000. ipv6: ::/0 on an interface other than
@@ -269,12 +340,16 @@ install_network_reachable() {
     return 1
   fi
   log_detailed "install_network_reachable: default route found, connecting to ${probe_host}:${probe_port}"
-  if timeout $probe_seconds bash -c ": > /dev/tcp/${probe_host}/${probe_port}" 2> /dev/null; then
+  # host and port are arguments, not part of the script, as a proxy variable
+  # can hold anything
+  # shellcheck disable=SC2016 # $1 and $2 expand in the probe's own bash
+  if timeout $probe_seconds bash -c ': > "/dev/tcp/$1/$2"' _ "$probe_host" \
+      "$probe_port" 2> /dev/null; then
     log_detailed "install_network_reachable: connected to ${probe_host}:${probe_port}"
     return 0
   fi
   log_detailed "install_network_reachable: could not connect to ${probe_host}:${probe_port}"
-  return 1
+  return 2
 }
 install_help() {
   cat <<'SCA_HELP'

@@ -6,7 +6,7 @@
 - The current PIN is tried once only. If the key refuses it, every PIN file is left as it was and the tries left are given
 - Once the key has taken the new PIN, it is written to the PIN file (mode 0600). Other entities configured with the same `security_key_id` whose PIN file held the old PIN get the new PIN too; PIN files with another value are left alone and named in a warning
 - `--no-pin-file`: remove the entity's PIN file instead, so the PIN is typed each time `approve`, `create crt`, `security_key verify` or `piv_ssh setup --agent` needs it. Refused for `ca` and `subca`
-- `--device SERIAL`: change the PIN of a second (backup) key of the entity. The entity's PIN file then holds that key's PIN, so set the same new PIN on both keys
+- `--device SERIAL`: change the PIN of a second (backup) key of the entity. Every key of an entity shares one PIN file, which then holds that key's PIN. Change the configured key first, then set the same PIN on each backup with [`sca security_key unblock_pin --device SERIAL`](#sca-security_key-unblock_pin). If a backup was changed first, a note says to set its PIN on the configured key with `sca security_key unblock_pin --keep-pin <entity>`
 
 **Example:**
 ```bash

@@ -46,6 +46,8 @@ timeout() {
 }
 export -f dpkg-query apt-get apt-add-repository sudo uname timeout
 export SCA_INSTALL_ROOT="$HOME/root"
+# a proxy on the test host would change the probe target
+unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY
 
 # install needs no config, but most cases start from a home with the default
 # config, as on a machine that has run sca before. either way the home holds
@@ -443,14 +445,21 @@ echo '00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe
 assert_succeeds sca install
 assert_file_exists "$HOME/probe.log" "an ipv6 default route is probed"
 
-# online with a route but a failed tcp connect: the same, after a capped probe
+# online with a route but a failed tcp connect: names the target and the
+# firewall and proxy before --air-gapped, after a probe capped at 3 seconds.
+# with no /etc/os-release, apt probes the ubuntu archive
+online_no_connect="sca install: could not connect to archive.ubuntu.com:80 \
+within 3 seconds, so packages can't be installed from the repositories. check \
+the firewall and the proxy settings (https_proxy, http_proxy). on an \
+air-gapped sca image, run 'sca install --air-gapped' instead. nothing was \
+installed."
 reset_home
 output="$(PROBE_FAIL=1 sca install 2>&1)"
 status=$?
 [ "${status}" -ne 0 ] || fail "online install with a failed probe exits non-zero"
-[[ "${output}" == *"${online_no_network}"* ]] \
-  || fail "failed probe names --air-gapped: ${output}"
-grep -q '^3 bash -c : > /dev/tcp/archive.ubuntu.com/80$' "$HOME/probe.log" 2>/dev/null \
+[[ "${output}" == *"${online_no_connect}"* ]] \
+  || fail "failed probe names the target and --air-gapped: ${output}"
+grep -qF '3 bash -c : > "/dev/tcp/$1/$2" _ archive.ubuntu.com 80' "$HOME/probe.log" 2>/dev/null \
   || fail "the tcp probe is capped at 3 seconds: $(cat "$HOME/probe.log" 2>/dev/null)"
 [ ! -e "$HOME/sudo.log" ] || fail "no sudo after a failed probe: $(cat "$HOME/sudo.log")"
 [ ! -e "$HOME/bin" ] || fail "nothing is written to ~/bin after a failed probe"
@@ -467,9 +476,66 @@ reset_home
 output="$(PROBE_FAIL=1 sca install -n 2>&1)"
 status=$?
 assert_eq 0 "${status}" "online dry run with a failed probe exits 0: ${output}"
-[[ "${output}" == *"would fail: sca install: ${online_no_network}"* ]] \
+[[ "${output}" == *"would fail: ${online_no_connect}"* ]] \
   || fail "online dry run with a failed probe says would fail: ${output}"
 [ ! -e "$HOME/sudo.log" ] || fail "online dry run runs no sudo: $(cat "$HOME/sudo.log")"
+
+# the probe target follows /etc/os-release on apt: debian and its derivatives
+# probe deb.debian.org, ubuntu and its derivatives the ubuntu archive
+# probed_target - the host and port the last probe in ~/probe.log connected to
+probed_target() {
+  tail -n 1 "$HOME/probe.log" 2>/dev/null | awk '{ print $(NF - 1) "/" $NF }'
+}
+for os_release in 'ID=debian|deb.debian.org/80' \
+    'ID=raspbian\nID_LIKE=debian|deb.debian.org/80' \
+    'ID=ubuntu\nID_LIKE=debian|archive.ubuntu.com/80' \
+    'ID=linuxmint\nID_LIKE="ubuntu debian"|archive.ubuntu.com/80' \
+    'ID=arch|archive.ubuntu.com/80'; do
+  reset_home
+  mkdir -p "$SCA_INSTALL_ROOT/etc"
+  printf "${os_release%|*}\n" > "$SCA_INSTALL_ROOT/etc/os-release"
+  sca install -n > /dev/null 2>&1
+  assert_eq "${os_release##*|}" "$(probed_target)" "probe target for ${os_release%|*}"
+done
+reset_home
+mkdir -p "$SCA_INSTALL_ROOT/etc"
+echo 'ID=debian' > "$SCA_INSTALL_ROOT/etc/os-release"
+output="$(PROBE_FAIL=1 sca install -n 2>&1)"
+[[ "${output}" == *"could not connect to deb.debian.org:80 within 3 seconds"* ]] \
+  || fail "failed debian probe names deb.debian.org: ${output}"
+
+# a proxy is probed instead, and its user and password are never shown, even
+# with -d. the first set of https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY wins
+for proxy in 'https_proxy=http://user:secret@proxy.example:3128/|proxy.example/3128' \
+    'HTTPS_PROXY=https://proxy.example|proxy.example/443' \
+    'http_proxy=proxy.example:8080|proxy.example/8080' \
+    'HTTP_PROXY=proxy.example|proxy.example/80' \
+    'http_proxy=http://[::1]:3128|::1/3128'; do
+  reset_home
+  proxy_value="${proxy#*=}"
+  (export "${proxy%%=*}=${proxy_value%|*}"; sca install -n > /dev/null 2>&1)
+  assert_eq "${proxy##*|}" "$(probed_target)" "probe target for ${proxy%|*}"
+done
+reset_home
+output="$(https_proxy=http://proxyuser:s3cr3tpw@proxy.example:3128/ \
+  http_proxy=http://other.example:80 PROBE_FAIL=1 sca -d install 2>&1)"
+status=$?
+[ "${status}" -ne 0 ] || fail "online install with a failed proxy probe exits non-zero"
+[[ "${output}" == *"could not connect to proxy.example:3128 (the proxy in https_proxy) within 3 seconds"* ]] \
+  || fail "failed proxy probe names the proxy: ${output}"
+[[ "${output}" != *s3cr3tpw* && "${output}" != *proxyuser* ]] \
+  || fail "the proxy credentials are not shown: ${output}"
+grep -Eq 's3cr3tpw|proxyuser' "$HOME/probe.log" && fail "the proxy credentials are not probed"
+grep -q 'connecting to proxy.example:3128' "$HOME/.sca/log" \
+  || fail "-d logs the probe: $(cat "$HOME/.sca/log")"
+grep -Eq 's3cr3tpw|proxyuser' "$HOME/.sca/log" && fail "the proxy credentials are not logged"
+
+# a proxy variable can't inject commands into the probe. the real timeout runs
+# the probe here; the bogus host fails to resolve, capped at 3 seconds
+reset_home
+(unset -f timeout; export http_proxy='http://$(touch${IFS}injected):80'
+  cd "$HOME" && sca install -n > /dev/null 2>&1)
+[ ! -e "$HOME/injected" ] || fail "a proxy variable is not run as a command"
 
 # offline on a host that was not booted from an sca image: fails, naming the
 # missing paths, before sudo runs
@@ -623,6 +689,7 @@ done
   || fail "the builder tools skip line on dnf: ${output}"
 grep -q "install -y datefudge\$" "$HOME/dnf.log" && fail "datefudge is not installed on dnf"
 assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin on dnf"
+assert_eq "mirrors.fedoraproject.org/443" "$(probed_target)" "dnf probes the fedora mirrors"
 
 # --usb-stick-tools on dnf: the same skip line, nothing installed, exit 0
 reset_home

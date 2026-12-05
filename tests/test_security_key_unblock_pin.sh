@@ -158,6 +158,44 @@ assert_eq "$old_pin" "$(cat "$pin_file")" "--keep-pin leaves the pin file"
 output="$(sca security_key verify subca 2>&1)"
 [[ "$output" == *"SUCCESS"* ]] || fail "verify passes after --keep-pin: '$output'"
 
+# --- --device naming a backup key (not the configured one) keeps the pin: the
+# file is the configured key's too
+reset_state
+echo "export subca_security_key_id=1111111" >> "$HOME/.sca/config/sca.config"
+cp "$pin_file" "$HOME/pin-before"
+stderr="$(sca security_key unblock_pin --device 5414483 subca 2>&1 >/dev/null)"
+assert_eq 0 "$?" "backup key: exit code"
+cmp -s "$pin_file" "$HOME/pin-before" || fail "backup key: the pin file changed"
+assert_eq "$old_pin" "$(cat "$HOME/device/pin")" "backup key: the pin file's pin is set"
+assert_eq "" "$(leftover_files)" "backup key: no temporary files"
+[[ "$stderr" == *"configured key 1111111"*"not changed"* ]] || \
+  fail "backup key: stderr says the pin is kept: '$stderr'"
+[[ "$stderr" == *"$old_pin"* ]] && fail "backup key: the pin in stderr"
+
+# --- a backup key with an empty or missing pin file: nothing is tried
+for state in empty missing; do
+  reset_state
+  echo "export subca_security_key_id=1111111" >> "$HOME/.sca/config/sca.config"
+  case $state in
+    empty ) : > "$pin_file" ;;
+    missing ) rm -f "$pin_file" ;;
+  esac
+  stderr="$(sca security_key unblock_pin --device 5414483 subca 2>&1 >/dev/null)"
+  assert_eq 1 "$?" "backup key, $state pin file: exit code"
+  [ -f "$HOME/device/calls" ] && fail "backup key, $state pin file: the key was used"
+  [[ "$stderr" == *"backup key"*"'$pin_file' is missing or empty"* ]] || \
+    fail "backup key, $state pin file: stderr names the file: '$stderr'"
+done
+
+# --- --device naming the configured key, or with no id configured: a new pin
+for id in 5414483 ''; do
+  reset_state
+  echo "export subca_security_key_id=$id" >> "$HOME/.sca/config/sca.config"
+  assert_succeeds sca security_key unblock_pin --device 5414483 subca
+  [ "$(cat "$pin_file")" = "$old_pin" ] && fail "id '$id': a new pin was not generated"
+  assert_eq "$(cat "$HOME/device/pin")" "$(cat "$pin_file")" "id '$id': pin file matches the key"
+done
+
 # --- a wrong puk: one attempt, pin file unchanged, retries reported
 reset_state
 printf '%s' 11111111 > "$puk_file"
