@@ -67,7 +67,8 @@ YubiKey paths you want; the flags can be combined:
 ```bash
 sca install -n              # dry run: list what is installed and what would be
 sca install                 # core and PKCS#11: openssl, openssh-client, opensc, pcscd, ...
-sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager)
+sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager, gnupg, scdaemon)
+sca install -y --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
 sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager

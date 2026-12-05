@@ -72,8 +72,9 @@ install() {
 "openpgp_support=${openpgp_support}, fido2_support=${fido2_support}, "\
 "configure_scdaemon=${configure_scdaemon}, dry_run=${dry_run}, "\
 "sca_script_file_name=${sca_script_file_name})"
-  if [ "$configure_scdaemon" = true ] && [ "$openpgp_support" != true ]; then
-    error "sca install: --configure-scdaemon needs --openpgp. nothing was installed." 1
+  if [ "$configure_scdaemon" = true ] && [ "$yubikey_support" != true ] && \
+    [ "$openpgp_support" != true ]; then
+    error "sca install: --configure-scdaemon needs --yubikey-support (-y) or --openpgp (-g). nothing was installed." 1
   fi
   # automatic installs need apt. check before touching ~/bin, so a user on
   # another platform is told what to install instead of getting half an install
@@ -92,8 +93,9 @@ install() {
   fi
   install_ssh_methods $mode $packages_folder $yubikey_support $openpgp_support \
     $fido2_support
-  if [ "$openpgp_support" = true ]; then
-    install_scdaemon_config $configure_scdaemon $yubikey_support
+  # both -y and -g install scdaemon
+  if [ "$yubikey_support" = true ] || [ "$openpgp_support" = true ]; then
+    install_scdaemon_config $configure_scdaemon $yubikey_support $mode
   fi
   [ "$dry_run" = true ] && echo "dry run: nothing was installed or changed."
   if [ ${#install_failures[@]} -gt 0 ]; then
@@ -566,11 +568,13 @@ install_check_openssh_version() {
 # scdaemon talks to the yubikey over its own ccid driver, while ykman, opensc
 # and ykcs11 go through pcscd, and both can't own the device at once. these
 # lines make scdaemon use pcscd too. they are only written to
-# ~/.gnupg/scdaemon.conf with --configure-scdaemon; with --yubikey-support
-# alone they are only printed. existing lines are never changed.
+# ~/.gnupg/scdaemon.conf with --configure-scdaemon; otherwise, with
+# --yubikey-support (which installs scdaemon too), they are only printed.
+# existing lines are never changed.
 install_scdaemon_config() {
   local configure_scdaemon=$1
   local yubikey_support=$2
+  local mode=$3
 
   local scdaemon_conf=~/.gnupg/scdaemon.conf
   # gpgconf --list-options doesn't list pcsc-shared even where scdaemon
@@ -597,10 +601,13 @@ install_scdaemon_config() {
     echo "added to ${scdaemon_conf}: ${missing[*]}"
     echo "run 'gpgconf --kill scdaemon' for it to take effect."
   elif [ "$yubikey_support" = true ]; then
-    echo "to let scdaemon (OpenPGP) and pcscd (PIV) share the yubikey, these lines"
-    echo "should be added to ${scdaemon_conf}:"
+    local air_gapped=''
+    [ "$mode" = 'offline' ] && air_gapped=' --air-gapped'
+    echo "scdaemon (installed with gnupg) can take the yubikey for itself once anything"
+    echo "runs gpg, and then the PIV tools (sca approve, sca security_key) can't reach it."
+    echo "to let scdaemon and pcscd share the yubikey, these lines should be added to ${scdaemon_conf}:"
     printf '  %s\n' "${missing[@]}"
-    echo "run 'sca install --openpgp --configure-scdaemon' to add them."
+    echo "run 'sca install${air_gapped} --yubikey-support --configure-scdaemon' to add them."
   fi
 }
 ################################################################################
