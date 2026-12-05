@@ -17,12 +17,15 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 > [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh), and the PIV steps with
 > `sca security_key piv_ssh` (`public_key` from slot 9a, `setup --agent` and an
 > `ssh-keygen -Y sign` through `ssh-agent`, touch policy `never`) by
-> [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh); see
+> [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh), and the FIDO2 PIN with
+> `sca security_key fido2_init` by
+> [`tests/hw/fido2_init.sh`](../tests/hw/fido2_init.sh); see
 > [Tested on](#tested-on) at the bottom. The rest of the page was checked
 > against the OpenSSH, GnuPG and `ykman` documentation but **not yet run on
-> hardware**: the FIDO2 method, PIV and OpenPGP with a touch policy that needs
-> a touch, logging in to a server, and OpenSSH certificates with
-> `sca create ssh_crt`.
+> hardware**: creating FIDO2 keys (it needs a touch), restoring and using a
+> resident FIDO2 key (`fido2_ssh restore`, `fido2_git`), PIV and OpenPGP with
+> a touch policy that needs a touch, logging in to a server, and OpenSSH
+> certificates with `sca create ssh_crt`.
 
 ## Choosing a Method
 
@@ -423,7 +426,11 @@ Loading a certificate into the agent with `ssh-add` works with OpenSSH's
 |--------|--------------------------|----|-------------------------|-----------|
 | PIV | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / ykcs11 2.7.1 / ykman 5.6.1 | [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh) |
 | OpenPGP | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
-| FIDO2 | _to be filled in_ | | | |
+| FIDO2: set and change the PIN with `sca security_key fido2_init` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / ykman 5.6.1 | [`tests/hw/fido2_init.sh`](../tests/hw/fido2_init.sh) |
+| FIDO2: `sca security_key fido2_ssh restore` of a resident key and `ssh-keygen -Y sign`, `sca security_key fido2_git` | _to be filled in_ | | | |
+
+Nobody creates a FIDO2 key on hardware (`fido2_ssh create`): it takes a touch,
+and the test key is never touched.
 
 ## References
 

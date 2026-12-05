@@ -318,7 +318,7 @@ A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
 
 To see the test key's state (firmware, PIV slots, OpenPGP and FIDO2 PIN
 retries, FIDO2 credentials, OTP slots, `gpg --card-status`) and the test
-image's tool versions without writing a test, run the probe:
+image's OS and tool versions without writing a test, run the probe:
 
 ```bash
 yubikey-fixture run tests/hw/probe.sh "$(git rev-parse origin/main)" 4

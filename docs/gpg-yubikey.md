@@ -18,19 +18,22 @@ sections also show the manual way. The rest of recovery is done by hand. SCA's C
 keys and PINs. Using one does not change the other.
 
 > **Testing status.** Card setup (section 2), option B with
-> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4)
-> and daily use (5: signing, encryption, Git signing with
-> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`)
-> have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
-> [Tested on](#tested-on) at the bottom. The rest of the page was checked
-> against the GnuPG and `ykman` documentation but **not yet run on hardware**:
-> the `gpg --card-edit` menus (`passwd`, `key-attr`, `generate`, i.e.
-> option A), a by-hand `--edit-key keytocard`, touch policies other than
-> `off`, the backup YubiKey (6), recovery (7), and macOS, Windows and Fedora.
-> [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
-> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5
-> (including SSH in 5.5) on a test key through the fixture broker (see
-> CONTRIBUTING.md).
+> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4),
+> daily use (5: signing, encryption, Git signing with
+> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`),
+> a backup YubiKey with `openpgp_key to_card --from-backup` and `use_card` (6),
+> and, in recovery (7), `openpgp_unblock_pin`, a lost card with
+> `openpgp_key rotate` and `openpgp_reset` have been run on a YubiKey 5 with
+> GnuPG 2.4 on Debian; see [Tested on](#tested-on) at the bottom. The rest of
+> the page was checked against the GnuPG and `ykman` documentation but
+> **not yet run on hardware**: the `gpg --card-edit` menus (`passwd`,
+> `key-attr`, `generate`, i.e. option A), the by-hand steps (`--edit-key
+> keytocard`, a backup card and switching stubs by hand), a blocked admin PIN,
+> revoking the master key, touch policies other than `off`, and macOS, Windows
+> and Fedora. [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh),
+> [`openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) and
+> [`openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) run these on a test key
+> through the fixture broker (see CONTRIBUTING.md).
 
 **Contents**
 
@@ -821,17 +824,24 @@ Other things to keep in mind:
 | Offline master key + `keytocard`, with `sca security_key openpgp_key` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
-| Backup YubiKey, stub switching | _to be filled in_ | | | |
-| Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
+| Backup YubiKey with `sca security_key openpgp_key to_card --from-backup` and `use_card` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
+| Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
 
 Nobody runs touch policies other than `off` on hardware: the test key is never
-touched. To rerun the first four rows on a test key:
+touched. No test runs the by-hand steps (`--edit-key keytocard` per card,
+switching stubs by hand), a blocked admin PIN, or revoking the master key with
+`revoke.asc`. To rerun the rows that name `openpgp.sh` on a test key:
 
 ```bash
 yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
 ```
 
-It prints the key model, firmware and tool versions to fill in here.
+It prints the key model, firmware, OS and tool versions to fill in here. The
+other rows are `tests/hw/openpgp_unblock_pin.sh` and
+`tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
+(see CONTRIBUTING.md).
 
 ## References
 
