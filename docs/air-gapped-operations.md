@@ -69,9 +69,9 @@ back to `old-releases.ubuntu.com`) and checked against the published
 
 The built image (`.sca.iso`, or `.sca.img` for rock64) is cached in
 `~/.sca/downloads/` too, with a `.options` file next to it. It is reused only
-when it was built with the same options **and the same installed sca
-(`~/bin/sca`)**, recorded by its sha256. After `make deploy` or an upgrade, the
-old image is refused with "... was not built with the requested options" and
+when it was built with the same options **and by the same sca (the one you
+run `sca init sca_usb_stick` with)**, recorded by its sha256. After sca changes
+(a new `make`, `make deploy` or an upgrade), the old image is refused with "... was not built with the requested options" and
 the `rm -f` command that removes it, so the stick always carries the current
 sca. Each build starts from an empty `~/.sca/live_filesystem/`, so files kept
 by `-s`, a `-t` build or a failed run never reach the image.
@@ -224,6 +224,10 @@ The live environment automatically:
 2. Installs the packages bundled in `/opt/sca/packages/` (see [Tools on the stick](#tools-on-the-stick))
 3. Sets up sca in the live user environment
 
+On the [air-gapped appliance](air-gapped-appliance.md), set the clock from a
+trusted source before anything else, then run `sudo sca appliance verify`: see
+[Setting the clock](air-gapped-appliance.md#47-setting-the-clock).
+
 ### Root CA Operations
 
 #### Check the clock
@@ -367,6 +371,7 @@ On the live USB, sca files are located at:
 | Path | Contents |
 |------|----------|
 | `/opt/sca/bin/sca` | The sca executable |
+| `/opt/sca/build-info` | What the image embeds: `sca_commit`, `sca_commit_date`, `sca_sha256`, `image_built` (shown by `sca appliance info`) |
 | `/opt/sca/packages/` | Pre-downloaded .deb packages |
 | `/opt/sca/apt-mirror/` | Mirrored apt repositories (if included) |
 | `/etc/ssl/sca/` | Default sca configuration, copied from the build machine's `~/.sca/config/` (`*.config`, `*.conventions`, `*.ini`; no backups) |
@@ -388,7 +393,16 @@ This:
 2. Rebuilds the test variant of the USB image for `ubuntu_version_id`
    (`sca init sca_usb_stick --test-image --yubikey-support`), so it carries the
    currently deployed sca (`make deploy` first)
-3. Boots it in QEMU with no network (`-net none`; needs KVM and sudo)
+3. Boots it in QEMU with no network (`-net none`; needs KVM and sudo) and no
+   window (`-display none`), so it also runs on a headless build host. The
+   test image sends its kernel console to the VM's serial port, which is saved
+   to `~/.sca/test/air-gapped-serial.log`: look there when the VM does not
+   boot. A VM that has not powered off within the time limit is stopped and
+   reported as `FAIL`. The limit is `--timeout SECONDS`, else the `test_timeout`
+   setting (an environment variable or an `export test_timeout=...` line in
+   `sca.config`), else 1200 (20 minutes); 0 means no limit. The limit is
+   applied with `sudo timeout ... qemu-system-x86_64`, so a sudo rule that
+   allows only `qemu-system-x86_64` is not enough
 4. Runs the same checks inside the VM, which writes `results.txt` and its log
    to a virtual test disk and powers off. `sca test` formats that disk on the
    host with the filesystem label `sca-test-results`; the guest only mounts a
@@ -405,8 +419,9 @@ Each check prints `PASS <check>` or `FAIL <check>`:
 6. `ykcs11` is installed (the `ykcs11_module` file exists)
 7. `ykman` runs, if it is installed (otherwise reported as `SKIP`)
 
-`sca test` exits with 0 when every check passed, and 1 when any check failed or
-the VM left no results (for example, it never booted). Details are in
+`sca test` exits with 0 when every check passed, and 1 when any check failed,
+the VM left no results (for example, it never booted), did not power off within
+the time limit, or QEMU itself failed (for example, no `/dev/kvm`). Details are in
 `~/.sca/log`. Use `sca test --skip-air-gapped-tests` to run only the checks on
 this machine.
 

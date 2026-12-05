@@ -7,12 +7,24 @@ yubico-piv-tool and ykcs11 2.7, yubikey-manager 5.8, and GnuPG with scdaemon
 2.4, all from the Ubuntu 26.04 archive. See
 [Tools on the stick](../air-gapped-operations.md#tools-on-the-stick).
 
-**The sca on the stick:** the stick ships `~/bin/sca` and generates its bash
-completion from it, so it works after either `make deploy` (default
-`INSTALL_DIR`) or `sca install`. If `~/bin/sca` is missing, the command fails
-before downloading anything. `make deploy` writes the host's completion to
-`$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`),
-`sca install` to `~/bin/sca_completion`; neither file is used by the stick.
+**The sca on the stick:** the stick ships the sca you run the command with,
+byte for byte, wherever it lives (`~/bin/sca`, `build/sca.sh`, another install),
+and generates its bash completion from it. `~/bin/sca` is not read, so an older
+copy there never reaches the image. The build fails if the copy on the stick
+differs from the running sca, or cannot run `sca appliance verify`. If the
+running sca is not a readable file (e.g. `bash <(curl ...)`), the command fails
+before downloading anything. The host's own completion (`make deploy`'s
+`$(COMPLETION_DIR)/sca`, `sca install`'s `~/bin/sca_completion`) is not used by
+the stick.
+
+**What the image records:** `/opt/sca/build-info` on the image holds the
+shipped sca's commit (`sca_commit`, with `-dirty` if the tree had uncommitted
+changes) and commit date, its sha256 and when the image was built
+(`image_built`, UTC). `sca appliance info` shows it on the running appliance.
+
+**YubiKey tools on ARM boards:** `-y` is always on for a board other than `pc`:
+the appliance keeps its CA keys on a YubiKey, and without `ykman` it cannot
+bring up its own sub-CA.
 
 **Reusing a built image:** an existing image is reused only if its
 `<image>.options` file matches the `-y`, `-i` and `-x` options requested;
@@ -41,7 +53,8 @@ image boots from a microSD card as written; booting it from a USB stick needs
 U-Boot in the board's SPI flash first, see
 [USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
-`fake-hwclock` masked, a persistent journal and `armbian-ramlog` disabled.
+`fake-hwclock` masked, a persistent journal, `armbian-ramlog` disabled and the
+RTC kept in UTC.
 `--test-image` and `--include-apt-mirror` are not supported with it.
 
 ```bash

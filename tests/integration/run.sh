@@ -9,7 +9,9 @@
 #   privileged container is root on this host: run it only on code you trust,
 #   never on pull requests.
 # - network: the ubuntu iso (~6 GB) on the first run, the apt packages every run.
-# - ~15 GB free under docker's root.
+# - ~20 GB free under docker's root.
+# - /dev/kvm on the host, for scenario E (sca test boots the test image in
+#   qemu). without it E is skipped.
 #
 # the iso and its SHA256SUMS / SHA256SUMS.gpg are kept between runs in a docker
 # volume, SCA_INTEGRATION_CACHE (default sca-integration-downloads), so only

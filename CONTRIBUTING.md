@@ -211,9 +211,12 @@ sca <verb> <subcommand> <args>
 `make deploy` puts sca in `$(INSTALL_DIR)/sca` (default `~/bin/sca`) and its
 completion in `$(COMPLETION_DIR)/sca` (default
 `~/.local/share/bash-completion/completions/sca`). `sca install` puts them in
-`~/bin/sca` and `~/bin/sca_completion`. `sca init sca_usb_stick` ships
-`~/bin/sca` and generates the stick's completion from it, so either route
-works, but sca must be in `~/bin`.
+`~/bin/sca` and `~/bin/sca_completion`. `sca init sca_usb_stick` ships the
+sca you run it with (e.g. `build/sca.sh init sca_usb_stick` ships
+`build/sca.sh`, not `~/bin/sca`) and generates the stick's completion from it,
+so either route works. The build stamps sca with the commit it is built from
+(`sca_commit`, `-dirty` with uncommitted changes); the image records it in
+`/opt/sca/build-info`.
 
 ## Tests
 
@@ -274,6 +277,10 @@ test_done
 - `test_done` must be the last line: it exits non-zero if any assertion failed.
   A file that exits without calling `test_done` (forgotten, or an early
   `exit`) fails too, with `exited without test_done`.
+- Tests must pass whether or not `sca` is installed on `PATH`: `make deploy`
+  puts it in `~/bin`, and the agent containers don't have it. Call `sca` through
+  the `sca()` wrapper (or `bash "${SCA}"`), and check that a function is defined
+  with `declare -F`, not `type -t` or `command -v`.
 
 A failed assertion is reported and the file keeps going, so one run shows every
 failure. Test files should pass `shellcheck`.
@@ -303,8 +310,36 @@ yubikey-fixture run tests/hw/steps_before.sh "$(git rev-parse HEAD)" 4 tests/hw/
 
 `run` prints the test's output and exits with its exit code; 125 means the
 broker refused the request (the message says why). The tests may reset the
-key or change its PIN: it is a test key. Nothing can touch the key, so use
-touch policy `never` (the touch fixture, which could, is out of service).
+key or change its PIN: it is a test key. Nothing touches the key, so use
+touch policy `never` (PIV) or `off` (OpenPGP): see
+[Touch is never tested](#touch-is-never-tested).
+
+#### Touch is never tested
+
+sca's tests never configure anything that needs a person at the key. That is
+a decision, not a missing piece of equipment. It covers PIV touch policy
+`always` or `cached`, OpenPGP touch other than `off`, FIDO2 user presence
+(creating any FIDO2 credential, `sca security_key fido2_ssh create`, a FIDO2
+reset, and signing with a key that needs user presence, including a restored
+FIDO2 key as written) and a PIN typed at an interactive prompt. Tests pass
+PINs themselves, from a PIN file or an askpass script.
+
+The reason: a touch is the YubiKey's proof that a person is present, the test
+suite does not fake it, and the team works with nobody at the desk.
+
+- **A SKIP is the right result.** When a test needs a touch, it skips
+  (exit 77) and says why. That SKIP is correct and permanent, not a gap that
+  someone will close later.
+- **What QA does.** When an acceptance criterion needs a touch, record it in
+  the QA comment as `SKIP (needs a touch: <what>)` and pass or fail the ticket
+  on its other criteria. Don't send the ticket to `human-qa` for it, and don't
+  pause it for the owner.
+- **Known limit.** sca's shipped defaults set touch policy `always` for the
+  CA, sub-CA and user keys (`ca_yubikey_touch_policy_default`,
+  `subca_yubikey_touch_policy_default` and `user_yubikey_touch_policy_default`
+  in `src/config/create/default_sca_config.sh`), while the tests set `never`.
+  So the default touch path of sca's most sensitive keys is never exercised on
+  hardware. Whether those defaults should change is discussed on #233.
 
 In the test's container `/src` is read-only and `/tmp` is mounted noexec,
 so a test that needs sca calls `build_sca` from `tests/hw/lib.sh` and runs
@@ -363,8 +398,8 @@ remote branch, it says to push first and exits 2, without running anything.
 Add every new hardware test to `tests/hw/suite`, one broker run per line (a
 two-step test is one line, `steps_before.sh steps_after.sh`), after any test
 whose state it needs. `make check` fails when a test in `tests/hw/` is missing
-from the suite. Anything that needs a touch stays untested: touch policy
-`always` or `cached`, FIDO2 user presence, and creating a FIDO2 credential. The test image is built by
+from the suite. Nothing that needs a touch is tested: see
+[Touch is never tested](#touch-is-never-tested). The test image is built by
 `tools/yubikey-touch/broker/install.sh` from the owner's checkout, not from the
 pushed commit: after `broker/Dockerfile` changes, the owner reruns `install.sh`.
 `yubikey-fixture status` shows the commit the image was built from
@@ -383,12 +418,17 @@ current image exits 1 without running anything. When it can't tell, say so on
 the ticket rather than guessing. A `tests/hw/` test that skips for a missing tool usually
 means the image is stale.
 
-#### The FIDO2 SSH credential (one time, one touch)
+#### Optional: a FIDO2 SSH credential for the FIDO2 tests
+
+This is outside the test suite, and nobody is expected to do it. Without the
+credential, the FIDO2 tests skip, and that is the normal result (see
+[Touch is never tested](#touch-is-never-tested)).
 
 `tests/hw/fido2_ssh_restore_sign.sh` restores a resident FIDO2 SSH key with
-`sca security_key fido2_ssh restore` and signs with it. A YubiKey asks for a
-touch to create any FIDO2 credential, even with `-O no-touch-required`, so the
-owner creates it once, by hand, with only the test key plugged in:
+`sca security_key fido2_ssh restore` and signs with it (`fido2_git.sh` and
+`fido2_credentials.sh` use the same key). A YubiKey asks for a touch to create
+any FIDO2 credential, even with `-O no-touch-required`, so anyone who wants
+the credential anyway creates it by hand, with only the test key plugged in:
 
 ```bash
 ykman --device 38263298 fido access change-pin --new-pin 123456   # only if no FIDO2 PIN is set
@@ -396,15 +436,13 @@ ssh-keygen -t ed25519-sk -O resident -O no-touch-required -O application=ssh:sca
 rm /tmp/hwtest /tmp/hwtest.pub   # the test only needs the credential on the key
 ```
 
-Until then the test skips: it checks for the credential first, with
-`ykman fido credentials list` (the PIN, but no touch). No test creates,
+The test checks for the credential first, with `ykman fido credentials list`
+(the PIN, but no touch), and skips without it. No test creates,
 deletes or resets FIDO2 credentials, or changes the FIDO2 PIN once one is set. `ssh-keygen -K`
 restores every key with the user-presence flag set, whatever it was created
 with, so the test signs with a copy that has the flag cleared, and checks that
-the signature's own flags say nobody touched the key. These stay untested,
-because they need a touch: `sca security_key fido2_ssh create`, a FIDO2 reset,
-and signing with a key that needs user presence (including a restored key as
-written).
+the signature's own flags say nobody touched the key. What needs a touch is
+not tested at all: see [Touch is never tested](#touch-is-never-tested).
 
 When a check can run on the test key, write a `tests/hw/` test and run it
 through the broker rather than sending the ticket to `human-qa`, and give QA
@@ -429,17 +467,21 @@ They need the network:
 | A rebuild with the Ubuntu release servers unreachable uses the cached ISO and `SHA256SUMS` (the apt archive is still used) | | | ✓ |
 | A tampered local ISO stops the build before anything is mounted | | | ✓ |
 | The documented `sha256sum -c` check passes on the cached ISO | | | ✓ |
+| The air-gapped test image boots headless in QEMU and `sca test` passes, guest checks included | | | ✓ (needs `/dev/kvm`) |
 
 - `make check-ubuntu-key` downloads a few kilobytes from `releases.ubuntu.com`
   and needs `wget`, `gpg` and `gpgv`. No ISO, no `sudo`. It is the check that
   fails first if Ubuntu ever re-signs with another key.
 - `make integration` needs Docker with `--privileged` (loop mounts), the
-  network and about 15 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
+  network and about 20 GB of disk. It runs `tests/integration/sca_usb_stick.sh`
   in an `ubuntu:<version>` container, as a non-root user with `sudo`. The ISO
   and its `SHA256SUMS` pair are kept between runs in the Docker volume
   `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
   only the first run downloads the ~6 GB ISO. A privileged container is root on
   the host: run it only on code you trust, never on pull requests.
+- Its last scenario, E, runs `sca test`, which builds the test image (another
+  ~6 GB) and boots it in QEMU. It needs `/dev/kvm` in the container; without it
+  E prints `SKIP` and is not counted as a failure.
 - `make check-armbian-image` checks the pinned image of each Armbian board
   against what its publisher records: for the ROCK64, the GitHub releases API
   record of the asset; for `uefi-arm64`, the size of the file on

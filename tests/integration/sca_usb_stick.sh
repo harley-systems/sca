@@ -17,13 +17,16 @@
 #      signed SHA256SUMS stops the build before anything is mounted.
 #   D. the manual gpgv / sha256sum check of docs/air-gapped-operations.md
 #      passes on the cached files.
+#   E. sca test: builds the test image, boots it headless in qemu and runs the
+#      checks on the host and inside the guest. needs /dev/kvm; without it this
+#      prints SKIP and is not counted as a failure.
 #
 # runs inside a privileged ubuntu container started by tests/integration/run.sh
 # ('make integration'), as root. it installs packages, creates the user sca and
 # edits /etc/hosts, so it refuses to run outside a container.
 #
 # needs: --privileged (loop mounts), network (releases.ubuntu.com and the ubuntu
-# apt archive), ~15 GB of disk, the sca source tree at /src (copied in by
+# apt archive), ~20 GB of disk, the sca source tree at /src (copied in by
 # run.sh), the downloads cache volume at /home/sca/.sca/downloads and
 # UBUNTU_VERSION_ID.
 
@@ -97,6 +100,7 @@ boot_entries() {
 
 ################################################################################
 step "preparing the container as a user would"
+sca_install_flags=--usb-stick-tools
 # shellcheck disable=SC2119 # no extra packages
 prepare_sca_user
 
@@ -207,6 +211,27 @@ output="$(cd "${manual}" && sha256sum -c --ignore-missing "ubuntu-${version}-SHA
 echo "${output}"
 check "D: sha256sum: ${iso_name}: OK" contains "${output}" "${iso_name}: OK"
 rm -rf "${manual}"
+
+################################################################################
+step "E. sca test (boots the test image in qemu)"
+if [ -c /dev/kvm ]; then
+  # the images of A and B are not needed any more: make room for the test image
+  sca_images -delete
+  # the first install had no yubikey packages, so the host check 'ykcs11 is
+  # installed' could never pass without this
+  as_sca "${sca}" install --yubikey-support > /dev/null || fail "E: sca install --yubikey-support failed"
+  if as_sca "${sca}" test; then
+    pass "E: sca test exited 0"
+  else
+    fail "E: sca test failed"
+    echo "--- tail of ${sca_home}log"
+    tail -n 50 "${sca_home}log"
+    echo "--- tail of ${sca_home}test/air-gapped-serial.log"
+    tail -n 50 "${sca_home}test/air-gapped-serial.log"
+  fi
+else
+  echo "SKIP: E: /dev/kvm is not available, the air-gapped test image was not booted"
+fi
 
 ################################################################################
 step "result"

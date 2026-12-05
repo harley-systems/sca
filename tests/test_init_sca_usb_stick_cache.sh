@@ -31,12 +31,14 @@ init_sca_usb_stick() {
 }
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
-mkdir -p "${downloads}" "$HOME/bin" && cp "${SCA}" "$HOME/bin/sca"
+# an older sca in ~/bin, which is not the one building the image: the cache is
+# keyed on the running sca (${SCA}), never on ~/bin/sca
+mkdir -p "${downloads}" "$HOME/bin" && echo "# an older sca" > "$HOME/bin/sca"
 touch "${original_iso}" "${iso}"
-sca_sha256="$(sha256sum "$HOME/bin/sca" | cut -d ' ' -f 1)"
+sca_sha256="$(sha256sum "${SCA}" | cut -d ' ' -f 1)"
 
 # options_file YUBIKEY APT_MIRROR EXCLUDE_PKCS11 [SCA_SHA256] - record what the
-# image has, built by the installed sca unless another hash is given
+# image has, built by the running sca unless another hash is given
 options_file() {
   printf 'yubikey_support=%s\ninclude_apt_mirror=%s\nexclude_pkcs11_support=%s\nsca_sha256=%s\n' \
     "$1" "$2" "$3" "${4:-${sca_sha256}}" > "${iso}.options"
@@ -87,7 +89,7 @@ output="$(init_sca_usb_stick -y -i -x 2>&1 >/dev/null)"
 [[ "${output}" == *"built with: "*"sca_sha256=${other_sha256}"* ]] || \
   fail "other sca: stderr does not show the image's sca: ${output}"
 [[ "${output}" == *"requested: "*"sca_sha256=${sca_sha256}"* ]] || \
-  fail "other sca: stderr does not show the installed sca: ${output}"
+  fail "other sca: stderr does not show the running sca: ${output}"
 [[ "${output}" == *"rm -f ${iso} ${iso}.options"* ]] || \
   fail "other sca: no command to remove the image: ${output}"
 assert_file_exists "${iso}" "other sca: the cached image must be left alone"
@@ -135,7 +137,7 @@ output="$(build -s 2>&1)" || fail "build: failed: ${output}"
 assert_file_exists "${staged}" "build: patch_live_filesystem not run"
 grep -q "stale\|foo_amd64.deb" "${staged}" 2>/dev/null && \
   fail "build: files from an earlier run staged: $(cat "${staged}")"
-# a successful build records its options, with the installed sca
+# a successful build records its options, with the running sca
 assert_file_exists "${iso}" "build: no image"
 assert_eq "$(printf 'yubikey_support=false\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s' "${sca_sha256}")" \
   "$(cat "${iso}.options" 2>/dev/null)" "build: options file"
@@ -151,11 +153,11 @@ assert_fails build
 [ -e "${iso}.options" ] && fail "failed build: options file written"
 
 # the real create_live_iso, with mksquashfs and xorriso stubbed
-# run_create_live_iso MKSQUASHFS_STATUS XORRISO_STATUS - xorriso writes to its
-# -outdev before returning XORRISO_STATUS
+# run_create_live_iso MKSQUASHFS_STATUS XORRISO_STATUS [TEST_IMAGE] - xorriso
+# writes to its -outdev before returning XORRISO_STATUS
 # shellcheck disable=SC2317 # the stubs are called by create_live_iso
 run_create_live_iso() {
-  local mksquashfs_status=$1 xorriso_status=$2
+  local mksquashfs_status=$1 xorriso_status=$2 test_image=${3:-false}
   (
     # shellcheck source=/dev/null
     . "${SCA}"
@@ -171,7 +173,7 @@ run_create_live_iso() {
       return "${xorriso_status}"
     }
     create_live_iso "${staging}" minimal.standard.live.squashfs "${original_iso}" \
-      "$HOME/iso_image_sca/" "${iso}"
+      "$HOME/iso_image_sca/" "${iso}" "${test_image}"
   ) >/dev/null 2>&1
 }
 mkdir -p "$HOME/iso_image_sca" "${staging}"
@@ -191,5 +193,30 @@ run_create_live_iso 1 0 && fail "create_live_iso: a failing mksquashfs succeeded
 run_create_live_iso 0 0 || fail "create_live_iso: a working xorriso failed"
 assert_eq "image" "$(cat "${iso}" 2>/dev/null)" "create_live_iso: image"
 [ -e "${iso}.part" ] && fail "create_live_iso: partial image left after a working xorriso"
+
+# grub.cfg boots straight into the live session with the sca layer. only a test
+# image sends the kernel console to the serial port too, for sca test's log.
+grub_cfg="$HOME/iso_image_sca/grub.cfg"
+original_grub_cfg='set timeout=30
+menuentry "Try or Install Ubuntu" {
+	linux	/casper/vmlinuz  --- quiet splash
+	initrd	/casper/initrd
+}'
+layer=minimal.standard.live.sca.squashfs
+echo "${original_grub_cfg}" > "${grub_cfg}"
+run_create_live_iso 0 0 || fail "create_live_iso: regular image failed"
+assert_eq "set timeout=0
+menuentry \"Try or Install Ubuntu\" {
+	linux	/casper/vmlinuz layerfs-path=${layer}  --- quiet splash
+	initrd	/casper/initrd
+}" "$(cat "${grub_cfg}")" "create_live_iso: grub.cfg of a regular image"
+echo "${original_grub_cfg}" > "${grub_cfg}"
+run_create_live_iso 0 0 true || fail "create_live_iso: test image failed"
+assert_eq "set timeout=0
+menuentry \"Try or Install Ubuntu\" {
+	linux	/casper/vmlinuz layerfs-path=${layer} console=ttyS0,115200 console=tty0  --- quiet splash
+	initrd	/casper/initrd
+}" "$(cat "${grub_cfg}")" "create_live_iso: grub.cfg of a test image"
+rm -f "${grub_cfg}"
 
 test_done

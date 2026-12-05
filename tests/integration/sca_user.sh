@@ -42,7 +42,10 @@ prepare_sca_user() {
   chown -R "${user}:${user}" "${home}"
   as_sca cp -r "${src}" "${home}/src"
   as_sca make -s -C "${home}/src" sca > /dev/null || exit 1
-  as_sca "${home}/src/build/sca.sh" install > /dev/null || exit 1
+  # sca install copies sca to ~/bin, writes ~/bin/sca_completion and the config,
+  # and, with --usb-stick-tools in sca_install_flags, the iso image and qemu tools
+  # shellcheck disable=SC2086 # the caller's flags, split on purpose
+  as_sca "${home}/src/build/sca.sh" install ${sca_install_flags:-} > /dev/null || exit 1
   # shellcheck disable=SC2034 # used by the scripts that source this
   sca="${home}/bin/sca"
 }
