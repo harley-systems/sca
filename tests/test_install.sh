@@ -570,6 +570,46 @@ output="$(sca install --air-gapped 2>&1)"
 status=$?
 assert_eq 0 "${status}" "offline install without a network exits 0: ${output}"
 [[ "${output}" != *"warning"* ]] || fail "no warning without a network: ${output}"
+# ... and writes the bash completion, as the online install does
+assert_file_exists "$HOME/bin/sca_completion" "offline install writes ~/bin/sca_completion"
+bash -n "$HOME/bin/sca_completion" || fail "offline ~/bin/sca_completion is valid bash"
+# bash -n accepts an empty file: check it really registers the completion
+bash -c '. "$1" && complete -p sca' _ "$HOME/bin/sca_completion" 2>/dev/null \
+  | grep -q -- '-F _sca_complete sca' \
+  || fail "offline ~/bin/sca_completion registers the sca completion"
+[[ "${output}" == *"run . ~/bin/sca_completion"* ]] \
+  || fail "offline install tells how to load the completion: ${output}"
+# --force rewrites a stale completion instead of deleting it
+echo '# stale' > "$HOME/bin/sca_completion"
+output="$(sca install --force --air-gapped 2>&1)" \
+  || fail "offline install --force exits 0: ${output}"
+assert_file_exists "$HOME/bin/sca_completion" "offline install --force keeps ~/bin/sca_completion"
+! grep -q '# stale' "$HOME/bin/sca_completion" \
+  || fail "offline install --force rewrites ~/bin/sca_completion"
+bash -n "$HOME/bin/sca_completion" || fail "offline --force ~/bin/sca_completion is valid bash"
+[ -s "$HOME/bin/sca_completion" ] || fail "offline install --force writes a non-empty ~/bin/sca_completion"
+# without --force an installed sca is skipped and its completion left alone
+echo '# kept' > "$HOME/bin/sca_completion"
+output="$(sca install --air-gapped 2>&1)"
+[[ "${output}" == *"sca is already installed in ~/bin/sca, skipping the sca script step"* ]] \
+  || fail "offline install without --force skips an installed sca: ${output}"
+assert_eq '# kept' "$(cat "$HOME/bin/sca_completion")" \
+  "offline install without --force leaves ~/bin/sca_completion"
+# a dry run names the completion file and writes nothing to ~/bin
+reset_home
+sca_image
+output="$(sca install --air-gapped --dry-run 2>&1)" \
+  || fail "offline dry run exits 0: ${output}"
+[[ "${output}" == *"~/bin/sca_completion"* ]] \
+  || fail "offline dry run names ~/bin/sca_completion: ${output}"
+[ ! -e "$HOME/bin" ] || fail "offline dry run writes nothing to ~/bin"
+# the online install still writes it
+reset_home
+output="$(sca install 2>&1)" || fail "online install exits 0: ${output}"
+assert_file_exists "$HOME/bin/sca_completion" "online install writes ~/bin/sca_completion"
+bash -n "$HOME/bin/sca_completion" || fail "online ~/bin/sca_completion is valid bash"
+[[ "${output}" == *"run . ~/bin/sca_completion"* ]] \
+  || fail "online install tells how to load the completion: ${output}"
 
 # offline: a sca usb stick without its packages is an error
 offline_packages="${SCA_INSTALL_ROOT}/opt/sca/packages/"

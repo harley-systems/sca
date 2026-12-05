@@ -466,10 +466,9 @@ install_sca_online() {
   fi
   mkdir -p ~/bin/
   #[ -f ~/bin/sca ] && [ "$force" = true  ] && rm ~/bin/sca
-  [ -f ~/bin/sca_completion ] && [ "$force" = true  ] && rm ~/bin/sca_completion
   [ ! $sca_script_file_name == ~/bin/sca ] && /bin/cp -f $sca_script_file_name ~/bin/sca
   chmod 755 ~/bin/sca
-  completion bash > ~/bin/sca_completion
+  install_sca_completion
   install_add_bin_to_path
   if [ $force = true ]; then
     config_create --recreate all
@@ -499,16 +498,26 @@ install_sca_offline() {
     return
   fi
   if [ "$dry_run" = true ]; then
-    echo "would install sca to ~/bin/sca and add ~/bin to PATH."
+    echo "would install sca to ~/bin/sca, write ~/bin/sca_completion and add ~/bin to PATH."
     return
   fi
   mkdir -p ~/bin/
-  [ -f ~/bin/sca_completion ] && [ "$force" = true  ] && rm ~/bin/sca_completion
   [ ! $sca_script_file_name == ~/bin/sca ] && /bin/cp -f $sca_script_file_name ~/bin/sca
   chmod 755 ~/bin/sca
+  install_sca_completion
   install_add_bin_to_path
-  log_detailed "install_sca_online: finish (force=${force}, "\
+  echo "run . ~/bin/sca_completion"
+  log_detailed "install_sca_offline: finish (force=${force}, "\
 "sca_script_file_name=${sca_script_file_name})"
+}
+################################################################################
+# writes the bash completion of the running sca to ~/bin/sca_completion, for
+# both the online and the offline install. the file is not sourced from
+# ~/.bashrc: the caller tells the user to run . ~/bin/sca_completion
+install_sca_completion() {
+  log_detailed "install_sca_completion: start"
+  completion bash > ~/bin/sca_completion
+  log_detailed "install_sca_completion: finish"
 }
 ################################################################################
 # makes sure ~/bin, where sca is installed, is on PATH in new shells.

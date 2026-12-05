@@ -1,9 +1,9 @@
 The install command installs sca and the packages it needs on this machine.
-With no options, online, it copies sca to ~/bin/sca, writes the completion to
-~/bin/sca_completion (it is not added to ~/.bashrc: run . ~/bin/sca_completion),
-adds ~/bin to PATH in ~/.bashrc when it is not on PATH yet, creates the config
-in ~/.sca/config/, and installs the core packages (openssl, openssh-client) and
-the PKCS#11 packages (skip them with -x).
+Online or --air-gapped, it copies sca to ~/bin/sca, writes the completion to
+~/bin/sca_completion (it is not added to ~/.bashrc: run . ~/bin/sca_completion)
+and adds ~/bin to PATH in ~/.bashrc when it is not on PATH yet. With no options,
+online, it also creates the config in ~/.sca/config/, and installs the core
+packages (openssl, openssh-client) and the PKCS#11 packages (skip them with -x).
 
 Each YubiKey path needs its own option:
   -y  PIV: CA / sub-CA signing, SSH with PIV and an SSH CA
