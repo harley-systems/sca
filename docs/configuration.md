@@ -188,8 +188,10 @@ Values are case-insensitive. A bare `ec` is refused: name the curve.
 Rules sca enforces before it creates anything:
 
 - **`*_bits` is for `rsa` only.** The other algorithms have a fixed size, so
-  `sca create key` ignores `<entity>_bits` for them and says so in a warning.
-  With the EC defaults this warning is expected on every `sca create key`.
+  `sca create key` ignores `<entity>_bits` for them. It warns about that only
+  when `<entity>_bits` was changed from the shipped 2048, so the defaults don't
+  warn. `sca config set <entity> bits` accepts a whole number from 2048 to
+  16384 and refuses anything else.
 - **`--format pkcs1` is for `rsa` only.** PKCS#1 is an RSA format; other keys
   are written as PKCS#8.
 - **A YubiKey holds only `rsa`, `ec-p256` and `ec-p384`.** sca stores

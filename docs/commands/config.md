@@ -399,8 +399,9 @@ the current service. allowed algo values are rsa, ec-p256, ec-p384, ed25519,
 ml-dsa-44, ml-dsa-65 and ml-dsa-87 (ml-dsa needs openssl 3.5 or newer). a new
 config uses ec-p384 for ca and subca and ec-p256 for the others. bits sets the
 rsa key size, so 'sca config set service algo rsa' and then
-'sca config set service bits 3072' give the service an rsa-3072 key. an entity whose use_security_key is true can only use rsa,
-ec-p256 or ec-p384, because a YubiKey (PIV) holds no other key type.
+'sca config set service bits 3072' give the service an rsa-3072 key. bits must
+be a whole number from 2048 to 16384. an entity whose use_security_key is true
+can only use rsa, ec-p256 or ec-p384, because a YubiKey (PIV) holds no other key type.
 ```
 
 **Examples:**

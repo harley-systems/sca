@@ -150,7 +150,9 @@ create_key() {
     # TODO: continue initializing and handing existing ca/subca files and folders below
 
   fi
-  if [ "${entity_algo}" != "rsa" ]; then
+  # the shipped bits are not a choice the user made, so they don't warn
+  if [ "${entity_algo}" != "rsa" ] && [ -n "${entity_bits}" ] \
+    && [ "${entity_bits}" != "${common_key_algo_shipped_bits}" ]; then
     >&2 echo "warning: ${entity}_bits (${entity_bits}) is ignored: ${entity_algo} keys have a fixed size."
   fi
   local openssl_command="$redirect_err $(common_key_algo_genkey_command "${entity_algo}" "${entity_key_file}" "${entity_bits}")"

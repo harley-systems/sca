@@ -24,8 +24,9 @@ config_set_persist() {
 }
 
 ################################################################################
-# refuse a key algorithm or security key setting that would make the entity's
-# key impossible to create, before anything is exported or saved
+# refuse a key algorithm, key size or security key setting that would make the
+# entity's key impossible (or too weak) to create, before anything is exported
+# or saved
 #
 # parameters
 #   entity - the entity being set
@@ -42,6 +43,12 @@ config_set_check_key_algo() {
   case "$key" in
     algo ) algo="$value" ;;
     use_security_key ) use_security_key="$value" ;;
+    bits )
+      # checked whatever the algo is: bits saved for an ec entity are used if
+      # it is switched to rsa later
+      common_key_algo_check_bits "$entity" "$value"
+      return
+    ;;
     * ) return ;;
   esac
   common_key_algo_check "$entity" "$algo" "$use_security_key"

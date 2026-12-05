@@ -161,16 +161,31 @@ assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
 
 # a default user key is ec p-256: --format pkcs1 is refused before anything
-# is created, and the unchanged user_bits is ignored with a warning
+# is created, and the unchanged user_bits is ignored without a warning
 user_dir="${keys}/ops/users/example-user"
 user_key="${user_dir}/private/test-ops-example-user-key.pem"
 refused "pkcs1 is an RSA-only format; 'ec-p256' keys" create key --format pkcs1 user
 [ -e "${user_dir}" ] && fail "a refused create key left ${user_dir} behind"
 output="$(run_sca create key user 2>&1)" || fail "sca create key user failed: ${output}"
-grep -q "user_bits (2048) is ignored: ec-p256 keys have a fixed size" <<< "${output}" \
-  || fail "no warning that user_bits is ignored: ${output}"
+grep -q "is ignored" <<< "${output}" \
+  && fail "default user key warned about the shipped user_bits: ${output}"
 grep -q "NIST CURVE: P-256" <<< "$(openssl pkey -in "${user_key}" -noout -text)" \
   || fail "default user key is not on P-256"
+
+# bits outside 2048..16384, or not a whole number, are refused and not saved
+before_bits="$(grep '^export user_bits_default=' "${config}")"
+for bits in abc 1024 2047 16385 "" 02048 +3072 99999999999999999999; do
+  refused "from 2048 to 16384" config set user bits "${bits}"
+done
+assert_eq "${before_bits}" "$(grep '^export user_bits_default=' "${config}")" \
+  "user_bits_default after refused bits values"
+
+# bits the user changed are ignored by an ec key with a warning
+step config set user bits 4096
+output="$(run_sca create key --force user 2>&1)" \
+  || fail "sca create key --force user failed: ${output}"
+grep -q "user_bits (4096) is ignored: ec-p256 keys have a fixed size" <<< "${output}" \
+  || fail "no warning that the changed user_bits is ignored: ${output}"
 
 # rsa is set back with algo rsa and bits 3072: create key runs exactly the
 # genrsa command it always did, with no warning, and pkcs1 works again
@@ -247,6 +262,28 @@ pq/pq-ca-pub.pem" "$(tar tzf "${HOME}/.sca/transfer/pq-ops-web-crt.pem.tgz" 2>&1
 else
   echo "  skip: $(openssl version | cut -d ' ' -f 1-2) has no ML-DSA, the ml-dsa chain is not checked"
 fi
+
+# a fresh config: no entity's key warns about the shipped bits, and the
+# whole range of bits is accepted and saved
+step config create --recreate all
+step config set ca fresh "Fresh Inc"
+step config set subca ops Aharon Haravon Aharon A.H.
+step config set service service web
+step config set ca use_security_key false
+step config set subca use_security_key false
+for entity in ca subca service host user; do
+  output="$(run_sca create key "${entity}" 2>&1)" \
+    || fail "sca create key ${entity} on a fresh config failed: ${output}"
+  grep -q "is ignored" <<< "${output}" \
+    && fail "fresh ${entity} key warned about the shipped bits: ${output}"
+  [ "${entity}" = ca ] && { step create csr ca; step create crt ca; }
+  [ "${entity}" = subca ] && { step create csr subca; step approve subca; }
+done
+for bits in 2048 3072 4096 16384; do
+  step config set service bits "${bits}"
+  assert_eq "export service_bits_default=${bits}" \
+    "$(grep '^export service_bits_default=' "${config}")" "saved service bits ${bits}"
+done
 
 # nothing tried to reach a security key
 assert_eq "" "$(cat "${key_tools_log}")" "security key tools were called"

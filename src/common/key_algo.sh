@@ -12,6 +12,13 @@
 # the ca and sub-ca and ec-p256 for the others (default_sca_config.sh).
 
 ################################################################################
+# the rsa key size every entity ships with. it must match the *_bits_default
+# lines in default_sca_config.sh: 'sca create key' warns that the bits of a
+# non-rsa key are ignored only when they differ from it, so the defaults never
+# warn.
+common_key_algo_shipped_bits=2048
+
+################################################################################
 # print the canonical (lower case) form of a key algorithm value
 #
 # parameters
@@ -79,6 +86,25 @@ common_key_algo_check() {
 "false to keep this key in software, or choose rsa, ec-p256 or ec-p384." 1
       ;;
     esac
+  fi
+}
+
+################################################################################
+# check that an rsa key size is a whole number from 2048 to 16384, the largest
+# size openssl recommends for genrsa. exits through 'error' with code 1
+# otherwise. the regex also refuses signs, leading zeros and digit strings
+# long enough to overflow $(( )).
+#
+# parameters
+#   entity - the entity the key is for, used in the message
+#   bits   - the configured <entity>_bits value
+#
+common_key_algo_check_bits() {
+  local entity="$1"
+  local bits="$2"
+  if ! [[ "${bits}" =~ ^[1-9][0-9]{0,4}$ ]] || (( bits < 2048 || bits > 16384 )); then
+    error "invalid rsa key size '${bits}' for ${entity}: bits must be a whole number "\
+"from 2048 to 16384." 1
   fi
 }
 
