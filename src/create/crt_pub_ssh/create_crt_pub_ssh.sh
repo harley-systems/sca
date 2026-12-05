@@ -45,6 +45,7 @@ create_crt_pub_ssh() {
   done
 
   local entity=$1
+  common_require_entity "create crt_pub_ssh" "$entity"
   local sign_by_entity=${2:-subca}
   log_detailed "create_crt_pub_ssh: start (entity='${entity}', sign_by_entity='${sign_by_entity}', force='${force}', device='${device}')"
   local use_force=''

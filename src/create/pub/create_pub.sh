@@ -32,6 +32,7 @@ create_pub() {
   done
 
   local entity=$1
+  common_require_entity "create pub" "$entity"
   log_detailed "create_pub: start (entity='${entity}', force='${force}')"
   local entity_pub_file=$(eval echo \$${entity}_pub_file)
   local entity_crt_file=$(eval echo \$${entity}_crt_file)

@@ -28,14 +28,8 @@ export_crt_pub_ssh() {
   done
 
   local entity=$1
+  common_require_entity "export crt_pub_ssh" "$entity"
   log_detailed "export_crt_pub_ssh: start (entity=${entity})"
-  case "$entity" in
-    ca|subca|user|host|service ) ;;
-    * )
-      error "export crt_pub_ssh: invalid entity '$entity'. allowed values are "\
-"'ca', 'subca', 'user', 'host' and 'service'." 1
-      ;;
-  esac
   # the archive members, relative to the key folder: the crt, pub and pub_ssh
   # of the ca, the sub-ca and the entity, each once (for the ca or sub-ca
   # itself they are the same files) and only those that exist. an ml-dsa key,

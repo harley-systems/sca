@@ -41,6 +41,7 @@ create_csr() {
     esac
   done
   local entity="$1"
+  common_require_entity "create csr" "$entity"
   local use_openssl_config_file="${sca_conf_folder}${entity}.ini"
   log_detailed "create_csr: start (entity='${entity}', use_openssl_config_file='${use_openssl_config_file}', force='${force}', device='${device}')"
   local entity_key_file=$(eval echo \$${entity}_key_file)

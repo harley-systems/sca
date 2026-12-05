@@ -37,6 +37,7 @@ display_crt() {
   done
   local entity=$1
   local entity_id=$2
+  common_require_entity "display crt" "$entity"
   local -a old_entity=()
   # switch to entity_id only to find its files: clear the name fields not
   # given rather than stop for them (see config_set_positional)

@@ -29,6 +29,7 @@ export_csr() {
   done
 
   local entity=$1
+  common_require_entity "export csr" "$entity"
   local transfer_files_folder_name="${entity}_transfer_files_folder"
   local entity_transfer_files_folder="${!transfer_files_folder_name}"
   local csr_file_name="${entity}_csr_file"
