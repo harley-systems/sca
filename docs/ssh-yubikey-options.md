@@ -36,7 +36,7 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 | **YubiKey models** | YubiKey 4, 5 (incl. FIPS), NEO. **Not** the Security Key series | YubiKey 4, 5 (incl. FIPS), NEO. **Not** the Security Key series | `ecdsa-sk`: any FIDO U2F/FIDO2 key, including the Security Key series. `ed25519-sk`: firmware 5.2.3+. Resident keys need FIDO2 (YubiKey 5 or Security Key series) |
 | **Key algorithms on the device** | RSA 2048, ECC P-256/P-384 (more on firmware 5.7+) | RSA 2048/4096; ed25519/cv25519 on firmware 5.2.3+ | ECDSA P-256, Ed25519 |
 | **Private key stays on device** | Yes | Yes (if generated on card; `keytocard` moves it and removes the local copy on `save`) | Yes |
-| **Portable to a new machine** | Yes: the public key is read from the card | Yes, but the new machine needs your OpenPGP public key imported and `gpg --card-status` run once; then `sca security_key openpgp_ssh public_key` prints the SSH key | Resident: yes, `sca security_key fido2_ssh restore` (or `ssh-keygen -K`). Non-resident: no, you must copy the key-handle file (`id_*_sk`) |
+| **Portable to a new machine** | Yes: the public key is read from the card | Yes: on the new machine run `sca security_key openpgp_key use_card --import FILE` (or `--fetch`) once, then `sca security_key openpgp_ssh public_key` prints the SSH key | Resident: yes, `sca security_key fido2_ssh restore` (or `ssh-keygen -K`). Non-resident: no, you must copy the key-handle file (`id_*_sk`) |
 | **PIN** | PIV PIN, asked by `ssh-add -s` or `ssh` and cached by the agent | OpenPGP user PIN, asked by `pinentry` and cached by `scdaemon` | FIDO2 PIN only with `-O verify-required` (and when creating or downloading resident keys) |
 | **Touch** | Set by the slot's touch policy when the key is generated (`never`/`always`/`cached`) | Optional: `sca security_key openpgp_key touch aut on` (manual alternative: `ykman openpgp keys set-touch aut on`) | Required on every use by default (`-O no-touch-required` turns it off and the server has to allow it) |
 | **OpenSSH certificates (SSH CA)** | Yes, with `CertificateFile` in `~/.ssh/config` | Yes, with `CertificateFile` in `~/.ssh/config`. gpg-agent holds only the plain key; the certificate can't be loaded into it with `ssh-add` | Yes: `-sk` public keys can be signed with `ssh-keygen -s` |
@@ -193,8 +193,10 @@ sca security_key openpgp_ssh public_key -o ~/.ssh/id_gpg.pub
 It reads the card's authentication key and prints its SSH public key, or
 writes it to `-o FILE` (an existing file is never overwritten). If there is no
 card, or the card has no authentication key, it says so and what to do next.
-The OpenPGP public key has to be in the local keyring (`gpg --import`, or
-`fetch` in `gpg --card-edit`).
+The OpenPGP public key has to be in the local keyring: on a new machine, run
+`sca security_key openpgp_key use_card --import FILE` (or `--fetch`, if the card
+holds its URL) once first (see
+[GPG with a YubiKey, 5.1](gpg-yubikey.md#51-set-up-a-new-machine)).
 
 **What it does:**
 

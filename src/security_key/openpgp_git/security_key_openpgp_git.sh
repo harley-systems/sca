@@ -275,8 +275,9 @@ security_key_openpgp_git_read_card() {
 #   fingerprint - the card's signature key
 security_key_openpgp_git_no_public_key() {
   error "security_key_openpgp_git $1: the public key of the signature key "\
-"$2 is not in this machine's keyring: import it with 'gpg --import <file>', "\
-"or run 'gpg --card-edit' and 'fetch' if the card has a URL set, then retry." 1
+"$2 is not in this machine's keyring: import it with 'sca security_key "\
+"openpgp_key use_card --import public.asc' (or --fetch, if the card holds its "\
+"URL), or by hand (docs/gpg-yubikey.md section 5.1), then retry." 1
 }
 security_key_openpgp_git_help() {
   cat <<'SCA_HELP'

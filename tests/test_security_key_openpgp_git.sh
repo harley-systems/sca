@@ -222,7 +222,8 @@ assert_eq no-such-gpg "$(git config --global gpg.program)" "gpg.program is left 
 reset_state
 touch "$HOME/device/no_public_key"
 output="$(sca security_key openpgp_git setup 2>&1)" && fail "setup exits 0 with no public key"
-[[ "$output" == *"gpg --import"*"fetch"* ]] || fail "no public key message has no next step: $output"
+[[ "$output" == *"openpgp_key use_card --import"*"--fetch"* ]] || fail "no public key message has no next step: $output"
+[[ "$output" != *"card-edit"* ]] || fail "no public key message still names gpg --card-edit: $output"
 [ ! -e "$gitconfig" ] || fail "setup with no public key writes the git config"
 
 # --- a card with no signature key
@@ -270,7 +271,8 @@ assert_eq "keep me" "$(cat "$output_file")" "existing -o file is untouched"
 reset_state
 touch "$HOME/device/no_public_key"
 output="$(sca security_key openpgp_git public_key 2>&1)" && fail "public_key exits 0 when the export is empty"
-[[ "$output" == *"gpg --import"* ]] || fail "empty export does not say to import the key: $output"
+[[ "$output" == *"openpgp_key use_card --import"* ]] || fail "empty export does not say to import the key: $output"
+[[ "$output" != *"card-edit"* ]] || fail "empty export still names gpg --card-edit: $output"
 output="$(sca security_key openpgp_git public_key -o "$HOME/out/key.asc" 2>&1)" \
   && fail "public_key -o exits 0 when the export is empty"
 assert_eq "" "$(ls -A "$HOME/out")" "an empty export leaves a file"
