@@ -313,7 +313,7 @@ security_key_otp_chalresp_slot_state() {
     error "security_key_otp_chalresp: 'ykman --device $serial otp info' failed: "\
 "$info. check that the OTP application is enabled (ykman --device $serial info)." 1
   local state
-  state=$(printf '%s\n' "$info" | awk '$1 == "Slot" && $2 == "2:" { print $3; exit }')
+  state=$(security_key_otp_parse_slot "$info" 2)
   log_detailed "security_key_otp_chalresp_slot_state: serial=$serial slot 2: '$state'"
   case "$state" in
     programmed|empty ) printf '%s\n' "$state" ;;
@@ -322,6 +322,16 @@ security_key_otp_chalresp_slot_state() {
 "'ykman --device $serial otp info'. check the ykman version (sca install --yubikey-support)." 1
       ;;
   esac
+}
+################################################################################
+# prints the state of an OTP slot in the output of 'ykman otp info' as ykman
+# prints it ("programmed" or "empty"), or nothing if the slot isn't listed
+#
+# parameters
+#   info - the output of 'ykman otp info'
+#   slot - 1 or 2
+security_key_otp_parse_slot() {
+  printf '%s\n' "$1" | awk -v slot="$2:" '$1 == "Slot" && $2 == slot { print $3; exit }'
 }
 ################################################################################
 # exits unless slot 2 is empty, or force is true

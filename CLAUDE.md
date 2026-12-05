@@ -68,6 +68,7 @@ make deploy INSTALL_DIR=/usr/local/bin  # Custom install location
 make docs         # Regenerate docs/commands.md and docs/commands/ from the help files
 make docs-check   # Fail if the committed command reference is stale, or README.md's Commands table misses a command, or a doc runs `create crt`/`crt_pub_ssh`/`pub`/`pub_ssh X` after `approve X`, or `security_key upload X key` after `create key X`, or `sca import` with an argument, or `sca export X` with X not `crt_pub_ssh`/`csr`/`p12`
 make check-ubuntu-key  # Live Ubuntu SHA256SUMS still signed by the pinned key (network)
+make check-gnupg  # OpenPGP software-key tests under GnuPG 2.2 and 2.4 (docker, network)
 make integration  # Build the USB stick from a real ISO (privileged docker, ~15 GB)
 ```
 

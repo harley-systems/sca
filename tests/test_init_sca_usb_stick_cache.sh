@@ -31,12 +31,14 @@ init_sca_usb_stick() {
 }
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
-mkdir -p "${downloads}" "$HOME/bin" && cp "${SCA}" "$HOME/bin/sca"
+# an older sca in ~/bin, which is not the one building the image: the cache is
+# keyed on the running sca (${SCA}), never on ~/bin/sca
+mkdir -p "${downloads}" "$HOME/bin" && echo "# an older sca" > "$HOME/bin/sca"
 touch "${original_iso}" "${iso}"
-sca_sha256="$(sha256sum "$HOME/bin/sca" | cut -d ' ' -f 1)"
+sca_sha256="$(sha256sum "${SCA}" | cut -d ' ' -f 1)"
 
 # options_file YUBIKEY APT_MIRROR EXCLUDE_PKCS11 [SCA_SHA256] - record what the
-# image has, built by the installed sca unless another hash is given
+# image has, built by the running sca unless another hash is given
 options_file() {
   printf 'yubikey_support=%s\ninclude_apt_mirror=%s\nexclude_pkcs11_support=%s\nsca_sha256=%s\n' \
     "$1" "$2" "$3" "${4:-${sca_sha256}}" > "${iso}.options"
@@ -87,7 +89,7 @@ output="$(init_sca_usb_stick -y -i -x 2>&1 >/dev/null)"
 [[ "${output}" == *"built with: "*"sca_sha256=${other_sha256}"* ]] || \
   fail "other sca: stderr does not show the image's sca: ${output}"
 [[ "${output}" == *"requested: "*"sca_sha256=${sca_sha256}"* ]] || \
-  fail "other sca: stderr does not show the installed sca: ${output}"
+  fail "other sca: stderr does not show the running sca: ${output}"
 [[ "${output}" == *"rm -f ${iso} ${iso}.options"* ]] || \
   fail "other sca: no command to remove the image: ${output}"
 assert_file_exists "${iso}" "other sca: the cached image must be left alone"
@@ -135,7 +137,7 @@ output="$(build -s 2>&1)" || fail "build: failed: ${output}"
 assert_file_exists "${staged}" "build: patch_live_filesystem not run"
 grep -q "stale\|foo_amd64.deb" "${staged}" 2>/dev/null && \
   fail "build: files from an earlier run staged: $(cat "${staged}")"
-# a successful build records its options, with the installed sca
+# a successful build records its options, with the running sca
 assert_file_exists "${iso}" "build: no image"
 assert_eq "$(printf 'yubikey_support=false\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s' "${sca_sha256}")" \
   "$(cat "${iso}.options" 2>/dev/null)" "build: options file"

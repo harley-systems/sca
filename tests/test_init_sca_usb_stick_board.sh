@@ -92,7 +92,6 @@ expect_error() {
 }
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
-mkdir -p "$HOME/bin" && cp "${SCA}" "$HOME/bin/sca"
 
 # the help covers --board
 output="$(sca init sca_usb_stick --help 2>&1)"
@@ -143,7 +142,8 @@ reset
 mkdir -p "$HOME/.sca/live_filesystem/opt/sca/packages" "$HOME/.sca/live_filesystem/opt/sca/test"
 touch "$HOME/.sca/live_filesystem/opt/sca/packages/foo_amd64.deb" \
   "$HOME/.sca/live_filesystem/opt/sca/test/stale"
-output="$(init_sca_usb_stick -y --board rock64 2>&1)" || fail "rock64 build failed: ${output}"
+# no -y: an arm board always gets the yubikey tools (#393)
+output="$(init_sca_usb_stick --board rock64 2>&1)" || fail "rock64 build failed: ${output}"
 grep -qx "download_armbian_image rock64 resolute ${downloads}" "${calls}" || \
   fail "rock64: armbian image not downloaded: $(cat "${calls}")"
 grep -q "^download_ubuntu_image " "${calls}" && fail "rock64: ubuntu download"
@@ -151,7 +151,7 @@ grep -qx "check_iso_image_tools false rock64" "${calls}" || fail "rock64: tools 
 assert_file_exists "${sca_image}" "rock64: no sca image"
 [ -e "${sca_image}.part" ] && fail "rock64: partial image left"
 assert_eq "$(printf 'yubikey_support=true\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s' \
-  "$(sha256sum "$HOME/bin/sca" | cut -d ' ' -f 1)")" \
+  "$(sha256sum "${SCA}" | cut -d ' ' -f 1)")" \
   "$(cat "${sca_image}.options" 2>/dev/null)" "rock64: options file"
 assert_eq "not really an armbian image" "$(cat "${sca_image}" 2>/dev/null)" \
   "rock64: the sca image is not the decompressed armbian image"
@@ -167,6 +167,8 @@ grep "^sudo apt-get .* install " "${calls}" | grep -q "APT::Architecture=arm64" 
   fail "rock64: packages not downloaded for arm64: $(grep apt-get "${calls}")"
 grep "^sudo apt-get .* install " "${calls}" | grep -q "Dir::Etc::SourceList=/dev/null" || \
   fail "rock64: host apt sources used"
+grep "^sudo apt-get .* install " "${calls}" | grep -q " yubico-piv-tool yubikey-manager " || \
+  fail "rock64 without -y: yubikey tools not bundled: $(grep apt-get "${calls}")"
 apt_options="$(
   # shellcheck source=/dev/null
   . "${SCA}"
@@ -183,6 +185,9 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" \
   "$(cat "$HOME/apt/sources.list.d/ubuntu-ports.sources")" "rock64: ports sources"
 # what sca put into the image
 assert_file_exists "${rootfs}opt/sca/bin/sca" "rock64: sca"
+cmp -s "${SCA}" "${rootfs}opt/sca/bin/sca" || fail "rock64: the sca is not the running sca"
+grep -qx "sca_sha256=$(sha256sum "${SCA}" | cut -d ' ' -f 1)" "${rootfs}opt/sca/build-info" 2>/dev/null || \
+  fail "rock64: no build-info for the running sca"
 assert_file_exists "${rootfs}etc/profile.d/sca.sh" "rock64: first login installer"
 grep -q "/opt/sca/bin/sca -d install --air-gapped --yubikey-support" "${rootfs}etc/profile.d/sca.sh" || \
   fail "rock64: the first login installer does not install sca"
@@ -215,13 +220,13 @@ printf '%s\n' "${output}" | grep -E '/dev/(sd[a-z]|mmcblk[0-9])' | grep -qvE '/d
   fail "rock64: concrete device named: ${output}"
 [ -d "$HOME/.sca/live_filesystem" ] && fail "rock64: intermediary files left"
 
-# a second run reuses the image built with the same options, and refuses one
-# built with others
+# a second run reuses the image built with the same options, -y or not, as
+# rock64 always has the yubikey tools, and refuses one asked with others
 rm -f "${calls}"
 output="$(init_sca_usb_stick -y --board rock64 2>&1)" || fail "rock64 reuse failed: ${output}"
 [[ "${output}" == *"the image ${sca_image} already exists"* ]] || fail "rock64: not reused: ${output}"
 grep -q "^sudo losetup" "${calls}" && fail "rock64 reuse: image attached"
-expect_rebuild="$(init_sca_usb_stick --board rock64 2>&1)" && fail "rock64: reused with other options"
+expect_rebuild="$(init_sca_usb_stick -x --board rock64 2>&1)" && fail "rock64: reused with other options"
 [[ "${expect_rebuild}" == *"was not built with the requested options"* ]] || \
   fail "rock64: no options mismatch: ${expect_rebuild}"
 

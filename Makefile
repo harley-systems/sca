@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-gnupg integration docs docs-check
 
 all: sca
 
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -335,7 +335,7 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh src/common/sca_commit.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
@@ -353,6 +353,16 @@ UBUNTU_VERSION_ID := 26.04-resolute
 # code only, never the help, so the generated docs do not change with it.
 # without git, the build time, which is a later and so still true floor.
 SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || date +%s)
+# the commit sca is built from and its commit date, substituted for
+# @@@SCA COMMIT@@@ and @@@SCA COMMIT DATE@@@. the commit date, not the time of
+# the build, so building one commit twice gives the same sca (and the same
+# sha256, which a cached sca image is keyed on). nothing here writes to .git
+# (GIT_OPTIONAL_LOCKS=0), so a read-only .git works. 'unknown' outside a git
+# checkout.
+SCA_COMMIT := $(shell commit=$$(git rev-parse --short=12 HEAD 2>/dev/null) && \
+	{ [ -z "$$(GIT_OPTIONAL_LOCKS=0 git status --porcelain --untracked-files=no 2>/dev/null)" ] || \
+	commit=$$commit-dirty; } && echo $$commit || echo unknown)
+SCA_COMMIT_DATE := $(shell git log -1 --format=%cI 2>/dev/null || echo unknown)
 
 COMMANDS := create display export import init request security_key appliance approve revoke scrub_log config list test install completion common
 
@@ -366,7 +376,9 @@ sca: src/sca.sh src/run.sh build/help/help.txt $(COMMANDS)
 		build/completion/completion.sh build/common/common.sh src/run.sh | \
 		sed -e 's/@@@UBUNTU VERSION ID@@@/$(UBUNTU_VERSION_ID)/g' \
 			-e 's/@@@APPLIANCE PLATFORMS@@@/$(APPLIANCE_PLATFORMS)/g' \
-			-e 's/@@@SOURCE EPOCH@@@/$(SCA_SOURCE_EPOCH)/g' >> build/sca.sh
+			-e 's/@@@SOURCE EPOCH@@@/$(SCA_SOURCE_EPOCH)/g' \
+			-e 's/@@@SCA COMMIT@@@/$(SCA_COMMIT)/g' \
+			-e 's/@@@SCA COMMIT DATE@@@/$(SCA_COMMIT_DATE)/g' >> build/sca.sh
 	chmod 755 build/sca.sh
 
 #------------------------------------------------------------------------------
@@ -397,6 +409,12 @@ check-ubuntu-key: sca
 # integration: build the sca usb stick image from a real ubuntu iso.
 integration: sca
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/run.sh
+
+# check-gnupg: the software-key openpgp tests under GnuPG 2.2 and 2.4, one
+# unprivileged docker container per image (it builds sca there, not here).
+GNUPG_IMAGES ?= debian:bookworm debian:trixie
+check-gnupg:
+	GNUPG_IMAGES="$(GNUPG_IMAGES)" ./tests/integration/gnupg.sh
 
 # Live check, not part of 'check': fails when the pinned armbian image of the
 # rock64 is gone from its github release, or its size or sha256 digest there

@@ -1,0 +1,27 @@
+The security key fido2_reset command resets the FIDO2 application of a
+YubiKey, the way back when the FIDO2 PIN is blocked or forgotten. It needs no
+sca configuration and no PIN.
+
+It DELETES EVERY PASSKEY and every resident and non-resident FIDO2 SSH key made
+on the YubiKey, and its FIDO2 PIN. Websites and servers that know those keys
+must be set up again. To delete one passkey or resident SSH key while the PIN
+still works, use 'sca security_key fido2_credentials delete' instead. The PIV, OpenPGP and OTP applications are not touched, so
+the sca keys and certificates stay. It is not 'ykman piv reset', which would
+delete those.
+
+Before the reset it shows the key's serial, 'ykman fido info' and the FIDO2 SSH
+key files in ~/.ssh (id_*_sk*), which may stop working: a FIDO2 key can't be
+matched to a serial. Then it asks for the serial to be typed ('reset' for a key
+without a serial). At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+The YubiKey accepts a reset only within a few seconds of being plugged in, and
+with a touch. sca runs 'ykman fido reset', which asks you to unplug the key and
+plug it back in (or put it back on the NFC reader), then to touch it. ykman
+resets FIDO2 only with one YubiKey connected, so with others attached it stops
+before asking.
+
+Then it prints the next steps: 'sca security_key fido2_init' to set a FIDO2
+PIN, 'sca security_key fido2_ssh create' for a new SSH key, 'sca security_key
+fido2_git' if Git signed with a FIDO2 key, and registering the key again on
+websites.

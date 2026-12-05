@@ -280,6 +280,7 @@ sca config resolve               # Show all resolved file paths
 | `info` | `sca security_key info` | Display all PIV slots on YubiKey |
 | `id` | `sca security_key id` | Get YubiKey serial number |
 | `init` | `sca security_key init <entity>` | Initialize YubiKey PIV: random PIN/PUK/management key saved to the entity's private folder. Run after `sca config set <entity> <name>` |
+| `change_pin` | `sca security_key change_pin [<entity>]` | Change the PIV PIN to one you choose (entity defaults to `user`) and update the PIN files; `--new-pin-file FILE`, `--no-pin-file` |
 | `upload` | `sca security_key upload <entity> <document>` | Upload a private key or a certificate to a YubiKey slot (document: `crt` or `key`) |
 | `get_crt` | `sca security_key get_crt <entity>` | Retrieve cert from YubiKey |
 | `verify` | `sca security_key verify <entity>` | Test signing with YubiKey key |

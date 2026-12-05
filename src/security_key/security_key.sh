@@ -14,15 +14,16 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_init|fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_reset|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|reset|unblock_pin|upload|verify|wait_for )
+    change_pin|fido2_credentials|fido2_git|fido2_init|fido2_reset|fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_reset|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|reset|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
-supported values are 'fido2_init', 'fido2_ssh', 'get_crt', 'id', 'info', 'init',
-'openpgp_git', 'openpgp_init', 'openpgp_key', 'openpgp_reset', 'openpgp_ssh',
+supported values are 'change_pin', 'fido2_credentials', 'fido2_git', 'fido2_init',
+'fido2_reset', 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git', 'openpgp_init', 'openpgp_key',
+'openpgp_reset', 'openpgp_ssh',
 'openpgp_unblock_pin', 'otp_chalresp', 'piv_ssh', 'reset', 'unblock_pin',
 'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
@@ -411,6 +412,20 @@ warn_yubikey_touch_expected() {
     "confirm usage of the $entity key."
 }
 ################################################################################
+# prints which PIV values are still the factory defaults, one per line: pin,
+# puk, management key. ykman piv info warns for each one that is, reading it
+# from the key's metadata (firmware 5.3 and later), which spends no retries;
+# without the metadata it can't tell, and nothing is printed.
+#
+# parameters
+#   piv_info - the output of 'ykman piv info'
+security_key_piv_defaults() {
+  grep -qixF 'WARNING: Using default PIN!' <<< "$1" && echo pin
+  grep -qixF 'WARNING: Using default PUK!' <<< "$1" && echo puk
+  grep -qixF 'WARNING: Using default Management key!' <<< "$1" && echo 'management key'
+  return 0
+}
+################################################################################
 # the readers that hold a card, one per line: "<opensc reader number><TAB><name>"
 #
 # the reader NAME is carried alongside the number, not discarded: it is the only
@@ -646,7 +661,7 @@ security_key_openpgp_select_device() {
   local command="$1"
   local device="$2"
   local attached
-  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  attached=$(ykman list --serials </dev/null 2>/dev/null | awk 'NF { print $1 }')
   local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
   log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
   local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
@@ -667,8 +682,34 @@ security_key_openpgp_select_device() {
   printf '%s\n' "$device"
 }
 ################################################################################
+# prints the serial of the yubikey to act on, picked with
+# security_key_openpgp_select_device. one exception: when no key has a serial
+# ('ykman list --serials' lists none), no --device is given and 'ykman list'
+# shows exactly one device, prints nothing, and ykman is run without --device.
+# Security Key series keys, which are FIDO-only, often have no serial.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_ykman_select_device() {
+  local command="$1"
+  local device="$2"
+  if [ -z "$device" ] && [ -z "$(ykman list --serials </dev/null 2>/dev/null | awk 'NF')" ]; then
+    local devices
+    devices=$(ykman list </dev/null 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
+    log_detailed "security_key_ykman_select_device: no serials, devices=$devices"
+    [ "$devices" -eq 1 ] && return 0
+    [ "$devices" -gt 1 ] && \
+      error "$command: $devices YubiKeys without a serial are "\
+"plugged in, and none can be chosen with --device. leave exactly one plugged "\
+"in." 1
+  fi
+  security_key_openpgp_select_device "$command" "$device"
+}
+################################################################################
 # reads a PIN into the variable named, from a file or the terminal.
-# shared by the security_key openpgp_* commands that set PINs.
+# shared by the security_key openpgp_* commands that set PINs, and by
+# change_pin for the PIV PIN.
 #
 # parameters
 #   command  - the command name the messages start with

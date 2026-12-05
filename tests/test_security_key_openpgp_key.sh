@@ -7,8 +7,8 @@
 # and keeps the passphrase and admin PIN out of argv, the environment and the
 # log. neither mode needs the sca configuration.
 #
-# create runs the real gpg, in a temporary GNUPGHOME, and is skipped when gpg
-# is not installed. to_card runs against gpg, ykman and gpg-connect-agent
+# create, extend, rotate and revoke run the real gpg, in a temporary GNUPGHOME, and
+# are skipped when gpg is not installed. to_card runs against gpg, ykman and gpg-connect-agent
 # stubs (exported shell functions, as in test_security_key_openpgp_ssh.sh);
 # the gpg stub plays the --edit-key --command-fd/--status-fd dialogue of
 # GnuPG 2.2 and reads what it reports from files in $HOME/device.
@@ -69,6 +69,18 @@ for args in "--expire soon" "--expire 0" "--show --expire 1y" "--show --passphra
   output="$(sca security_key openpgp_key extend $args 2>&1)" && fail "extend $args exits 0"
   [[ "$output" == *"openpgp_key extend"* ]] || fail "extend $args: $output"
 done
+sca security_key openpgp_key rotate -h >/dev/null 2>&1 || fail "rotate -h fails"
+assert_fails sca security_key openpgp_key rotate extra
+assert_fails sca security_key openpgp_key rotate --fingerprint
+for args in "--reason lost" "--algo dsa" "--expire soon" "--expire 0" "--yes extra"; do
+  # shellcheck disable=SC2086 # split into options on purpose
+  output="$(sca security_key openpgp_key rotate $args 2>&1)" && fail "rotate $args exits 0"
+  [[ "$output" == *"openpgp_key rotate"* ]] || fail "rotate $args: $output"
+done
+sca security_key openpgp_key revoke -h >/dev/null 2>&1 || fail "revoke -h fails"
+assert_fails sca security_key openpgp_key revoke extra
+assert_fails sca security_key openpgp_key revoke --fingerprint
+assert_fails sca security_key openpgp_key revoke --yes --output
 
 ################################################################################
 # create, with the real gpg
@@ -236,6 +248,189 @@ else
   assert_eq 700 "$(stat -c %a "$HOME/extended" 2>/dev/null)" "mode of a new --backup-dir"
   assert_eq 1 "$(find "$HOME/extended" -name 'public-*.asc' | wc -l)" "public-*.asc in --backup-dir"
 
+  ##############################################################################
+  # rotate, with the real gpg
+  # subkeys_of KEY - "<validity>:<caps>:<algo>:<length>:<curve>" per subkey
+  subkeys_of() {
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "sub" { printf "%s%s:%s:%s:%s:%s", sep, $2, $12, $4, $3, $17; sep = " " }'
+  }
+  # sub_fprs KEY - the fingerprints of the subkeys of KEY, one per line
+  sub_fprs() {
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "sub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }'
+  }
+  # reasons FILE - the revocation reason codes in FILE, one per line
+  reasons() {
+    gpg --batch --list-packets "$1" 2>/dev/null | sed -n 's/.*revocation reason \(0x[0-9a-f]*\).*/\1/p'
+  }
+  # keyring - the hash of the keyring and of every backup file
+  keyring() {
+    md5sum "$GNUPGHOME/pubring.kbx"
+    find "$HOME/.sca/keys" "$HOME/rotated" -type f -exec md5sum {} + 2>/dev/null | sort
+  }
+  old_subs="$(sub_fprs "$fpr")"
+  assert_eq 3 "$(printf '%s\n' "$old_subs" | grep -c .)" "subkeys before rotate"
+
+  # --- no terminal and no --yes: refused, after listing the subkeys
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1 </dev/null)" && fail "rotate without --yes or a terminal exits 0"
+  [[ "$output" == *"will be revoked (reason: compromised)"*"not a terminal"*"--yes"*"nothing was changed"* ]] \
+    || fail "rotate without --yes or a terminal: $output"
+  assert_eq 3 "$(printf '%s\n' "$output" | grep -cE '^  \[[SEA]\] [0-9A-F]{40} expires')" "subkeys listed before rotate: $output"
+  assert_eq "$before" "$(keyring)" "keyring and backups after rotate without --yes"
+
+  # --- a backup file of this second, or the next few, already exists
+  mkdir -p "$HOME/taken"
+  now=$(date -u +%s)
+  for i in 0 1 2 3 4 5; do
+    echo keep > "$HOME/taken/subkeys-$(date -u -d "@$((now + i))" +%Y%m%dT%H%M%SZ).asc"
+  done
+  before="$(keyring; md5sum "$HOME/taken/"*)"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/taken" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)" && fail "rotate onto an existing backup file exits 0"
+  [[ "$output" == *"already exists and is never overwritten"*"nothing was changed"* ]] \
+    || fail "rotate onto an existing backup file: $output"
+  assert_eq "$before" "$(keyring; md5sum "$HOME/taken/"*)" "keyring and backups after a taken backup file"
+
+  # --- rotate: the three old subkeys revoked as compromised, three new
+  # ed25519/cv25519 ones like them, three new backup files, the old ones as
+  # they were
+  before="$(find "$backup_dir" -type f -exec md5sum {} + | sort)"
+  other_before="$(subkeys_of "$other_fpr")"
+  output="$(sca -d security_key openpgp_key rotate --fingerprint "$fpr" --yes --expire 1y \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)"
+  assert_eq 0 "$?" "rotate exit code: $output"
+  new_subs="$(sub_fprs "$fpr" | grep -vxF "$old_subs")"
+  assert_eq "r:s:22:255:ed25519 r:e:18:255:cv25519 r:a:22:255:ed25519 u:s:22:255:ed25519 u:e:18:255:cv25519 u:a:22:255:ed25519" \
+    "$(subkeys_of "$fpr")" "the subkeys after rotate"
+  assert_eq 3 "$(printf '%s\n' "$new_subs" | grep -c .)" "new subkeys after rotate"
+  assert_eq "$other_before" "$(subkeys_of "$other_fpr")" "another key after rotate"
+  # the old files, byte for byte
+  while read -r sum file; do
+    assert_eq "$sum" "$(md5sum < "$file" | cut -d' ' -f1)" "$file after rotate"
+  done <<< "$before"
+  # extend wrote a public-<time>.asc already
+  files=("$backup_dir"/master-and-subkeys-[0-9]*Z.asc)
+  assert_eq 1 "${#files[@]}" "master-and-subkeys-<time>.asc after rotate"
+  time=${files[0]##*/master-and-subkeys-}
+  time=${time%.asc}
+  for name in master-and-subkeys subkeys public; do
+    assert_eq 600 "$(stat -c %a "$backup_dir/$name-$time.asc" 2>/dev/null)" "mode of $name-$time.asc"
+    [[ "$output" == *"$name-$time.asc"* ]] || fail "rotate does not name $name-$time.asc: $output"
+  done
+  assert_eq "0x02 0x02 0x02" "$(reasons "$backup_dir/public-$time.asc" | paste -sd' ')" "revocation reasons (compromised)"
+  for sub in $new_subs; do
+    gpg --batch --show-keys --with-colons "$backup_dir/subkeys-$time.asc" 2>/dev/null | grep -q "^fpr:::::::::$sub:" \
+      || fail "subkeys-$time.asc does not hold the new subkey $sub"
+  done
+  grep -q 'BEGIN PGP PRIVATE KEY BLOCK' "$backup_dir/subkeys-$time.asc" || fail "subkeys-$time.asc holds no secret key"
+  [ "$(find "$backup_dir" -name '.sca-openpgp-key.*' | wc -l)" = 0 ] || fail "rotate leaves temporary files"
+  [[ "$output" == *"revoked (reason: compromised)"*"new subkeys"*"to_card --device"*"to_card --from-backup"*"--force"*"gpg --import public-"* ]] \
+    || fail "rotate's next steps: $output"
+  grep -q "answering 'revkey'" "$HOME/.sca/log" || fail "rotate -d logs no dialogue"
+  [[ "$output" == *"$passphrase"* ]] && fail "rotate prints the passphrase"
+  assert_no_secrets "rotate"
+
+  # --- again, as superseded, with --algo rsa4096 and --backup-dir
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --reason superseded \
+    --algo rsa4096 --backup-dir "$HOME/rotated" --passphrase-file "$HOME/secrets/passphrase" 2>&1)"
+  assert_eq 0 "$?" "rotate --reason superseded --algo rsa4096: $output"
+  assert_eq "r:s:22:255:ed25519 r:e:18:255:cv25519 r:a:22:255:ed25519 r:s:22:255:ed25519 r:e:18:255:cv25519 r:a:22:255:ed25519 u:s:1:4096: u:e:1:4096: u:a:1:4096:" \
+    "$(subkeys_of "$fpr")" "the subkeys after the second rotate"
+  rotated_public=("$HOME/rotated"/public-[0-9]*Z.asc)
+  # the first three were revoked as compromised, and keep that reason
+  assert_eq "0x02 0x02 0x02 0x01 0x01 0x01" "$(reasons "${rotated_public[0]}" | paste -sd' ')" "revocation reasons (superseded)"
+  assert_eq 700 "$(stat -c %a "$HOME/rotated" 2>/dev/null)" "mode of a new --backup-dir"
+  assert_eq 3 "$(find "$HOME/rotated" -name '*-[0-9]*Z.asc' -perm 600 | wc -l)" "backup files in --backup-dir"
+  # and the default algorithm is now the [S] subkey's, rsa4096
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/rotated2" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)"
+  assert_eq 0 "$?" "rotate after rsa4096: $output"
+  assert_eq "u:s:1:4096: u:e:1:4096: u:a:1:4096:" \
+    "$(subkeys_of "$fpr" | tr ' ' '\n' | grep '^u:' | paste -sd' ')" "the algorithm the third rotate inherits"
+
+  # --- nothing to revoke: a master key alone gets subkeys of its algorithm,
+  # with no question asked
+  gpg --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+    --quick-generate-key "Bare <bare@example.org>" ed25519 cert never >/dev/null 2>&1 || fail "making the bare key"
+  bare_fpr="$(gpg --batch --list-keys --with-colons bare@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$bare_fpr" --backup-dir "$HOME/bare" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1 </dev/null)"
+  assert_eq 0 "$?" "rotate with nothing to revoke: $output"
+  [[ "$output" == *"nothing was revoked"* ]] || fail "rotate with nothing to revoke: $output"
+  assert_eq "u:s:22:255:ed25519 u:e:18:255:cv25519 u:a:22:255:ed25519" "$(subkeys_of "$bare_fpr")" "subkeys of the bare key"
+
+  # --- a failure after the keyring changed says what was done, and whether
+  # rotate may run again: gpg fails to add the [E] subkey
+  gpg --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+    --quick-generate-key "Half <half@example.org>" ed25519 cert never >/dev/null 2>&1 || fail "making the half key"
+  half_fpr="$(gpg --batch --list-keys --with-colons half@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  gpg --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+    --quick-add-key "$half_fpr" ed25519 sign 1y >/dev/null 2>&1 || fail "adding the half key's subkey"
+  half_sub="$(sub_fprs "$half_fpr")"
+  # shellcheck disable=SC2317 # called by sca
+  gpg() {
+    [[ "$*" == *"--quick-add-key"*" encr "* ]] && { echo "gpg: no encryption key today" >&2; return 2; }
+    command gpg "$@"
+  }
+  export -f gpg
+  output="$(sca security_key openpgp_key rotate --fingerprint "$half_fpr" --yes --backup-dir "$HOME/half" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)" && fail "rotate exits 0 when a subkey can't be added"
+  export -n -f gpg
+  unset -f gpg
+  [[ "$output" == *"could not add the [E] subkey"*"revoked: $half_sub. added: [S]. backups written: none."*"don't run rotate again"*"section 3.2"* ]] \
+    || fail "rotate failing to add a subkey: $output"
+  assert_eq 0 "$(find "$HOME/half" -type f | wc -l)" "backup files after a failed rotate"
+
+  # --- an algorithm sca doesn't make subkeys for: refused, unless --algo
+  gpg --batch --pinentry-mode loopback --passphrase-file "$HOME/secrets/passphrase" \
+    --quick-generate-key "Small <small@example.org>" rsa2048 cert never >/dev/null 2>&1 || fail "making the rsa2048 key"
+  small_fpr="$(gpg --batch --list-keys --with-colons small@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$small_fpr" --yes --backup-dir "$HOME/small" \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)" && fail "rotate of an rsa2048 key exits 0"
+  [[ "$output" == *"the master key of $small_fpr is rsa2048"*"--algo"*"nothing was changed"* ]] || fail "rotate of an rsa2048 key: $output"
+  assert_eq "$before" "$(keyring)" "keyring after a refused algorithm"
+
+  # --- a wrong passphrase: nothing revoked, nothing added. gpg-agent would
+  # use the passphrase it cached, so it is stopped first
+  printf 'wrong\n' > "$HOME/secrets/wrong"
+  gpgconf --kill gpg-agent 2>/dev/null
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/wrong" \
+    --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "rotate with a wrong passphrase exits 0"
+  [[ "$output" == *"could not unlock the master key of $fpr"*"nothing was changed"* ]] \
+    || fail "rotate with a wrong passphrase: $output"
+  assert_eq "$before" "$(keyring)" "keyring after a wrong passphrase"
+  assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after a wrong passphrase"
+  # past that check (the export stubbed to succeed), gpg failing the first
+  # revocation signature still changes nothing
+  gpgconf --kill gpg-agent 2>/dev/null
+  # shellcheck disable=SC2317 # called by sca
+  gpg() {
+    [[ "$*" == *"--export-secret-keys"* ]] && return 0
+    command gpg "$@"
+  }
+  export -f gpg
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes --backup-dir "$HOME/wrong" \
+    --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "rotate past the passphrase check exits 0"
+  export -n -f gpg
+  unset -f gpg
+  [[ "$output" == *"could not sign the revocation"*"nothing was changed"* ]] \
+    || fail "rotate with a wrong passphrase, past the passphrase check: $output"
+  assert_eq "$before" "$(keyring)" "keyring after a wrong passphrase, past the passphrase check"
+  assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after a wrong passphrase, past the passphrase check"
+  # extend: nothing changed, no public-<time>.asc
+  gpgconf --kill gpg-agent 2>/dev/null
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key extend --fingerprint "$fpr" --expire 3y --backup-dir "$HOME/wrong" \
+    --passphrase-file "$HOME/secrets/wrong" 2>&1)" && fail "extend with a wrong passphrase exits 0"
+  [[ "$output" == *"could not unlock the master key of $fpr"*"nothing was changed"* ]] \
+    || fail "extend with a wrong passphrase: $output"
+  assert_eq "$before" "$(keyring)" "keyring after extend with a wrong passphrase"
+  assert_eq 0 "$(find "$HOME/wrong" -type f | wc -l)" "backup files after extend with a wrong passphrase"
+  assert_no_secrets "rotate refusals"
+
   # --- only the public key: extend is refused, --show works
   main_home=$GNUPGHOME
   GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
@@ -251,6 +446,14 @@ else
   output="$(sca security_key openpgp_key extend --show 2>&1)"
   assert_eq 0 "$?" "extend --show with only the public key: $output"
   assert_eq 3 "$(printf '%s\n' "$output" | grep -c 'days left')" "--show with only the public key: $output"
+  # rotate too, changing neither the keyring nor the backup folder
+  before="$(md5sum "$GNUPGHOME/pubring.kbx"; find "$HOME/.sca/keys" -type f -exec md5sum {} + | sort)"
+  output="$(sca security_key openpgp_key rotate --yes --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+    && fail "rotate with only the public key exits 0"
+  [[ "$output" == *"is not in this GNUPGHOME"*"nothing was changed"*"rotate must run where the master key is"* ]] \
+    || fail "rotate with only the public key: $output"
+  assert_eq "$before" "$(md5sum "$GNUPGHOME/pubring.kbx"; find "$HOME/.sca/keys" -type f -exec md5sum {} + | sort)" \
+    "keyring and backups after rotate with only the public key"
   gpgconf --kill gpg-agent 2>/dev/null
 
   # --- a stub master key, as on a machine with only the subkeys
@@ -268,7 +471,145 @@ else
   assert_fails sca security_key openpgp_key extend --fingerprint "$fpr" --passphrase-file "$HOME/secrets/passphrase"
   assert_eq "$before" "$(expiries "$fpr")" "expiry after a refused stub extend"
   sca security_key openpgp_key extend --show >/dev/null 2>&1 || fail "extend --show with a stub master key"
-  assert_no_secrets "extend refusals"
+  before="$(md5sum "$GNUPGHOME/pubring.kbx"; find "$HOME/.sca/keys" -type f -exec md5sum {} + | sort)"
+  output="$(sca security_key openpgp_key rotate --fingerprint "$fpr" --yes \
+    --passphrase-file "$HOME/secrets/passphrase" 2>&1)" && fail "rotate with a stub master key exits 0"
+  [[ "$output" == *"only stubs"*"$fpr"*"can't be rotated here"*"nothing was changed"* ]] \
+    || fail "rotate with a stub master key: $output"
+  assert_eq "$before" "$(md5sum "$GNUPGHOME/pubring.kbx"; find "$HOME/.sca/keys" -type f -exec md5sum {} + | sort)" \
+    "keyring and backups after rotate with a stub master key"
+  assert_no_secrets "extend and rotate refusals"
+  gpgconf --kill gpg-agent 2>/dev/null
+
+  ##############################################################################
+  # revoke, with the real gpg, in its own GNUPGHOME: a key to revoke and
+  # another one, each with its backup
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  for who in doomed spare; do
+    output="$(sca security_key openpgp_key create --name "$who" --email "$who@example.org" \
+      --backup-dir "$HOME/revoke-$who" --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+      || fail "create $who for revoke: $output"
+  done
+  doomed_fpr="$(gpg --batch --list-keys --with-colons doomed@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  spare_fpr="$(gpg --batch --list-keys --with-colons spare@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  # validity KEY - gpg's validity field of KEY (r: revoked)
+  validity() {
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "pub" { print $2; exit }'
+  }
+  # revoke_state - the hash of the keyring and of every file under $HOME/revoke-*
+  revoke_state() {
+    md5sum "$GNUPGHOME/pubring.kbx"
+    find "$HOME"/revoke-* -type f -exec md5sum {} + 2>/dev/null | sort
+  }
+  grep -q '^:-----BEGIN PGP PUBLIC KEY BLOCK-----' "$HOME/revoke-doomed/revoke.asc" \
+    || fail "revoke.asc has no ':' guard"
+  revoke_sum="$(md5sum < "$HOME/revoke-doomed/revoke.asc")"
+  # tmp_count - the folders mktemp -d made under TMPDIR
+  tmp_count() {
+    find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'tmp.*' -type d 2>/dev/null | wc -l
+  }
+  tmp_before="$(tmp_count)"
+
+  # --- two keys and no --fingerprint: refused, naming them
+  output="$(sca security_key openpgp_key revoke --yes 2>&1)" && fail "revoke with two keys exits 0"
+  [[ "$output" == *"$doomed_fpr"*"$spare_fpr"*"--fingerprint"* || "$output" == *"$spare_fpr"*"$doomed_fpr"*"--fingerprint"* ]] \
+    || fail "revoke with two keys: $output"
+
+  # --- no terminal and no --yes: refused, after saying what it would do
+  before="$(revoke_state)"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" 2>&1 </dev/null)" \
+    && fail "revoke without --yes or a terminal exits 0"
+  [[ "$output" == *"$doomed_fpr (doomed <doomed@example.org>) will be revoked"*"can't be undone"*"not a terminal"*"--yes"*"nothing was imported"* ]] \
+    || fail "revoke without --yes or a terminal: $output"
+  [[ "$(validity "$doomed_fpr")" == *r* ]] && fail "revoke without --yes revoked the key"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after revoke without --yes"
+
+  # --- the certificate of another key: refused
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+    --revocation-file "$HOME/revoke-spare/revoke.asc" --yes 2>&1)" && fail "revoke with another key's certificate exits 0"
+  [[ "$output" == *"is the revocation certificate of $spare_fpr, not $doomed_fpr"*"nothing was imported"* ]] \
+    || fail "revoke with another key's certificate: $output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after another key's certificate"
+
+  # --- not a revocation certificate: public.asc, a text file, a missing file
+  printf 'hello\n' > "$HOME/not-a-cert.txt"
+  for file in "$HOME/revoke-doomed/public.asc" "$HOME/not-a-cert.txt"; do
+    output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+      --revocation-file "$file" --yes 2>&1)" && fail "revoke with $file exits 0"
+    [[ "$output" == *"is not a revocation certificate"*"nothing was imported"* ]] || fail "revoke with $file: $output"
+  done
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-nowhere" --yes 2>&1)" \
+    && fail "revoke with no revoke.asc exits 0"
+  [[ "$output" == *"no revocation certificate"*"--backup-dir"*"--revocation-file"*"nothing was imported"* ]] \
+    || fail "revoke with no revoke.asc: $output"
+  [ -e "$HOME/revoke-nowhere" ] && fail "revoke with no revoke.asc created the backup folder"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after refused certificates"
+
+  # --- an existing --output: refused before the import
+  echo keep > "$HOME/taken-output.asc"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+    --output "$HOME/taken-output.asc" --yes 2>&1)" && fail "revoke onto an existing --output exits 0"
+  [[ "$output" == *"already exists and is never overwritten"*"nothing was imported"* ]] \
+    || fail "revoke onto an existing --output: $output"
+  assert_eq keep "$(cat "$HOME/taken-output.asc")" "an existing --output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after an existing --output"
+
+  # --- a key not in the keyring: the import to run
+  output="$(sca security_key openpgp_key revoke --fingerprint 0123456789ABCDEF0123456789ABCDEF01234567 --yes 2>&1)" \
+    && fail "revoke of a key not in the keyring exits 0"
+  [[ "$output" == *"no key"*"gpg --import $HOME/.sca/keys/openpgp/0123456789ABCDEF0123456789ABCDEF01234567/public.asc"* ]] \
+    || fail "revoke of a key not in the keyring: $output"
+
+  # --- revoke: the key listed as revoked, the revoked public key written with
+  # mode 644, the backup's revoke.asc as it was, the other key untouched
+  spare_before="$(validity "$spare_fpr")"
+  output="$(sca -d security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" --yes 2>&1)"
+  assert_eq 0 "$?" "revoke exit code: $output"
+  [[ "$(validity "$doomed_fpr")" == *r* ]] || fail "the key is not revoked after revoke: $(validity "$doomed_fpr")"
+  assert_eq "$spare_before" "$(validity "$spare_fpr")" "another key after revoke"
+  revoked_file="$HOME/revoke-doomed/revoked-public-$doomed_fpr.asc"
+  assert_file_exists "$revoked_file" "revoked public key"
+  assert_eq 644 "$(stat -c %a "$revoked_file" 2>/dev/null)" "mode of the revoked public key"
+  gpg --batch --show-keys --with-colons "$revoked_file" 2>/dev/null | grep -q "^pub:r:" \
+    || fail "the revoked public key file does not hold the revoked key"
+  [ "$(gpg --batch --show-keys --with-colons "$revoked_file" 2>/dev/null | grep -c '^sec\|^ssb')" = 0 ] \
+    || fail "the revoked public key file holds a secret key"
+  assert_eq "$revoke_sum" "$(md5sum < "$HOME/revoke-doomed/revoke.asc")" "revoke.asc after revoke"
+  grep -q '^:-----BEGIN PGP PUBLIC KEY BLOCK-----' "$HOME/revoke-doomed/revoke.asc" \
+    || fail "revoke removed the ':' from revoke.asc"
+  [ "$(find "$HOME/revoke-doomed" -name '.sca-openpgp-key.*' | wc -l)" = 0 ] || fail "revoke leaves temporary files"
+  assert_eq "$tmp_before" "$(tmp_count)" "temporary folders after revoke"
+  [[ "$output" == *"revoked the master key $doomed_fpr"*"$revoked_file"*"Git host"*"key servers"*"URL stored on the"*"gpg --import revoked-public-$doomed_fpr.asc"*"section 3"* ]] \
+    || fail "revoke's next steps: $output"
+  # the log has paths and fingerprints, not the certificate
+  body="$(sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,$p' "$HOME/revoke-doomed/revoke.asc" | sed -n '3p')"
+  [ -n "$body" ] && grep -qF -- "$body" "$HOME/.sca/log" && fail "revoke logs the certificate"
+  assert_no_secrets "revoke"
+
+  # --- a second run: already revoked, nothing imported or written
+  before="$(revoke_state)"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" 2>&1 </dev/null)"
+  assert_eq 0 "$?" "revoke of a revoked key: $output"
+  [[ "$output" == *"$doomed_fpr is already revoked. nothing was changed."* ]] || fail "revoke of a revoked key: $output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after revoking a revoked key"
+
+  # --- a daily machine: only the public key, a certificate stripped by hand,
+  # the default output folder created
+  gpgconf --kill gpg-agent 2>/dev/null
+  revoke_home=$GNUPGHOME
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  gpg --batch --import "$HOME/revoke-spare/public.asc" 2>/dev/null || fail "importing the spare public key"
+  sed 's/^:-----BEGIN/-----BEGIN/' "$HOME/revoke-spare/revoke.asc" > "$HOME/stripped-revoke.asc"
+  output="$(sca security_key openpgp_key revoke --revocation-file "$HOME/stripped-revoke.asc" --yes 2>&1)"
+  assert_eq 0 "$?" "revoke with only the public key: $output"
+  [[ "$(validity "$spare_fpr")" == *r* ]] || fail "the public-only key is not revoked"
+  assert_eq 700 "$(stat -c %a "$HOME/.sca/keys/openpgp/$spare_fpr" 2>/dev/null)" "mode of the new default folder"
+  assert_eq 644 "$(stat -c %a "$HOME/.sca/keys/openpgp/$spare_fpr/revoked-public-$spare_fpr.asc" 2>/dev/null)" \
+    "mode of the revoked public key in the default folder"
+  gpgconf --kill gpg-agent 2>/dev/null
+  GNUPGHOME=$revoke_home
   gpgconf --kill gpg-agent 2>/dev/null
   GNUPGHOME=$main_home
   unset GNUPGHOME
@@ -281,7 +622,7 @@ other=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 sig=1111111111111111111111111111111111111111
 enc=2222222222222222222222222222222222222222
 aut=3333333333333333333333333333333333333333
-export master other
+export master other sig enc aut
 
 # the subkeys are listed [A], [S], [E], so the slots are not the gpg key order
 reset_state() {
@@ -406,8 +747,13 @@ gpg() {
       if grep -q "two keys" "$file"; then
         printf '%s\n' "sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$master:" \
           "sec:u:255:22:BBBBBBBBBBBBBBBB:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$other:"
-      elif grep -q "backup of $master" "$file"; then
+      elif grep -q "backup of $master without subkeys" "$file"; then
         printf '%s\n' "sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$master:"
+      elif grep -q "backup of $master" "$file"; then
+        printf '%s\n' "sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::$master:" \
+          "ssb:u:255:22:3333333333333333:1700000000:1800000000:::::a:::::ed25519::" "fpr:::::::::$aut:" \
+          "ssb:u:255:22:1111111111111111:1700000000:1800000000:::::s:::::ed25519::" "fpr:::::::::$sig:" \
+          "ssb:u:255:18:2222222222222222:1700000000:1800000000:::::e:::::cv25519::" "fpr:::::::::$enc:"
       else
         printf '%s\n' "sec:u:255:22:BBBBBBBBBBBBBBBB:1700000000:::u:::cSEA:::::ed25519:::0:" "fpr:::::::::BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB:"
       fi
@@ -606,6 +952,31 @@ rm "$HOME/.sca/keys/openpgp/$master/master-and-subkeys.asc"
 sca security_key openpgp_key to_card --backup-dir "$HOME/elsewhere" "${secret_opts[@]}" >/dev/null 2>&1 \
   || fail "to_card --backup-dir"
 
+# --- after a rotate: the newest master-and-subkeys-<time>.asc must hold the
+# key and the subkeys being moved
+reset_state
+keys_dir="$HOME/.sca/keys/openpgp/$master"
+echo "backup of $master" > "$keys_dir/master-and-subkeys-20260101T000000Z.asc"
+echo "backup of $master without subkeys" > "$keys_dir/master-and-subkeys-20261201T000000Z.asc"
+output="$(sca security_key openpgp_key to_card "${secret_opts[@]}" 2>&1)" && fail "to_card exits 0 when the newest backup lacks the subkeys"
+[[ "$output" == *"master-and-subkeys-20261201T000000Z.asc' does not hold the subkeys $sig $enc $aut"*"--no-backup-check"* ]] \
+  || fail "backup without the subkeys message: $output"
+grep -q -- "--edit-key" "$HOME/calls" && fail "to_card edits when the newest backup lacks the subkeys"
+sca security_key openpgp_key to_card --no-backup-check "${secret_opts[@]}" >/dev/null 2>&1 \
+  || fail "to_card --no-backup-check, backup without the subkeys"
+reset_state
+echo "backup of $master without subkeys" > "$keys_dir/master-and-subkeys.asc"
+echo "backup of $master" > "$keys_dir/master-and-subkeys-20261201T000000Z.asc"
+: > "$keys_dir/master-and-subkeys-20270101T000000Z.asc"
+output="$(sca security_key openpgp_key to_card "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "to_card with the subkeys in master-and-subkeys-<time>.asc: $output"
+grep -q -- "--show-keys --with-colons $keys_dir/master-and-subkeys-20261201T000000Z.asc" "$HOME/calls" \
+  || fail "to_card does not check the newest non-empty master-and-subkeys-<time>.asc: $(grep -- --show-keys "$HOME/calls")"
+# a backup of the master key alone, as before a rotate, is refused too
+reset_state
+echo "backup of $master without subkeys" > "$keys_dir/master-and-subkeys.asc"
+assert_fails sca security_key openpgp_key to_card "${secret_opts[@]}"
+
 # --- the card: another serial, more than one key, no ykman, no card
 reset_state
 output="$(sca security_key openpgp_key to_card --device 87654321 "${secret_opts[@]}" 2>&1)" && fail "to_card exits 0 for another card"
@@ -782,6 +1153,37 @@ assert_eq 0 "$?" "--from-backup without secret files: $output"
 grep -q -- "--pinentry-mode" "$HOME/calls" && fail "--from-backup without secret files uses loopback mode"
 assert_tmp_gone "--from-backup without secret files"
 
+# --- after a rotate: the newest subkeys-<time>.asc, before subkeys.asc and
+# the master-and-subkeys files; empty files are skipped
+reset_backup_state
+keys_dir="$HOME/.sca/keys/openpgp/$master"
+for file in subkeys-20260101T000000Z.asc subkeys-20261201T000000Z.asc master-and-subkeys-20270101T000000Z.asc; do
+  echo "backup of $master" > "$keys_dir/$file"
+done
+: > "$keys_dir/subkeys-20261202T000000Z.asc"
+before="$(snapshot)"
+output="$(from_backup --device 12345678 "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "--from-backup after a rotate: $output"
+assert_eq "gpg --batch --pinentry-mode loopback --passphrase-file $HOME/secrets/passphrase --import $keys_dir/subkeys-20261201T000000Z.asc" \
+  "$(grep -- --import "$HOME/calls")" "--from-backup imports the newest subkeys-<time>.asc"
+assert_eq "$before" "$(snapshot)" "the user's GNUPGHOME and the backup after --from-backup, rotated"
+assert_tmp_gone "--from-backup, rotated"
+# master-and-subkeys-<time>.asc before master-and-subkeys.asc
+reset_backup_state
+rm "$keys_dir/subkeys.asc"
+echo "backup of $master" > "$keys_dir/master-and-subkeys-20261201T000000Z.asc"
+output="$(from_backup --device 12345678 "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "--from-backup with master-and-subkeys-<time>.asc: $output"
+grep -q -- "--import $keys_dir/master-and-subkeys-20261201T000000Z.asc" "$HOME/calls" \
+  || fail "--from-backup does not prefer master-and-subkeys-<time>.asc: $(grep -- --import "$HOME/calls")"
+# a folder with only timestamped files is found without --fingerprint
+reset_backup_state
+mv "$keys_dir/subkeys.asc" "$keys_dir/subkeys-20261201T000000Z.asc"
+rm "$keys_dir/master-and-subkeys.asc"
+output="$(from_backup --device 12345678 "${secret_opts[@]}" 2>&1)"
+assert_eq 0 "$?" "--from-backup with only subkeys-<time>.asc: $output"
+grep -q -- "--import $keys_dir/subkeys-20261201T000000Z.asc" "$HOME/calls" || fail "--from-backup does not find subkeys-<time>.asc"
+
 # --- a missing or wrong backup: an error, and nothing imported or created
 for case in no-folder no-files two-folders mismatch two-keys none; do
   reset_backup_state
@@ -905,6 +1307,183 @@ output="$(PATH="$nopath" sca security_key openpgp_key to_card 2>&1)" && fail "to
 output="$(PATH="$nopath" sca security_key openpgp_key create --name A --email a@example.org 2>&1)" && fail "create exits 0 without gpg"
 [[ "$output" == *"gpg not found"*"sca install --openpgp"* ]] || fail "create, missing gpg message: $output"
 export -f gpg
+
+################################################################################
+# use_card --import and --fetch, with the real gpg in a throwaway GNUPGHOME.
+# only --card-status and --fetch-keys are stubbed: the card from
+# $HOME/device/card_status, the download from $HOME/device/fetched.asc
+assert_fails sca security_key openpgp_key use_card --import "$HOME/x" --fetch
+output="$(sca security_key openpgp_key use_card --import "$HOME/x" --fetch 2>&1)"
+[[ "$output" == *"either --import FILE or --fetch"* ]] || fail "use_card --import --fetch message: $output"
+output="$(sca security_key openpgp_key use_card --import "$HOME/no-such.asc" 2>&1)" && fail "use_card --import a missing file exits 0"
+[[ "$output" == *"'$HOME/no-such.asc' is not a readable file"* ]] || fail "use_card --import a missing file: $output"
+: > "$HOME/empty.asc"
+output="$(sca security_key openpgp_key use_card --import "$HOME/empty.asc" 2>&1)" && fail "use_card --import an empty file exits 0"
+[[ "$output" == *"'$HOME/empty.asc' is empty"* ]] || fail "use_card --import an empty file: $output"
+assert_fails sca security_key openpgp_key use_card --import
+
+if ! real_gpg="$(type -P gpg)" || ! type -P gpgconf >/dev/null; then
+  echo "  skip: gpg is not installed, so use_card --import and --fetch are not tested"
+else
+  keys_home="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  user_home="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$keys_home" "$user_home")
+  # make_key UID - a key without passphrase, with [S], [E] and [A] subkeys, in
+  # keys_home; prints its fingerprint
+  make_key() {
+    local fpr usage
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+      --quick-generate-key "$1" ed25519 cert never 2>/dev/null || return 1
+    fpr="$(GNUPGHOME="$keys_home" "$real_gpg" --batch --with-colons -k "$1" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    for usage in sign auth; do
+      GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+        --quick-add-key "$fpr" ed25519 "$usage" 1y 2>/dev/null || return 1
+    done
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --pinentry-mode loopback --passphrase '' \
+      --quick-add-key "$fpr" cv25519 encr 1y 2>/dev/null || return 1
+    printf '%s\n' "$fpr"
+  }
+  # card_subkey FPR CAP - the fingerprint of the key's subkey with CAP (s, e, a)
+  card_subkey() {
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --with-colons -k "$1" | awk -F: -v cap="$2" '
+      $1 == "sub" { want = ($12 == cap); next }
+      $1 == "fpr" && want { print $10; exit }'
+  }
+  mine="$(make_key "Card Owner <owner@example.org>")" || fail "use_card --import: making the test key"
+  theirs="$(make_key "Someone Else <else@example.org>")" || fail "use_card --import: making the other key"
+  export_key() {
+    GNUPGHOME="$keys_home" "$real_gpg" --batch --armor --pinentry-mode loopback --passphrase '' "$@" 2>/dev/null
+  }
+  export_key --export "$mine" > "$HOME/public.asc"
+  export_key --export "$theirs" > "$HOME/theirs.asc"
+  export_key --export "$mine" "$theirs" > "$HOME/both.asc"
+  export_key --export-secret-keys "$mine" > "$HOME/secret.asc"
+  export_key --export-secret-subkeys "$mine" > "$HOME/subkeys.asc"
+  card_s="$(card_subkey "$mine" s)"
+  card_e="$(card_subkey "$mine" e)"
+  card_a="$(card_subkey "$mine" a)"
+  export real_gpg
+
+  # shellcheck disable=SC2317
+  gpg() {
+    echo "${GNUPGHOME:-} gpg $*" >> "$HOME/calls"
+    case "$*" in
+      *--card-status* ) cat "$HOME/device/card_status" ;;
+      *--fetch-keys* )
+        [ -f "$HOME/device/fetched.asc" ] || { echo "gpg: error retrieving '${*: -1}': No data" >&2; return 2; }
+        "$real_gpg" --batch --import "$HOME/device/fetched.asc"
+        ;;
+      * ) "$real_gpg" "$@" ;;
+    esac
+  }
+  # shellcheck disable=SC2317
+  gpgconf() {
+    echo "${GNUPGHOME:-} gpgconf $*" >> "$HOME/calls"
+    command gpgconf "$@"
+  }
+  export -f gpg gpgconf
+  export GNUPGHOME="$user_home"
+
+  # reset_import [URL] - an empty keyring, the card with the subkeys of
+  # $mine, and the URL on the card (as gpg escapes it)
+  reset_import() {
+    reset_state
+    gpgconf --kill all >/dev/null 2>&1
+    rm -rf "${user_home:?}"/*
+    sed -i "s/^fpr:.*/fpr:$card_s:$card_e:$card_a:/" "$HOME/device/card_status"
+    echo "url:${1:-}:" >> "$HOME/device/card_status"
+  }
+  # the keyring and the trust, to compare before and after a refusal
+  keyring() {
+    "$real_gpg" --batch --with-colons -k 2>/dev/null | grep -v '^tru:'
+    "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -v '^#'
+  }
+  # temp_homes - the temporary GNUPGHOMEs a --fetch used, if they still exist
+  temp_homes() {
+    awk '/ gpg .*--fetch-keys/ { print $1 }' "$HOME/calls" | while read -r dir; do
+      [ -n "$dir" ] && [ -e "$dir" ] && echo "$dir"
+    done
+  }
+
+  # --- --import with the matching key: imported, ultimate trust, learned
+  reset_import
+  output="$(sca -d security_key openpgp_key use_card --device 12345678 --import "$HOME/public.asc" 2>&1)"
+  assert_eq 0 "$?" "use_card --import exit code: $output"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -qx "$mine:6:" \
+    || fail "use_card --import does not set ultimate trust: $("$real_gpg" --batch --export-ownertrust 2>&1)"
+  assert_eq 1 "$("$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -vc '^#')" "use_card --import trusts one key only"
+  assert_file_exists "$HOME/device/learned" "use_card --import does not learn the card"
+  [[ "$output" == *"imported the public key $mine from '$HOME/public.asc'"*"ultimate"*"card 12345678 for the key $mine"*"[S] $card_s"* ]] \
+    || fail "use_card --import output: $output"
+  grep -q -- "--edit-key\|--card-edit\|set-touch\|--pinentry" "$HOME/calls" && fail "use_card --import changes the card or asks a secret: $(cat "$HOME/calls")"
+  "$real_gpg" --batch -K 2>/dev/null | grep -q . && fail "use_card --import imports a secret key"
+  grep -q "BEGIN PGP" "$HOME/.sca/log" && fail "use_card --import logs the key"
+  # again: nothing changes, and the trust stays
+  sca security_key openpgp_key use_card --import "$HOME/public.asc" >/dev/null 2>&1 || fail "use_card --import a second time"
+  assert_eq "$mine:6:" "$("$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -v '^#')" "trust after a second --import"
+  # without --import or --fetch the trust is never set
+  reset_import
+  "$real_gpg" --batch --import "$HOME/public.asc" 2>/dev/null
+  sca security_key openpgp_key use_card >/dev/null 2>&1 || fail "use_card with the key imported by hand"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -q "$mine" && fail "use_card without --import sets the trust"
+
+  # --- refused files: the keyring and the trust stay as they were
+  for case in theirs both secret subkeys garbage partial; do
+    reset_import
+    "$real_gpg" --batch --import "$HOME/theirs.asc" 2>/dev/null
+    file="$HOME/$case.asc"
+    case "$case" in
+      theirs ) expected="does not hold the card 12345678's key(s) [S] $card_s [E] $card_e [A] $card_a as subkeys" ;;
+      both ) expected="holds 2 primary keys, not one" ;;
+      secret|subkeys ) expected="holds a secret key" ;;
+      garbage ) echo "not a key" > "$file"; expected="holds no OpenPGP key" ;;
+      # the [E] slot holds a key of someone else
+      partial )
+        file="$HOME/public.asc"
+        sed -i "s/^fpr:.*/fpr:$card_s:$(card_subkey "$theirs" e):$card_a:/" "$HOME/device/card_status"
+        expected="does not hold the card 12345678's key(s) [E]"
+        ;;
+    esac
+    before="$(keyring)"
+    output="$(sca security_key openpgp_key use_card --import "$file" 2>&1)" && fail "use_card --import $case exits 0"
+    # shellcheck disable=SC2053
+    [[ "$output" == *"$expected"* ]] || fail "use_card --import $case message: $output"
+    assert_eq "$before" "$(keyring)" "use_card --import $case changes the keyring or the trust"
+    grep -q "learn --force" "$HOME/calls" && fail "use_card --import $case learns the card"
+  done
+
+  # --- --fetch: from the card's URL, through a temporary GNUPGHOME
+  reset_import 'https\x3a//example.org/key.asc'
+  cp "$HOME/public.asc" "$HOME/device/fetched.asc"
+  output="$(sca -d security_key openpgp_key use_card --fetch 2>&1)"
+  assert_eq 0 "$?" "use_card --fetch exit code: $output"
+  grep -q -- "--fetch-keys https://example.org/key.asc$" "$HOME/calls" || fail "use_card --fetch URL: $(grep fetch-keys "$HOME/calls")"
+  grep " gpg .*--fetch-keys" "$HOME/calls" | grep -q "^$user_home " && fail "use_card --fetch fetches into the user's keyring"
+  "$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -qx "$mine:6:" || fail "use_card --fetch does not set ultimate trust"
+  [[ "$output" == *"from 'https://example.org/key.asc'"* ]] || fail "use_card --fetch output: $output"
+  assert_eq "" "$(temp_homes)" "use_card --fetch leaves its temporary GNUPGHOME"
+  # the fetched key doesn't match the card
+  reset_import 'https\x3a//example.org/key.asc'
+  "$real_gpg" --batch --import "$HOME/theirs.asc" 2>/dev/null
+  cp "$HOME/theirs.asc" "$HOME/device/fetched.asc"
+  before="$(keyring)"
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch of another key exits 0"
+  [[ "$output" == *"in 'https://example.org/key.asc' does not hold the card"* ]] || fail "use_card --fetch of another key: $output"
+  assert_eq "$before" "$(keyring)" "use_card --fetch of another key changes the keyring or the trust"
+  assert_eq "" "$(temp_homes)" "use_card --fetch of another key leaves its temporary GNUPGHOME"
+  # the fetch fails
+  reset_import 'https\x3a//example.org/key.asc'
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch, failed download, exits 0"
+  [[ "$output" == *"could not fetch the public key from 'https://example.org/key.asc'"* ]] || fail "use_card --fetch, failed download: $output"
+  assert_eq "" "$(temp_homes)" "use_card --fetch, failed download, leaves its temporary GNUPGHOME"
+  "$real_gpg" --batch -k 2>/dev/null | grep -q . && fail "use_card --fetch, failed download, imports something"
+  # no URL on the card
+  reset_import
+  output="$(sca security_key openpgp_key use_card --fetch 2>&1)" && fail "use_card --fetch without a URL exits 0"
+  [[ "$output" == *"the card 12345678 has no URL"*"--import public.asc"* ]] || fail "use_card --fetch without a URL: $output"
+  grep -q -- "--fetch-keys" "$HOME/calls" && fail "use_card --fetch without a URL fetches"
+  gpgconf --kill all >/dev/null 2>&1
+fi
 
 [ ! -e "$config_file" ] || fail "openpgp_key creates a sca config"
 test_done

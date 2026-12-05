@@ -1,0 +1,25 @@
+The security key change_pin command changes the PIV pin of a YubiKey to one
+you choose, and keeps sca's pin files in step with the key.
+
+The current pin is read from the entity's pin file, or asked for on the
+terminal when there is none. The new pin is asked for twice on the terminal,
+or read from --new-pin-file. It must be 6 to 8 printable characters with no
+spaces, and is checked before the key is touched.
+
+The pin tries left are read first: with one or none left nothing is tried, and
+the command points to unblock_pin. The current pin is tried once only; if the
+key refuses it, every pin file is left as it was. Once the key has taken the
+new pin, it is written to the pin file (mode 0600).
+
+The pin belongs to the key, not to the entity: other entities configured with
+the same security_key_id whose pin file held the old pin get the new pin too.
+Pin files with another value are left alone and named in a warning.
+
+With --no-pin-file the entity's pin file is removed instead, so the pin is
+typed each time it is needed. This is refused for ca and subca, which sign
+with the pin from their file.
+
+Every key of an entity shares its one pin file, so --device naming a backup
+key (a serial other than the entity's security_key_id) is refused with nothing
+changed: change the configured key first, then set the same pin on each
+backup with 'sca security_key unblock_pin --device SERIAL <entity>'.
