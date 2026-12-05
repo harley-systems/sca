@@ -103,8 +103,8 @@ assert_quiet() {
 
 # a software ca, subca and user, then the user moved onto the (stubbed) key:
 # its key file stays, to be uploaded
-for args in "config create all" "config set ca test Test" "config set subca ops Aharon Haravon Aharon A.H." \
-  "config set user alice Aharon Haravon Aharon A.H." "config set ca use_security_key false" \
+for args in "config create all" "config set ca test Test" "config set subca ops Ops Admin Ops O.A." \
+  "config set user alice Alice Smith Alice A.S." "config set ca use_security_key false" \
   "config set subca use_security_key false" "config set user use_security_key false" \
   "create key ca" "create csr ca" "create crt ca" "create key subca" "create csr subca" \
   "approve subca" "create key user" "create csr user" "approve user" \

@@ -58,10 +58,10 @@ openssl_mode() { echo "$1" > "${openssl_mode_file}"; }
 
 step config create all
 step config set ca test "Test Inc"
-step config set subca ops Aharon Haravon Aharon A.H.
+step config set subca ops Ops Admin Ops O.A.
 
-private="${HOME}/.sca/keys/test/ops/users/aharon/private"
-key="${private}/test-ops-aharon-key.pem"
+private="${HOME}/.sca/keys/test/ops/users/example-user/private"
+key="${private}/test-ops-example-user-key.pem"
 
 # check_failed CASE - the last run stopped on a failed key generation
 check_failed() {
@@ -94,7 +94,7 @@ old_key=$(cat "${key}")
 openssl_mode fail
 run_sca create key --force user
 check_failed "--force"
-bak=$(find "${private}" -maxdepth 1 -name 'test-ops-aharon-key.pem.*.bak')
+bak=$(find "${private}" -maxdepth 1 -name 'test-ops-example-user-key.pem.*.bak')
 assert_eq 1 "$(grep -c . <<<"${bak}")" "--force: number of key backups"
 assert_eq "${old_key}" "$(cat "${bak}" 2>/dev/null)" "--force: backup holds the old key"
 [[ "${err}" == *"the previous key is kept in ${bak}"* ]] \
@@ -103,7 +103,7 @@ assert_eq "${old_key}" "$(cat "${bak}" 2>/dev/null)" "--force: backup holds the 
 # --- an entity on a yubikey: nothing is uploaded after a failed generation
 step config set user use_security_key true
 step config set user security_key_type yubikey
-echo "dummy management key" > "${private}/test-ops-aharon-yubikey-key.txt"
+echo "dummy management key" > "${private}/test-ops-example-user-yubikey-key.txt"
 openssl_mode fail
 run_sca create key user
 check_failed "yubikey"

@@ -56,7 +56,7 @@ for entity in ca subca service host user; do
   step config set "${entity}" use_security_key false
 done
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Ops Admin Ops O.A.
 step config set service service web
 step config set host host www
 step config set user alice Alice Smith Alice AS

@@ -143,6 +143,9 @@ test_isolate_demo() {
   export user_use_security_key=false
   export host_use_security_key=false
   export service_use_security_key=false
+  # check_service_crt runs in a subshell of its own and finds the demo's files
+  # by the demo identity init demo used
+  init_demo_identity
   # init demo persists "config set" into the config file, so give it a copy
   if [ -f "${config_file}" ]; then
     cp "${config_file}" "${test_folder}sca.config"

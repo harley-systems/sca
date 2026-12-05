@@ -1,2 +1,5 @@
 The configuration create command is used for creating the initial sca
 configuration.
+A fresh configuration names a placeholder ca, subca and user ('example',
+'example-subca', 'example-user'): create csr and request refuse to issue a
+certificate until you set your own with sca config set.

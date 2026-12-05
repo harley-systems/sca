@@ -92,7 +92,7 @@ run_chain() {
   echo "== ca_algo=${algo}: config"
   step config config create all
   step config config set ca test "Test Inc"
-  step config config set subca ops Aharon Haravon Aharon A.H.
+  step config config set subca ops Ops Admin Ops O.A.
   step config config set service service web
   step config config set ca algo "${algo}"
   local entity

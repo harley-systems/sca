@@ -63,7 +63,7 @@ key_type() {
 
 step config create all
 step config set ca test "Test Inc"
-step config set subca ops Aharon Haravon Aharon A.H.
+step config set subca ops Ops Admin Ops O.A.
 step config set service service web
 step config set ca use_security_key false
 step config set subca use_security_key false
@@ -162,8 +162,8 @@ assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
 
 # a default user key is ec p-256: --format pkcs1 is refused before anything
 # is created, and the unchanged user_bits is ignored with a warning
-user_dir="${keys}/ops/users/aharon"
-user_key="${user_dir}/private/test-ops-aharon-key.pem"
+user_dir="${keys}/ops/users/example-user"
+user_key="${user_dir}/private/test-ops-example-user-key.pem"
 refused "pkcs1 is an RSA-only format; 'ec-p256' keys" create key --format pkcs1 user
 [ -e "${user_dir}" ] && fail "a refused create key left ${user_dir} behind"
 output="$(run_sca create key user 2>&1)" || fail "sca create key user failed: ${output}"
@@ -205,7 +205,7 @@ grep -q "NIST CURVE: P-384" <<< "$(openssl pkey -in "${host_key}" -noout -text)"
 if [ "${have_ml_dsa}" = true ]; then
   step config create --recreate all
   step config set ca pq "PQ Inc"
-  step config set subca ops Aharon Haravon Aharon A.H.
+  step config set subca ops Ops Admin Ops O.A.
   step config set service service web
   step config set ca use_security_key false
   step config set subca use_security_key false

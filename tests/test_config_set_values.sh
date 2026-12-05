@@ -38,7 +38,7 @@ assert_sourced() {
 step config create all
 assert_succeeds bash -n "${config}"
 # the shipped default holds a space too
-assert_sourced caps_name "Harley Systems"
+assert_sourced caps_name "Example Org"
 
 # a value with every character that used to break: two spaces, $(...),
 # backticks, / & \ ' " and a glob
@@ -46,7 +46,7 @@ nasty="a\$(touch \"${HOME}/pwned\")\`touch \"${HOME}/pwned2\"\`/&'\"\\*  b"
 
 # key-value form
 step config set ca caps_name "Test Inc"
-assert_eq '"harley" "Test Inc"' "$(run_sca config get ca)" "config get ca (key-value)"
+assert_eq '"example" "Test Inc"' "$(run_sca config get ca)" "config get ca (key-value)"
 assert_sourced caps_name "Test Inc"
 
 # positional form

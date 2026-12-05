@@ -87,7 +87,7 @@ assert_succeeds sca config create all
 export ykcs11_module="$HOME/lib/libykcs11.so"
 mkdir -p "$HOME/lib"
 : > "$ykcs11_module"
-pin_file="$HOME/.sca/keys/harley/aharon/users/aharon/private/harley-aharon-aharon-yubikey-pin.txt"
+pin_file="$HOME/.sca/keys/example/example-subca/users/example-user/private/example-example-subca-example-user-yubikey-pin.txt"
 pin=246810
 
 # one key, 1111, with an ECC P-256 key in 9a (user) and 83 (host), and the PIN

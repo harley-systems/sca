@@ -490,7 +490,7 @@ sca create pub_ssh subca
 sca create ssh_crt user
 
 # certify a host key for a week, under two names
-sca create ssh_crt --validity +1w --principals black.harley.systems,black host
+sca create ssh_crt --validity +1w --principals black.mycompany.com,black host
 
 # certify a FIDO2 key made with ssh-keygen -t ed25519-sk
 sca create ssh_crt --pub ~/.ssh/id_ed25519_sk.pub user

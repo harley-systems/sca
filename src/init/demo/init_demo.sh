@@ -36,6 +36,7 @@ init_demo() {
   export user_use_security_key=false
   export host_use_security_key=false
   export service_use_security_key=false
+  init_demo_identity
   config_resolve
   local test_folder_data=${1:-$demo_folder}
   test_folder_data="$(cd "$(dirname "$test_folder_data")"; pwd)/$(basename "$test_folder_data")"/
@@ -78,16 +79,17 @@ init_demo() {
   mapfile -d '' -t old_ca_config < <(config_get_values ca)
 
   log_detailed "init_demo: old_ca_config ${old_ca_config[*]@Q}"
-  config set ca test TestInc
+  # for this run only: config set would save them into the user's sca.config
+  config_set_temporarily ca test TestInc
   config save "${test_folder_data}ca-$name-sca.config"
-  config set ca "${old_ca_config[@]}"
+  config_set_temporarily ca "${old_ca_config[@]}"
 
   # ---------------------
   # create subca requests
   # ---------------------
   log_detailed "init_demo: creating subca requests..."
   init_demo_switch_to "subca" "$test_folder_data"
-  # save harley-subca configuration
+  # save the demo subca configuration
   config save "${test_folder_data}subca-$subca-sca.config"
   # create subca request without parameters
   request subca
@@ -98,10 +100,10 @@ init_demo() {
   local -a old_subca_config=()
   mapfile -d '' -t old_subca_config < <(config_get_values subca)
   log_detailed "init_demo: old_subca_config ${old_subca_config[*]@Q}"
-  config set subca daniel Daniel Korac Vladimir D.K.
+  config_set_temporarily subca daniel Daniel Korac Vladimir D.K.
   log_detailed "init_demo: saving config file for daniel ${test_folder_data}subca-$subca-sca.config"
   config save "${test_folder_data}subca-$subca-sca.config"
-  config set subca "${old_subca_config[@]}"
+  config_set_temporarily subca "${old_subca_config[@]}"
   log_detailed "init_demo: current subca ${subca}"
 
   # ------------------------
@@ -224,6 +226,27 @@ init_demo_help() {
 @@@HELP@@@
 
 SCA_HELP
+}
+################################################################################
+# give the demo an identity of its own. a fresh config holds placeholders that
+# create csr refuses (src/common/placeholder.sh), and the demo must not issue
+# certificates in the name of the user's own ca. the conventions only fall back
+# to the *_default values when these are empty, so the identity survives every
+# config resolve.
+init_demo_identity() {
+  export name=demo
+  export caps_name="SCA Demo"
+  export domain=.example
+  export subca=demo-subca
+  export subca_name=Demo
+  export subca_surname=Signer
+  export subca_given_name=Demo
+  export subca_initials=D.S.
+  export user=demo-user
+  export user_name=Demo
+  export user_surname=Holder
+  export user_given_name=Demo
+  export user_initials=D.H.
 }
 ################################################################################
 # utility function for demo initialization for switching the user/entity context

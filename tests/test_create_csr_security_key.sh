@@ -75,6 +75,7 @@ assert_contains() {
 mkdir -p "${HOME}/tmp"
 sca config create all >/dev/null 2>&1 || fail "config create all"
 sca config set ca test "Test Inc" >/dev/null 2>&1 || fail "config set ca"
+sca config set user alice Alice Smith Alice A.S. >/dev/null 2>&1 || fail "config set user"
 sed -i -e "s|^export ykcs11_module_default=.*|export ykcs11_module_default=${fake_module}|" \
   -e "s|^export opensc_pkcs11_module_default=.*|export opensc_pkcs11_module_default=${fake_opensc_module}|" "${config}"
 grep -qx "export ykcs11_module_default=${fake_module}" "${config}" \
