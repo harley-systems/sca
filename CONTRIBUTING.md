@@ -166,7 +166,8 @@ That's it! The macros will automatically generate the help and build rules for y
 
 - Run `make docs` to regenerate the command reference (`docs/commands.md` and
   `docs/commands/<command>.md`) from the help files, and commit the result.
-  `make docs-check` fails when the committed reference is stale
+  `make docs-check` fails when the reference in the working tree differs from
+  what `make docs` generates
 - For a new top-level command, add a row to the Commands table in `README.md`
   and a line to `src/help/syntax.txt`. `make docs-check` fails, naming the
   command, while either is missing a command or lists one that doesn't exist
@@ -551,7 +552,8 @@ a reviewed change that records how the new image was checked:
 
 - The command reference (`docs/commands.md`, `docs/commands/`) is generated from
   the help files: don't edit it by hand. Change `src/**/help/*`, then run
-  `make docs` and commit the result (`make docs-check` tells you if you forgot)
+  `make docs` and commit the result (`make docs-check` fails when the reference
+  in the working tree differs from what `make docs` generates)
 - Update the Claude Code skill (`.claude/skills/sca-cskill/`) to reflect command changes
 - Add examples for new features
 - Keep the README.md current. Its Commands table must name every command
