@@ -459,15 +459,10 @@ fixture) exit 125 with the message on stderr. One run per slot at a time.
 
 A test is a bash script under `tests/hw/`, run as `bash /src/tests/hw/<name>.sh` with `/src` as the working
 directory. `tests/hw/lib.sh` has helpers (`yk` runs `ykman` against the test key, `make_key`, `sign`,
-<<<<<<< HEAD
-`fail`). The container has `ykman`, `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl` with
-the pkcs11 engine, `p11tool`, `hexdump`, `make` and `python3`, no network, and these:
-=======
 `fail`, `skip`, `exec_dir NAME` makes and prints a folder under `/state` that can hold scripts to run, and
 `build_sca` builds sca in one and defines `sca` to run it, with the copy in `SCA_BUILD`). The container has `ykman`,
 `yubico-piv-tool`, `ykcs11`, `opensc` (`pkcs11-tool`), `openssl`, `ssh-keygen` (`openssh-client`), GnuPG (`gpg`,
 `gpgconf`, `gpg-connect-agent`, `scdaemon`), `git`, `make` and `python3`, no network, and these:
->>>>>>> origin/main
 
 | | |
 |---|---|
