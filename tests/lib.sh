@@ -92,6 +92,27 @@ fence_commands() {
   ' "$1"
 }
 
+# path_without TOOL DIR - fill the empty folder DIR with links to every
+# command on PATH except TOOL, so PATH="DIR" hides TOOL from sca. fails when
+# a link can't be made or TOOL is still found
+path_without() {
+  local tool=$1 bin=$2 built=true dir cmd name
+  local -a path_dirs
+  IFS=: read -ra path_dirs <<< "${PATH}"
+  for dir in "${path_dirs[@]}"; do
+    [ -d "${dir}" ] || continue
+    for cmd in "${dir}"/*; do
+      name="$(basename "${cmd}")"
+      [ "${name}" = "${tool}" ] && continue
+      if [ ! -x "${cmd}" ] || [ -d "${cmd}" ] || [ -e "${bin}/${name}" ]; then
+        continue
+      fi
+      ln -s "${cmd}" "${bin}/${name}" 2> /dev/null || built=false
+    done
+  done
+  [ "${built}" = true ] && ! PATH="${bin}" command -v "${tool}" > /dev/null
+}
+
 # the subcommands each dispatcher accepts, read from its source, for tests
 # that must cover every subcommand without a typed list
 src_dir="$(dirname "${tests_dir}")/src"

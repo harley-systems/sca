@@ -82,15 +82,30 @@ display() {
           error "the security document is not available." 1
         else
           local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
+          local entity_pub_file=$(eval echo \$${entity}_pub_file)
+          local no_ssh_form_reason=""
           if [ $entity_use_security_key = false ]; then
-            error "the security document is not available." 1
+            # a public key that has no ssh form gets the reason, not the
+            # generic message
+            if [ "$document_type" = "pub_ssh" ] && [ -f "$entity_pub_file" ]; then
+              no_ssh_form_reason=$(create_pub_ssh_no_ssh_form_reason "$entity_pub_file")
+            fi
+            [ -n "$no_ssh_form_reason" ] || error "the security document is not available." 1
           else
             # create pub_ssh and in turn pub and crt files in file system
             if [ "$document_type" = "pub" ]; then
               create_pub $entity
             else
               create_pub_ssh $entity
+              if [ ! -f "${entity_document_file}" ]; then
+                no_ssh_form_reason=$(create_pub_ssh_no_ssh_form_reason "$entity_pub_file")
+                [ -n "$no_ssh_form_reason" ] || no_ssh_form_reason="this system's "\
+"ssh-keygen can't convert the key in '$entity_pub_file'"
+              fi
             fi
+          fi
+          if [ -n "$no_ssh_form_reason" ]; then
+            error "display pub_ssh: no OpenSSH public key for ${entity}: ${no_ssh_form_reason}" 1
           fi
         fi
       fi

@@ -64,17 +64,16 @@ the entity is not stored on secure key. please, check the configuration." 1
       create_pub "$entity"
     fi
   fi
-  # openssh has no key type for post-quantum signature keys, so there is no
-  # ssh form to write
-  if openssl pkey -pubin -in "$entity_pub_file" -noout -text 2>/dev/null | grep -q "ML-DSA"; then
-    >&2 echo "note: no ssh public key for '$entity': OpenSSH has no key type for ML-DSA keys."
-    log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh form)"
-    return 0
-  fi
-  if ! command -v ssh-keygen > /dev/null; then
-    >&2 echo "warning: no ssh public key for '$entity': ssh-keygen is not installed "\
+  local no_ssh_form_reason
+  no_ssh_form_reason=$(create_pub_ssh_no_ssh_form_reason "$entity_pub_file")
+  if [ -n "$no_ssh_form_reason" ]; then
+    if [[ "$no_ssh_form_reason" == ssh-keygen* ]]; then
+      >&2 echo "warning: no ssh public key for '$entity': ssh-keygen is not installed "\
 "(package openssh-client; 'sca install' installs it)."
-    log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh-keygen)"
+    else
+      >&2 echo "note: no ssh public key for '$entity': OpenSSH has no key type for ML-DSA keys."
+    fi
+    log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh form: ${no_ssh_form_reason})"
     return 0
   fi
   # ssh-keygen writes to a temporary file that is moved into place only when
@@ -96,6 +95,24 @@ the entity is not stored on secure key. please, check the configuration." 1
   fi
 
   log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}')"
+}
+################################################################################
+# print why no ssh public key can be made from a public key file, or nothing
+# when a conversion with ssh-keygen can be tried
+#
+# parameters
+#   pub_file
+#     the public key in pkcs8 form in a pem file
+#
+create_pub_ssh_no_ssh_form_reason() {
+  local pub_file=$1
+  # openssh has no key type for post-quantum signature keys, so there is no
+  # ssh form to write
+  if openssl pkey -pubin -in "$pub_file" -noout -text 2>/dev/null | grep -q "ML-DSA"; then
+    echo "the key algorithm (ML-DSA) has no OpenSSH form"
+  elif ! command -v ssh-keygen > /dev/null; then
+    echo "ssh-keygen was not found (package openssh-client; 'sca install' installs it)"
+  fi
 }
 create_pub_ssh_help() {
   cat <<'SCA_HELP'
