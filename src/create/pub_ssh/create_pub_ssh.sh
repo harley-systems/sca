@@ -50,11 +50,16 @@ create_pub_ssh() {
       mv "$entity_pub_ssh_file" "$entity_pub_ssh_file.$RANDOM.bak"
     fi
   fi
+  # an empty public key is what an older sca left when openssl could not read
+  # the certificate: treated as missing, so it is made again or reported
+  if [ -f "$entity_pub_file" ] && ! [ -s "$entity_pub_file" ]; then
+    rm -f "$entity_pub_file"
+  fi
   if ! [ -f "$entity_pub_file" ]; then
     local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
     if [ $entity_use_security_key = false ]; then
-      error "create_pub_ssh: the entity public key not found in file-system and "\
-        "the entity is not stored on secure key. please, check the configuration." 1
+      error "create_pub_ssh: the entity public key not found in file-system and \
+the entity is not stored on secure key. please, check the configuration." 1
     else
       create_pub "$entity"
     fi
