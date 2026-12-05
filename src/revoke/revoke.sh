@@ -49,10 +49,7 @@ revoke() {
 
   # read the parameters
   local entity=$1
-
-  if [ -z "$entity" ]; then
-    error "revoke: entity argument is required. use sca revoke -h for help." 1
-  fi
+  common_require_entity revoke "$entity" subca user host service
 
   if [ -z "$sign_by_entity" ]; then
     [[ $entity == subca ]] && sign_by_entity=ca || sign_by_entity=subca

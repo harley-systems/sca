@@ -54,16 +54,8 @@ export_p12() {
   done
 
   local entity=$1
+  common_require_entity "export p12" "$entity" user host service
   log_detailed "export_p12: start (entity=${entity})"
-
-  # validate entity
-  case "$entity" in
-    user|host|service)
-      ;;
-    *)
-      error "invalid entity '$entity'. allowed values are 'user', 'host', 'service'." 1
-      ;;
-  esac
 
   # get entity files
   local entity_crt_file=$(eval echo \${${entity}_crt_file})

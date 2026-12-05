@@ -78,9 +78,14 @@ rejected() {
   assert_eq "${before_config}" "$(cat "${config}")" "sca.config after sca $*"
 }
 
-# bad_entity VALUE - the message for an entity sca doesn't know
+# bad_entity VALUE - the message for an entity sca doesn't know, or none
 bad_entity() {
-  echo "invalid value '$1' for entity. supported values are 'ca' 'subca' 'user' 'host' 'service'."
+  if [ -z "$1" ]; then
+    echo "sca create crt: entity is required."
+  else
+    echo "sca create crt: invalid entity '$1'. supported values are 'ca', 'subca', 'user', 'host' and 'service'."
+  fi
+  echo "use sca create crt -h for help."
 }
 # bad_signer VALUE - the message for a sign_by_entity that can't sign
 bad_signer() {

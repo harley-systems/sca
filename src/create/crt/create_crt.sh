@@ -45,6 +45,8 @@ create_crt() {
     esac
   done
   local entity="$1"
+  # check the entity before it reaches eval, a file or a security key
+  common_require_entity "create crt" "$entity"
 
   # resolve sign_by_entity
   local sign_by_entity="${2:-none}"
@@ -57,12 +59,8 @@ create_crt() {
       sign_by_entity="subca"
     fi
   fi
-  # check the arguments before they reach eval, a file or a security key:
-  # only these entities exist, and only the ca and the subca keys can sign
-  case "$entity" in
-    ca|subca|user|host|service) ;;
-    *) error "invalid value '${entity}' for entity. supported values are 'ca' 'subca' 'user' 'host' 'service'." 1 ;;
-  esac
+  # check the signer before it reaches eval, a file or a security key: only
+  # the ca and the subca keys can sign
   case "$sign_by_entity" in
     ca|subca) ;;
     *) error "invalid value '${sign_by_entity}' for sign_by_entity. supported values are 'ca' and 'subca'." 1 ;;

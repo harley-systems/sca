@@ -29,6 +29,7 @@ request() {
 
   local entity=$1
   local entity_id=$2
+  common_require_entity request "$entity"
   local -a old_entity=()
   # name this command in config set's errors
   local config_set_command=request

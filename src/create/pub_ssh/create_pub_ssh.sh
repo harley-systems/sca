@@ -32,6 +32,7 @@ create_pub_ssh() {
   done
 
   local entity=$1
+  common_require_entity "create pub_ssh" "$entity"
   log_detailed "create_pub_ssh: start (entity='${entity}', force='${force}')"
 
   local entity_pub_file=$(eval echo \${${entity}_pub_file})

@@ -49,6 +49,7 @@ create_key() {
     esac
   done
   local entity=$1
+  common_require_entity "create key" "$entity"
   log_detailed "create_key: start (entity='${entity}', force='${force}', format='${format}', device='${device}')"
   case "${format}" in
     ""|pkcs1|pkcs8 ) ;;

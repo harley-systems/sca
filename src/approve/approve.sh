@@ -56,6 +56,7 @@ approve() {
   # read the parameters
   local entity=$1
   local entity_id=$2
+  common_require_entity approve "$entity"
 
   if [ -z "$sign_by_entity" ]; then
     # if not provided with sign by entity, resolve it automatically according
