@@ -59,17 +59,25 @@ assert_help() {
   [[ "${output}" != *"doesn't"*"exist"* ]] \
     || fail "sca $* reports the missing config: ${output}"
 }
-for verb in create display export import init request security_key appliance \
-    approve revoke scrub_log config list completion install test; do
-  assert_help "${verb}" --help
+verbs=$(dispatcher_names sca verb "${src_dir}/sca.sh")
+[ -n "${verbs}" ] || fail "sca: no commands found in the case on \$verb in src/sca.sh"
+while IFS= read -r verb; do
+  [ -n "${verb}" ] && assert_help "${verb}" --help
+done <<< "${verbs}"
+for entry in "${dispatchers[@]}"; do
+  command=${entry%%:*}
+  variable=${entry#*:}
+  names=$(dispatcher_names "${command}" "${variable}")
+  if [ -z "${names}" ]; then
+    fail "${command}: no subcommands found in the case on \$${variable}"
+    continue
+  fi
+  while IFS= read -r name; do
+    [[ " ${dispatcher_excluded[*]} " == *" ${command}:${name} "* ]] && continue
+    assert_help "${command}" "${name}" -h
+    assert_help "${command}" "${name}" --help
+  done <<< "${names}"
 done
-for subcommand in change_pin fido2_credentials fido2_git fido2_init fido2_login fido2_reset fido2_ssh get_crt id info init openpgp_change_pin openpgp_git \
-    openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh \
-    unblock_pin upload verify wait_for; do
-  assert_help security_key "${subcommand}" -h
-  assert_help security_key "${subcommand}" --help
-done
-assert_help create crt -h
 [ ! -e "${config_file}" ] || fail "a help request creates a config"
 
 # completion only prints a script, so it works without a config. make deploy
