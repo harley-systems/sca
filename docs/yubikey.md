@@ -692,8 +692,9 @@ See [Start over on a YubiKey](#start-over-on-a-yubikey) for restoring the key
 file. A backup key gets the policy at its own
 `sca security_key upload --device SERIAL subca key` (see
 [Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)), so set
-it before that too. `sca security_key info` shows each slot's touch policy, to
-check the result.
+it before that too. To check the result,
+`ykman --device SERIAL piv keys info 9c` prints the slot's PIN policy and
+touch policy (YubiKey firmware 5.3 and later).
 
 Defaults in a new config:
 
