@@ -63,7 +63,7 @@ security_key_fido2_init() {
   log_detailed "$command: started (device='$device', change=$change, "\
 "new_pin_file='$new_pin_file', current_pin_file='$current_pin_file')"
   local serial
-  serial=$(security_key_fido2_init_select_device "$device") || exit $?
+  serial=$(security_key_ykman_select_device $command "$device") || exit $?
   # a Security Key series key often has no serial: then it is the only key,
   # and ykman finds it without --device
   local ykman_device=() key_name='the YubiKey'
@@ -134,29 +134,6 @@ security_key_fido2_init() {
   echo "FIDO2, and only 'ykman fido reset' unblocks it, which deletes every passkey"
   echo "and resident SSH key on the key."
   log_detailed "$command: finished (serial=$serial)"
-}
-################################################################################
-# prints the serial of the yubikey to act on, picked with
-# security_key_openpgp_select_device. one exception: when no key has a serial
-# ('ykman list --serials' lists none), no --device is given and 'ykman list'
-# shows exactly one device, prints nothing, and ykman is run without --device.
-# Security Key series keys, which are FIDO-only, often have no serial.
-#
-# parameters
-#   device - the serial asked for with --device, or empty
-security_key_fido2_init_select_device() {
-  local device="$1"
-  if [ -z "$device" ] && [ -z "$(ykman list --serials 2>/dev/null | awk 'NF')" ]; then
-    local devices
-    devices=$(ykman list 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
-    log_detailed "security_key_fido2_init_select_device: no serials, devices=$devices"
-    [ "$devices" -eq 1 ] && return 0
-    [ "$devices" -gt 1 ] && \
-      error "security_key_fido2_init: $devices YubiKeys without a serial are "\
-"plugged in, and none can be chosen with --device. leave exactly one plugged "\
-"in." 1
-  fi
-  security_key_openpgp_select_device security_key_fido2_init "$device"
 }
 ################################################################################
 # runs 'ykman fido info' and parses it into

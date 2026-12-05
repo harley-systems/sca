@@ -2,7 +2,10 @@
 # sca security_key info on the test key: it exits 0, prints the PIV heading
 # and then the key, OpenPGP, FIDO2 and OTP sections in that order, names the
 # key's serial, and leaves the OpenPGP and FIDO2 PIN retry counters as they
-# were. read-only: it changes nothing on the key, and nothing needs a touch.
+# were. then the same without yubico-piv-tool on PATH: the PIV section says
+# why it was not read, the key is picked with ykman, and the other sections
+# are the same. read-only: it changes nothing on the key, and nothing needs a
+# touch.
 # shellcheck source=tests/hw/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -38,17 +41,43 @@ echo "${before}"
 output="$(sca security_key info --device "${serial}" 2>&1)" || { echo "${output}"; fail "security_key info exited non-zero"; }
 echo "${output}"
 
-# the headings: a line followed by '=' of the same length
-headings="$(printf '%s\n' "${output}" | awk 'prev != "" && /^=+$/ && length($0) == length(prev) { print prev } { prev = $0 }')"
-expected="$(printf 'YubiKey PIV Slot Information\nYubiKey %s\nOpenPGP\nFIDO2\nOTP' "${serial}")"
-[ "${headings}" = "${expected}" ] || fail "headings: expected '${expected}', got '${headings}'"
-grep -q "^Serial:   ${serial}$" <<<"${output}" || fail "the key section does not name serial ${serial}"
-grep -q '^PIN tries left: user [0-9]*, reset code [0-9]*, admin [0-9]*$' <<<"${output}" \
-  || fail "no OpenPGP PIN tries line"
-grep -qE '^PIN: (set, [0-9]+ tries left|not set\.)' <<<"${output}" || fail "no FIDO2 PIN line"
-grep -qE '^Slot 1: (programmed|empty)$' <<<"${output}" || fail "no OTP slot 1 line"
-grep -qE '^Slot 2: (programmed|empty)$' <<<"${output}" || fail "no OTP slot 2 line"
-! grep -q 'could not read\|could not parse' <<<"${output}" || fail "a section could not be read or parsed"
+# the checks on the output of security_key info that hold with or without
+# PIV: the headings (a line followed by '=' of the same length) and the four
+# sections. $1 names the run in the messages
+check_sections() {
+  local run="$1" headings expected
+  headings="$(printf '%s\n' "${output}" | awk 'prev != "" && /^=+$/ && length($0) == length(prev) { print prev } { prev = $0 }')"
+  expected="$(printf 'YubiKey PIV Slot Information\nYubiKey %s\nOpenPGP\nFIDO2\nOTP' "${serial}")"
+  [ "${headings}" = "${expected}" ] || fail "${run}: headings: expected '${expected}', got '${headings}'"
+  grep -q "^Serial:   ${serial}$" <<<"${output}" || fail "${run}: the key section does not name serial ${serial}"
+  grep -q '^PIN tries left: user [0-9]*, reset code [0-9]*, admin [0-9]*$' <<<"${output}" \
+    || fail "${run}: no OpenPGP PIN tries line"
+  grep -qE '^PIN: (set, [0-9]+ tries left|not set\.)' <<<"${output}" || fail "${run}: no FIDO2 PIN line"
+  grep -qE '^Slot 1: (programmed|empty)$' <<<"${output}" || fail "${run}: no OTP slot 1 line"
+  grep -qE '^Slot 2: (programmed|empty)$' <<<"${output}" || fail "${run}: no OTP slot 2 line"
+  ! grep -q 'could not read\|could not parse' <<<"${output}" || fail "${run}: a section could not be read or parsed"
+}
+
+check_sections "with PIV"
+! grep -q '^PIV: not read:' <<<"${output}" || fail "with PIV: PIV was not read"
+
+# a PATH that finds every tool PATH finds, but yubico-piv-tool
+nopiv="$(exec_dir nopiv)" || exit 1
+IFS=: read -ra path_dirs <<<"${PATH}"
+for d in "${path_dirs[@]}"; do
+  for f in "${d}"/*; do
+    name="${f##*/}"
+    [ "${name}" = yubico-piv-tool ] && continue
+    [ -x "${f}" ] && [ ! -e "${nopiv}/${name}" ] && ln -s "${f}" "${nopiv}/${name}"
+  done
+done
+[ -z "$(PATH="${nopiv}" command -v yubico-piv-tool)" ] || fail "yubico-piv-tool is still on the PATH"
+
+output="$(PATH="${nopiv}" sca security_key info 2>&1)" || { echo "${output}"; fail "security_key info without yubico-piv-tool exited non-zero"; }
+echo "${output}"
+check_sections "without yubico-piv-tool"
+grep -q '^PIV: not read: yubico-piv-tool not found' <<<"${output}" \
+  || fail "without yubico-piv-tool: no 'PIV: not read: yubico-piv-tool not found' line"
 
 after="$(counters)"
 echo "counters after:"

@@ -21,5 +21,10 @@ openpgp_unblock_pin when the user PIN is blocked, fido2_init when no FIDO2
 PIN is set, or otp_chalresp setup when slot 2 is empty. An application that
 is disabled or not available on the key is reported as such.
 
-It asks for no PIN and changes nothing on the key. Without ykman, the extra
-sections are replaced by one line naming sca install --yubikey-support.
+It asks for no PIN and changes nothing on the key. Without ykman, only the
+PIV slots are shown, and one line names sca install --yubikey-support.
+Without the PIV tools (yubico-piv-tool, opensc-tool), or on a key that has no
+PIV interface the PIV tools can reach (a Security Key series key, or CCID
+turned off), the PIV section says why it was not read, the key is picked with
+ykman, and the other sections are still shown. It exits non-zero only when
+neither PC/SC nor ykman sees a key.

@@ -3,14 +3,21 @@
 # a section for the key and one each for OpenPGP, FIDO2 and OTP, read with
 # ykman info, openpgp info, fido info and otp info only, never anything that
 # takes a PIN; ykman 4, 5.0 to 5.5 and 5.6 layouts; the next-step hints; an
-# application that is disabled, not available or can't be read; and no ykman.
+# application that is disabled, not available or can't be read; no ykman;
+# and PIV that can't be read (no PIV tools, no PC/SC key, status fails), where
+# the key is picked with ykman, a key without a serial included, and only no
+# key seen by either check is an error.
 #
 # ykman, yubico-piv-tool, opensc-tool and the gpg tools are executable shims
 # first on PATH, each logging its argv: ykman to $HOME/device/argv.log, with
 # where its stdin comes from, and gpg, gpgconf and gpg-connect-agent to
 # $HOME/device/gpg.log, which must stay empty. ykman prints the files in
 # $HOME/device: info, openpgp, fido and otp; a fail_<file> file makes that
-# call fail.
+# call fail. ykman list and list --serials list the key, or the serials in
+# $HOME/device/serials when there is one; with a no_serial file the key has
+# no serial (a Security Key series key, read without --device), and with a
+# no_keys file ykman lists none. with a no_pcsc file opensc-tool lists no
+# reader.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -22,12 +29,28 @@ cat > "${shim_dir}/ykman" <<'EOF'
 #!/bin/bash
 D="$HOME/device"
 printf '%s < %s\n' "$(printf '%q ' ykman "$@")" "$(readlink /proc/$$/fd/0)" >> "$D/argv.log"
+case "$*" in
+  list )
+    [ -f "$D/no_keys" ] && exit 0
+    if [ -f "$D/no_serial" ]; then
+      echo "Security Key NFC by Yubico (5.7.4) [FIDO]"
+    elif [ -f "$D/serials" ]; then
+      while read -r s; do echo "YubiKey 5 NFC (5.7.4) [OTP+FIDO+CCID] Serial: $s"; done < "$D/serials"
+    else
+      echo "YubiKey 5 NFC (5.7.4) [OTP+FIDO+CCID] Serial: $(cat "$D/serial")"
+    fi
+    exit 0 ;;
+  "list --serials" )
+    [ -f "$D/no_keys" ] || [ -f "$D/no_serial" ] && exit 0
+    if [ -f "$D/serials" ]; then cat "$D/serials"; else cat "$D/serial"; fi
+    exit 0 ;;
+esac
 case "$1" in
   --reader ) printf 'Serial number: %s\n' "$(cat "$D/serial")"; exit 0 ;;
-  --device ) [ "$2" = "$(cat "$D/serial")" ] || { echo "Error: device $2 not found" >&2; exit 1; } ;;
-  * ) echo "Error: unexpected ykman call" >&2; exit 2 ;;
+  --device ) [ "$2" = "$(cat "$D/serial")" ] || { echo "Error: device $2 not found" >&2; exit 1; }
+    shift 2 ;;
+  * ) [ -f "$D/no_serial" ] || { echo "Error: unexpected ykman call" >&2; exit 2; } ;;
 esac
-shift 2
 case "$*" in
   info ) f=info ;;
   "openpgp info" ) f=openpgp ;;
@@ -45,6 +68,7 @@ EOF
 cat > "${shim_dir}/opensc-tool" <<'EOF'
 #!/bin/bash
 [ "$1" = "--list-readers" ] || exit 1
+[ -f "$HOME/device/no_pcsc" ] && { echo "No smart card readers found."; exit 0; }
 printf 'Nr.  Card  Features  Name\n'
 printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
 EOF
@@ -205,7 +229,7 @@ run_info() {
   [ "${output:0:${#piv}}" = "$piv" ] || fail "$label: the PIV part changed: '$output'"
   local bad
   # security_key_id reads the serial with ykman --reader READER info
-  bad="$(grep -vE "^ykman --reader .* info  < |^ykman --device ${serial} (info|openpgp info|fido info|otp info)  < /dev/null$" "$D/argv.log")"
+  bad="$(grep -vE "^ykman --reader .* info  < |^ykman --device ${serial} (info|openpgp info|fido info|otp info)  < /dev/null$|^ykman list (--serials )? < /dev/null$" "$D/argv.log")"
   [ -z "$bad" ] || fail "$label: ykman calls other than the read-only ones, or with stdin open: '$bad'"
   [ ! -s "$D/gpg.log" ] || fail "$label: gpg tools called: '$(cat "$D/gpg.log")'"
 }
@@ -438,16 +462,161 @@ assert_eq "$(piv_part)"$'\n\n'"ykman not found: install it with sca install --yu
   "$output" "no ykman: output"
 assert_eq "" "$(cat "$D/argv.log")" "no ykman: ykman calls"
 
-# --- PIV errors still come first: no key attached
+# every check that holds when PIV can't be read but ykman sees the key: exit
+# 0, nothing on stderr, the PIV heading with the reason and no Note line, then
+# the four sections, and only the read-only ykman calls with stdin closed. $2
+# is the reason, $3 the serial in the heading ('' for none)
+run_info_nopiv() {
+  local label="$1" reason="$2" key="$3"
+  shift 3
+  output="$(sca security_key info "$@" 2>"$D/stderr")"
+  assert_eq 0 "$?" "$label: exit code"
+  assert_eq "" "$(cat "$D/stderr")" "$label: stderr"
+  local piv
+  piv="$(printf 'YubiKey PIV Slot Information\n============================\n\nPIV: not read: %s' "$reason")"
+  [ "${output:0:${#piv}}" = "$piv" ] || fail "$label: the PIV part: '$output'"
+  hasnt "$label" "Note: Use"
+  headings="$(printf '%s\n' "$output" | awk 'prev != "" && /^=+$/ && length($0) == length(prev) { print prev } { prev = $0 }')"
+  assert_eq "$(printf 'YubiKey PIV Slot Information\nYubiKey %s\nOpenPGP\nFIDO2\nOTP' "${key:-(no serial)}")" "$headings" "$label: headings"
+  local bad device_re="--device ${serial} "
+  [ -z "$key" ] && device_re=""
+  bad="$(grep -vE "^ykman --reader .* info  < |^ykman ${device_re}(info|openpgp info|fido info|otp info)  < /dev/null$|^ykman list (--serials )? < /dev/null$" "$D/argv.log")"
+  [ -z "$bad" ] || fail "$label: ykman calls other than the read-only ones, or with stdin open: '$bad'"
+  [ ! -s "$D/gpg.log" ] || fail "$label: gpg tools called: '$(cat "$D/gpg.log")'"
+}
+
+# a PATH with the shims and the tools sca needs, but without the ones named
+nopiv_path() {
+  local dir="$HOME/bin-$1" tool skip
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  for tool in bash cat getopt grep awk sed wc tr mkdir rm head cut sort dirname \
+      basename readlink date expr openssl yubico-piv-tool opensc-tool ykman; do
+    for skip in "$@"; do [ "$tool" = "$skip" ] && continue 2; done
+    ln -s "$(command -v "$tool")" "$dir/$tool"
+  done
+  echo "$dir"
+}
+
+piv_tool_missing="yubico-piv-tool not found (install it with sca install --yubikey-support)"
+no_pcsc="no smart-card (PC/SC) interface lists this key: a Security Key series key has none; on a YubiKey 5, check that CCID is enabled and pcscd is running"
+
+# --- yubico-piv-tool missing, ykman present: the PIV reason, then the sections
+reset_state
+path="$(nopiv_path yubico-piv-tool)"
+PATH="$path" run_info_nopiv "no yubico-piv-tool" "$piv_tool_missing" "$serial"
+has "no yubico-piv-tool" "Serial:   $serial"
+has "no yubico-piv-tool" "PIN tries left: user 3, reset code 0, admin 3"
+has "no yubico-piv-tool" "PIN: set, 8 tries left"
+has "no yubico-piv-tool" "Slot 2: programmed"
+assert_eq 1 "$(calls "fido info")" "no yubico-piv-tool: fido info calls"
+reset_state
+PATH="$path" run_info_nopiv "no yubico-piv-tool --device" "$piv_tool_missing" "$serial" --device "$serial"
+reset_state
+output="$(PATH="$path" sca security_key info --device 99999999 2>&1)" && fail "no yubico-piv-tool, unknown --device: exit code 0"
+has "no yubico-piv-tool, unknown --device" "no security key with serial '99999999' is attached (attached: $serial)"
+hasnt "no yubico-piv-tool, unknown --device" "OpenPGP"
+reset_state
+printf '%s\n' "$serial" 12345678 > "$D/serials"
+output="$(PATH="$path" sca security_key info 2>&1)" && fail "no yubico-piv-tool, two keys: exit code 0"
+has "no yubico-piv-tool, two keys" "more than one security key is attached (serials: $serial, 12345678)"
+
+# --- opensc-tool missing
+reset_state
+path="$(nopiv_path opensc-tool)"
+PATH="$path" run_info_nopiv "no opensc-tool" \
+  "opensc-tool not found (install it with sca install --yubikey-support)" "$serial"
+
+# --- PIV connect fails while ykman sees the key
 reset_state
 cat > "${shim_dir}/yubico-piv-tool" <<'EOF'
 #!/bin/bash
 echo "Failed to connect to yubikey." >&2
 exit 1
 EOF
-output="$(sca security_key info 2>&1)" && fail "no key: exit code 0"
-has "no key" "No YubiKey detected. Please insert a YubiKey."
-hasnt "no key" "OpenPGP"
+run_info_nopiv "piv connect fails" "could not connect" "$serial"
+has "piv connect fails" "PIN: set, 8 tries left"
+run_info_nopiv "piv connect fails --device" "could not connect" "$serial" --device "$serial"
+
+# --- PIV status fails otherwise: its last line is the reason
+reset_state
+cat > "${shim_dir}/yubico-piv-tool" <<'EOF'
+#!/bin/bash
+printf 'something\nFailed to select PIV application.\n\n' >&2
+exit 1
+EOF
+run_info_nopiv "piv status fails" "Failed to select PIV application." "$serial"
+
+# --- PC/SC lists no key, ykman does: picked with ykman
+reset_state
+touch "$D/no_pcsc"
+run_info_nopiv "no pcsc" "$no_pcsc" "$serial"
+run_info_nopiv "no pcsc --device" "$no_pcsc" "$serial" --device "$serial"
+output="$(sca security_key info --device 99999999 2>&1)" && fail "no pcsc, unknown --device: exit code 0"
+has "no pcsc, unknown --device" "no security key with serial '99999999' is attached (attached: $serial)"
+
+# --- PC/SC lists a key, but not the one asked for: that one is read with ykman
+reset_state
+echo 12345678 > "$D/serials"
+output="$(sca security_key info --device 12345678 2>&1)"
+assert_eq 0 "$?" "pcsc other key: exit code"
+has "pcsc other key" "PIV: not read: $no_pcsc"
+
+# --- a FIDO-only key with no serial: every ykman call without --device
+reset_state
+touch "$D/no_pcsc" "$D/no_serial"
+{
+  printf 'Device type: Security Key NFC by Yubico\nFirmware version: 5.7.4\n'
+  printf 'Form factor: Keychain (USB-A)\nEnabled USB interfaces: FIDO\n\n'
+  printf 'Applications\tUSB          \tNFC          \n'
+  printf 'Yubico OTP  \tNot available\tNot available\n'
+  printf 'FIDO U2F    \tEnabled      \tEnabled      \n'
+  printf 'FIDO2       \tEnabled      \tEnabled      \n'
+  printf 'OATH        \tNot available\tNot available\n'
+  printf 'PIV         \tNot available\tNot available\n'
+  printf 'OpenPGP     \tNot available\tNot available\n'
+} > "$D/info"
+fido5 "Not set" > "$D/fido"
+run_info_nopiv "no serial" "$no_pcsc" ""
+has "no serial" "Serial:   (none)"
+has "no serial" "Model:    Security Key NFC by Yubico"
+has "no serial" "OpenPGP is not available on this key."
+has "no serial" "OTP is not available on this key."
+has "no serial" "PIN: not set. set one with: sca security_key fido2_init"$'\n'
+has "no serial" "list the credentials with: ykman fido credentials list (asks for the FIDO2 PIN)"
+hasnt "no serial" "--device "
+assert_eq 0 "$(grep -c -- "--device" "$D/argv.log")" "no serial: ykman --device calls"
+assert_eq 1 "$(grep -c -- "^ykman fido info " "$D/argv.log")" "no serial: fido info calls"
+
+# --- no key seen by either check: exit 1, one message naming both
+reset_state
+touch "$D/no_pcsc" "$D/no_keys"
+output="$(sca security_key info 2>"$D/stderr")" && fail "no key: exit code 0"
+assert_eq "" "$output" "no key: stdout"
+assert_eq 1 "$(wc -l < "$D/stderr")" "no key: stderr lines"
+output="$(cat "$D/stderr")"
+has "no key" "No YubiKey detected."
+has "no key" "PC/SC"
+has "no key" "'ykman list' lists none"
 assert_eq 0 "$(grep -c -- "--device" "$D/argv.log")" "no key: ykman --device calls"
+reset_state
+touch "$D/no_keys"
+cat > "${shim_dir}/yubico-piv-tool" <<'EOF'
+#!/bin/bash
+echo "Failed to connect to yubikey." >&2
+exit 1
+EOF
+output="$(sca security_key info 2>&1)" && fail "no key, piv connect fails: exit code 0"
+has "no key, piv connect fails" "No YubiKey detected. PIV (PC/SC): could not connect; 'ykman list' lists none."
+
+# --- neither yubico-piv-tool nor ykman: one message naming the install
+reset_state
+path="$(nopiv_path yubico-piv-tool ykman)"
+output="$(PATH="$path" sca security_key info 2>"$D/stderr")" && fail "no tools: exit code 0"
+assert_eq "" "$output" "no tools: stdout"
+assert_eq 1 "$(wc -l < "$D/stderr")" "no tools: stderr lines"
+output="$(cat "$D/stderr")"
+has "no tools" "ykman is not installed"
+has "no tools" "sca install --yubikey-support"
 
 test_done
