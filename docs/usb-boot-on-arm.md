@@ -39,7 +39,8 @@ board if the write goes wrong.
 5. [Route A: write SPI from Armbian on microSD](#5-route-a-write-spi-from-armbian-on-microsd)
 6. [Route B: write SPI over USB in maskrom mode](#6-route-b-write-spi-over-usb-in-maskrom-mode)
 7. [Recovering from a bad SPI write](#7-recovering-from-a-bad-spi-write)
-8. [Tested on](#tested-on)
+8. [Boot from an eMMC module](#8-boot-from-an-emmc-module)
+9. [Tested on](#tested-on)
 
 ## 1. Why USB boot needs SPI
 
@@ -661,6 +662,107 @@ card.
 An erased SPI chip puts the board back to how it left the factory: it boots
 from eMMC or microSD as before.
 
+## 8. Boot from an eMMC module
+
+An eMMC module is the boot medium an appliance wants: internal, nothing sticks
+out of the board, and it has a real flash controller with wear levelling. It
+takes the **same image** as a microSD card or a USB stick; nothing in the build
+differs.
+
+### Write the module in a USB reader
+
+Put the module in a USB eMMC reader on the build host. It shows up as an
+ordinary removable USB disk, for example `sda`, `TRAN=usb`. A new module often
+holds a single `vfat` file system with no partition table. Find its device:
+
+```bash
+lsblk -do NAME,TRAN,RM,SIZE,MODEL -e 7
+```
+
+Then let sca build the image and write it, replacing `sdX` with the module's
+device:
+
+```bash
+sca init sca_usb_stick --board rock64 --write /dev/sdX
+```
+
+sca never picks the device. It writes only the disk you name, and refuses,
+before building anything, a partition, any disk of the running system (`/`,
+`/boot`, `/home`, swap, ...), a disk that is neither removable nor on USB and a
+disk with something mounted. For a mounted disk it prints the `umount` to run;
+it does not unmount anything itself. Before writing it also refuses a disk
+smaller than the image. It then shows the disk's model, size, serial and
+contents, and writes only once you type the disk's device name. It writes with
+`dd ... conv=fdatasync` and reads the image back from the disk to compare it.
+
+The same `--write` writes a USB stick or a microSD card in a USB reader.
+
+Fit the module to the board with the board **powered off**.
+
+### Boot order: a bootable eMMC comes first
+
+The boot ROM reads eMMC **before** microSD, and U-Boot from SPI looks at eMMC
+before microSD and USB (see [section 1](#1-why-usb-boot-needs-spi)). So once
+the module is bootable, the board boots from it, and a rescue microSD card or
+USB stick is **ignored** while the module is fitted.
+
+The way past it is the 2-pin **eMMC disable** header: closed at power-on, it
+keeps the boot ROM from reading the eMMC, and the board boots from microSD or,
+with U-Boot in SPI, from USB. Know where it is on your board before you need
+it.
+
+### Recovering a module that does not boot
+
+- **With the USB reader:** power off, take the module out, put it in the
+  reader and write it again with `--write` as above.
+- **Without a reader**, in place:
+  1. Power off, close the eMMC disable header and power on with a bootable
+     microSD card or USB stick.
+  2. Open the header again **right after power-on**: once the boot ROM and
+     U-Boot have passed over the eMMC and moved on to the microSD card or USB
+     stick, but **before the kernel starts** (on the
+     [serial console](#3-serial-console), when U-Boot hands over to the
+     kernel). The eMMC is not removable, so Linux looks for it only once,
+     when it starts the eMMC controller: if the header is still closed then,
+     Linux finds no eMMC and does not look again.
+  3. Check that Linux sees the eMMC. It is the `mmcblkN` with `boot0` and
+     `boot1` partitions next to it, which a microSD card does not have:
+
+     ```bash
+     lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+     ```
+
+     If it is not there, the header was opened too late. Either reboot and
+     open it earlier, or, with the header open, have Linux start the eMMC
+     controller again. On the RK3328 the eMMC controller is `ff520000.mmc`
+     (the microSD controller is `ff500000.mmc`; do not unbind that one if the
+     system runs from microSD):
+
+     ```bash
+     ls /sys/bus/platform/drivers/dwmmc_rockchip/
+     echo ff520000.mmc | sudo tee /sys/bus/platform/drivers/dwmmc_rockchip/unbind
+     echo ff520000.mmc | sudo tee /sys/bus/platform/drivers/dwmmc_rockchip/bind
+     ```
+
+  4. Rewrite the module from the running board. `sca ... --write` refuses the
+     board's own eMMC, because it is neither removable nor on USB, so write it
+     with `dd`, after checking with `lsblk` that `mmcblkN` is the eMMC and not
+     the card you booted from:
+
+     ```bash
+     lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+     sudo dd bs=4M if=<image> of=/dev/mmcblkN conv=fdatasync
+     ```
+
+  If the header does not keep the board off the eMMC, use maskrom mode as in
+  [Route B](#6-route-b-write-spi-over-usb-in-maskrom-mode) step 1.
+
+> **Testing status.** Writing the module in a USB reader with `--write` is
+> tested in sca's own test suite against stand-in disks. Booting the ROCK64
+> from the written module, the eMMC disable header, when to open it, the
+> controller rebind and the in-place recovery are **(unverified)** on hardware. `sca appliance verify` expects a USB root
+> on the ROCK64 and does not yet accept an eMMC root.
+
 ## Tested on
 
 **Read-only checks, run on hardware:**
@@ -745,7 +847,9 @@ from eMMC or microSD as before.
 - Route B, with the `rkdeveloptool` and loader versions to record;
 - `git tag -v` on a shallow clone;
 - the cross build;
-- the `armbian-install` SPI entry.
+- the `armbian-install` SPI entry;
+- [section 8](#8-boot-from-an-emmc-module): booting from an eMMC module
+  written with `--write`, the eMMC disable header and the in-place recovery.
 
 ---
 
