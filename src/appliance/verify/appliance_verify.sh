@@ -4,8 +4,9 @@
 #
 # six checks read only /proc, /sys, systemd and the journal, and so work on
 # any platform. the seventh is the platform profile's probe, or n/a on a platform
-# that needs no boot preparation. every check runs, even after one has failed,
-# so one run shows everything that is wrong.
+# that needs no boot preparation or with the root on a medium the profile
+# exempts from the probe (probe_skip_roots). every check runs, even after one
+# has failed, so one run shows everything that is wrong.
 #
 # options
 #   --platform PLATFORM - use this platform profile instead of detecting it
@@ -44,10 +45,13 @@ appliance_verify() {
     echo "profile ${platform} is a proposal (unverified)"
   fi
 
-  local failed=0 detail
+  local failed=0 detail skipped_medium
   local probe_label=$(appliance_profile_get "$platform" probe_label)
   if [ "$(appliance_profile_get "$platform" boot_prep)" = none ]; then
     appliance_verify_row "${probe_label:-boot}" "platform boots USB natively" n/a
+  elif skipped_medium=$(appliance_probe_skipped "$platform"); then
+    appliance_verify_probe_skipped "$platform" "$skipped_medium"
+    appliance_verify_row "${probe_label:-boot}" "$detail" n/a
   else
     appliance_verify_probe "$platform"
     appliance_verify_row "${probe_label:-boot}" "$detail" $?
@@ -116,6 +120,30 @@ appliance_verify_probe() {
     return 1
   fi
   return 0
+}
+# the detail of a probe that does not apply to the root medium (one of the
+# profile's probe_skip_roots): the probe value, if it can be read, and why it
+# is not checked. not a check, so it sets no status
+#
+# parameters
+#   platform - the platform name
+#   medium   - the root medium, e.g. mmc-emmc
+appliance_verify_probe_skipped() {
+  local platform=$1 medium=$2 name
+  case "$medium" in
+    mmc-emmc ) name=eMMC ;;
+    mmc-sd ) name='SD card' ;;
+    usb ) name='USB disk' ;;
+    * ) name=$medium ;;
+  esac
+  local reason="root on ${name}: booted from the ${name}, not checked"
+  local value=''
+  appliance_gather_probe "$platform" && value=$(printf '%s\n' "$appliance_probe_value" | head -n 1)
+  if [ -n "$value" ]; then
+    detail="${value} (${reason})"
+  else
+    detail=$reason
+  fi
 }
 # the root file system is on one of the profile's root media: a disk with one
 # of its transports, or an mmc disk of one of its mmc-<type>s
