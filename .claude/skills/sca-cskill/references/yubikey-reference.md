@@ -51,7 +51,9 @@ subca_yubikey_pin_policy_default=once
 Written by `sca security_key init <entity>` (random values, nothing prompted).
 SCA reads the PIN from the PIN file, so changing or unblocking the PIN with
 `ykman`/`yubico-piv-tool` leaves it stale and `approve`/`verify` then fail and
-burn PIN retries. Back these files up offline.
+burn PIN retries. Use `sca security_key change_pin [<entity>]` and
+`sca security_key unblock_pin <entity>` instead: they update the PIN file.
+Back these files up offline.
 
 ```
 ~/.sca/keys/<ca>/<subca>/private/

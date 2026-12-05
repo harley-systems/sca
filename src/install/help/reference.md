@@ -59,3 +59,11 @@ On Fedora the same groups are `openssl openssh-clients datefudge`,
 comes with `yubico-piv-tool`), `gnupg2 gnupg2-scdaemon pcsc-lite` (with `-g`)
 and `openssh-clients libfido2` (with `-k`), plus `yubikey-manager` with `-g`
 or `-k`. The USB image tools are not installed.
+
+**scdaemon and the PIV tools:** `-y` (and `-g`) install `scdaemon`, which by
+default takes the YubiKey over its own CCID driver once anything runs gpg, and
+then `sca approve` and `sca security_key` can't reach it. When
+`~/.gnupg/scdaemon.conf` lacks `disable-ccid` or `pcsc-shared`, `sca install -y`
+prints the missing lines. `sca install -y --configure-scdaemon` appends them
+(existing lines are left alone, `~/.gnupg` is created with mode 700); run
+`gpgconf --kill scdaemon` afterwards. With `-n` it only says what it would add.

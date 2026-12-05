@@ -195,10 +195,77 @@ assert_eq 'reader-port Yubico' "$(cat "$HOME/.gnupg/scdaemon.conf")" \
   "scdaemon.conf after a dry run"
 unset -f gpgconf
 
-# --configure-scdaemon without --openpgp is refused before anything is installed
+# --yubikey-support installs scdaemon too: without the lines it explains the
+# lockout and prints them, without creating ~/.gnupg
 reset_home
-assert_fails sca install --configure-scdaemon
-[ ! -e "$HOME/apt-get.log" ] || fail "nothing is installed for --configure-scdaemon alone"
+output="$(sca install --yubikey-support 2>&1)" \
+  || fail "install --yubikey-support: ${output}"
+[[ "${output}" == *"PIV tools"*"disable-ccid"*"pcsc-shared"*"'sca install --yubikey-support --configure-scdaemon'"* ]] \
+  || fail "--yubikey-support offers the scdaemon.conf lines: ${output}"
+[ ! -e "$HOME/.gnupg" ] || fail "\$HOME/.gnupg is not created without --configure-scdaemon"
+# only the missing lines are named
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf '  disable-ccid \n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support 2>&1)"
+[[ "${output}" == *"  pcsc-shared"* && "${output}" != *"  disable-ccid"* ]] \
+  || fail "only the missing scdaemon.conf line is named: ${output}"
+# with both lines present, nothing is said about scdaemon.conf
+printf 'disable-ccid\npcsc-shared\n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support --force 2>&1)"
+[[ "${output}" != *"scdaemon.conf"* ]] \
+  || fail "no scdaemon.conf hint when the lines are present: ${output}"
+# offline, the suggested command keeps --air-gapped
+reset_home
+sca_image
+output="$(sca install --air-gapped --yubikey-support 2>&1)"
+[[ "${output}" == *"'sca install --air-gapped --yubikey-support --configure-scdaemon'"* ]] \
+  || fail "offline hint names --air-gapped: ${output}"
+
+# --yubikey-support --configure-scdaemon creates ~/.gnupg with mode 700
+reset_home
+output="$(sca install --yubikey-support --configure-scdaemon 2>&1)" \
+  || fail "install --yubikey-support --configure-scdaemon: ${output}"
+[[ "${output}" == *"run 'gpgconf --kill scdaemon'"* ]] \
+  || fail "--configure-scdaemon says to restart scdaemon: ${output}"
+assert_eq 700 "$(stat -c %a "$HOME/.gnupg")" "mode of \$HOME/.gnupg"
+assert_eq "$(printf 'disable-ccid\npcsc-shared')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf")" "scdaemon.conf from --yubikey-support"
+# appends what is missing, keeps the rest, and is idempotent
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf 'reader-port Yubico\n' > "$HOME/.gnupg/scdaemon.conf"
+assert_succeeds sca install --yubikey-support --configure-scdaemon
+assert_eq "$(printf 'reader-port Yubico\ndisable-ccid\npcsc-shared\n_')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf"; echo _)" "scdaemon.conf after one -y run"
+assert_succeeds sca install --yubikey-support --configure-scdaemon --force
+assert_eq "$(printf 'reader-port Yubico\ndisable-ccid\npcsc-shared\n_')" \
+  "$(cat "$HOME/.gnupg/scdaemon.conf"; echo _)" "scdaemon.conf after two -y runs"
+# --dry-run says what it would add and leaves scdaemon.conf alone
+reset_home
+mkdir -p "$HOME/.gnupg"
+printf 'reader-port Yubico\n' > "$HOME/.gnupg/scdaemon.conf"
+output="$(sca install --yubikey-support --configure-scdaemon --dry-run 2>&1)" \
+  || fail "install --yubikey-support --configure-scdaemon --dry-run: ${output}"
+[[ "${output}" == *"would add to "*"scdaemon.conf: disable-ccid pcsc-shared"* ]] \
+  || fail "-y dry run names the scdaemon.conf lines: ${output}"
+assert_eq 'reader-port Yubico' "$(cat "$HOME/.gnupg/scdaemon.conf")" \
+  "scdaemon.conf after a -y dry run"
+
+# --configure-scdaemon without --yubikey-support or --openpgp is refused before
+# anything is installed, whatever else is given
+for extra in '' --air-gapped --fido2 --exclude-pkcs11-support; do
+  reset_home
+  sca_image
+  # shellcheck disable=SC2086 # an empty extra adds no argument
+  output="$(sca install --configure-scdaemon ${extra} 2>&1)" \
+    && fail "--configure-scdaemon ${extra} without -y or -g succeeds"
+  [[ "${output}" == *"--configure-scdaemon needs --yubikey-support (-y) or --openpgp (-g). nothing was installed."* ]] \
+    || fail "--configure-scdaemon ${extra} names both flags: ${output}"
+  if [ -e "$HOME/apt-get.log" ] || [ -e "$HOME/sudo.log" ] || [ -e "$HOME/bin/sca" ]; then
+    fail "nothing is installed for --configure-scdaemon ${extra}"
+  fi
+done
 
 # one package fails: the rest are still attempted, the run fails and names it
 reset_home
