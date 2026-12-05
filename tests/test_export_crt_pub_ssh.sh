@@ -65,7 +65,7 @@ command -v ssh-keygen > /dev/null && have_ssh_keygen=true
 
 step config create all
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Aharon Haravon Aharon A.H.
 step config set service service web
 step config set ca use_security_key false
 step config set subca use_security_key false

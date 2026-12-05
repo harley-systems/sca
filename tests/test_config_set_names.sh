@@ -157,6 +157,19 @@ step config set user bob
 assert_eq '"bob" "Bob B" "B" "Bob" "BB"' "$(run_sca config get user)" "config get user after config set user bob"
 printf '%s\n' "${before_config}" > "${config}"
 
+# the key-value form of a new id follows the same rules (#427): to a user
+# with neither a certificate nor a csr it stops, to one with them it reads
+# their names, and the same id again changes nothing
+refused "config set: no name given for new user 'dave' (missing: name surname given_name initials). use: sca config set user dave <name> <surname> <given_name> <initials> (see sca config set -h)" \
+  config set user user dave
+[ -e "${users}/dave" ] && fail "a folder was created for dave"
+step config set user user carol
+assert_eq '"carol" "Carol C" "C" "Carol" "CC"' "$(run_sca config get user)" \
+  "config get user after config set user user carol"
+printf '%s\n' "${before_config}" > "${config}"
+step config set user user alice
+alice_unchanged "config set user user alice"
+
 # the same user with fewer fields keeps the others
 step config set user alice "Alice Jones"
 assert_eq '"alice" "Alice Jones" "Smith" "Alice" "A.S."' "$(run_sca config get user)" \
@@ -178,6 +191,16 @@ step approve subca ops2
 assert_names "${keys}/test/ops2/test-ops2-subca-crt.pem" "Ops Two" Two Ops O.T.
 alice_unchanged "approve subca ops2"
 assert_eq '"ops2" "Ops Two" "Two" "Ops" "O.T."' "$(run_sca config get subca ops2)" "config get subca ops2"
+# the key-value form: ops2 has a certificate, ops3 nothing
+step config set subca subca ops2
+assert_eq '"ops2" "Ops Two" "Two" "Ops" "O.T."' "$(run_sca config get subca)" \
+  "config get subca after config set subca subca ops2"
+printf '%s\n' "${before_config}" > "${config}"
+refused "config set: no name given for new subca 'ops3' (missing: name surname given_name initials). use: sca config set subca ops3 <name> <surname> <given_name> <initials> (see sca config set -h)" \
+  config set subca subca ops3
+[ -e "${keys}/test/ops3" ] && fail "a folder was created for subca ops3"
+step config set subca subca ops
+alice_unchanged "config set subca subca ops"
 
 # ca: a new name needs its caps_name
 refused "config set: no name given for new ca 'newco' (missing: caps_name). use: sca config set ca newco <caps_name> (see sca config set -h)" \
@@ -200,6 +223,15 @@ step config set ca newco
 assert_eq '"newco" "New Co"' "$(run_sca config get ca)" "config get ca after config set ca newco"
 step config set ca test
 alice_unchanged "config set ca test"
+# the key-value form: newco has a certificate, newco2 nothing
+step config set ca name newco
+assert_eq '"newco" "New Co"' "$(run_sca config get ca)" "config get ca after config set ca name newco"
+printf '%s\n' "${before_config}" > "${config}"
+refused "config set: no name given for new ca 'newco2' (missing: caps_name). use: sca config set ca newco2 <caps_name> (see sca config set -h)" \
+  config set ca name newco2
+[ -e "${keys}/newco2" ] && fail "a folder was created for ca newco2"
+step config set ca name test
+alice_unchanged "config set ca name test"
 
 assert_eq "" "$(cat "${key_tools_log}")" "security key tools were called"
 

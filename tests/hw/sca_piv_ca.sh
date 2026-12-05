@@ -66,7 +66,7 @@ yk piv reset -f > /dev/null || fail "reset: ykman piv reset"
 echo "== config"
 step config config create all
 step config config set ca test "Test Inc"
-step config config set subca subca ops
+step config config set subca ops Aharon Haravon Aharon A.H.
 step config config set service service web
 step config config set ca use_security_key false
 step config config set subca use_security_key true

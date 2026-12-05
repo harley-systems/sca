@@ -83,8 +83,8 @@ uri_on() {
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
 sca config set ca test "Test Inc" >/dev/null 2>&1 || fail "config set ca"
-sca config set subca subca ops >/dev/null 2>&1 || fail "config set subca"
-sca config set user user alice >/dev/null 2>&1 || fail "config set user"
+sca config set subca ops Aharon Haravon Aharon A.H. >/dev/null 2>&1 || fail "config set subca"
+sca config set user alice Aharon Haravon Aharon A.H. >/dev/null 2>&1 || fail "config set user"
 sed -i "s|^export ykcs11_module_default=.*|export ykcs11_module_default=${fake_ykcs11}|" "${config}"
 # clear_subca_id - no key configured for the subca: only --device can choose
 # one. (sca config set can't set an empty value: an empty setting falls back
