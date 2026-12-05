@@ -313,10 +313,12 @@ sudo dd bs=4M if=~/.sca/downloads/ubuntu-26.04.1-desktop-amd64.sca.iso of=/dev/s
 ```
 
 **ARM boards:** `--board rock64` builds the image for a PINE64 ROCK64 from
-the latest Armbian minimal image of the same Ubuntu release, checked against
-its published sha256 and its detached signature by the Armbian image signing
-key (`DF00 FAF1 C577 104B 50BF 1D00 93D6 889F 9F0E 78D5`, bundled in sca). The
-image boots from a microSD card as written; booting it from a USB stick needs
+one Armbian minimal image of the same Ubuntu release, pinned in sca. Armbian
+publishes no checksum and no signature for it, so sca pins its size and sha256
+and checks both on every run, also for a copy already in `~/.sca/downloads/`:
+any other file stops the command. The pin is trust on first use, see
+[USB Boot on ARM](../usb-boot-on-arm.md#the-microsd-image-and-its-integrity).
+The image boots from a microSD card as written; booting it from a USB stick needs
 U-Boot in the board's SPI flash first, see
 [USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
