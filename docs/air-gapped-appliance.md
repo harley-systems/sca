@@ -141,9 +141,40 @@ Whatever the clock, check the date before you sign anything:
 date -u
 ```
 
-sca refuses to sign when the clock is earlier than the signing CA's newest
-certificate or CRL, but a clock that is only a little behind can pass that
-check, so look at it every time.
+**The RTC holds UTC, never local time.** The kernel reads the RTC as UTC at
+boot, before any time zone is known, and an RTC in local time cannot record
+which side of a daylight saving change it was set on, so the clock moves by an
+hour twice a year. The image built by `sca init sca_usb_stick --board rock64`
+ships `/etc/adjtime` with `UTC` for this. The time zone is only a display
+setting (`timedatectl set-timezone`) and does not change what the RTC holds.
+The clock is set once, at commissioning: see
+[Setting the clock](#47-setting-the-clock).
+
+**When the clock cannot be trusted: refuse to sign, with no override.**
+(Decided in [#241](https://github.com/harley-systems/sca/issues/241).) This is
+an offline appliance, so the RTC is the only time source it will ever have, and
+every certificate's `notBefore`/`notAfter`, every CRL's
+`thisUpdate`/`nextUpdate` and every entry in the CA database comes from it. A
+backdated certificate is worse than a delayed one, and the fix, setting the
+clock, takes a minute. The clock is provably wrong when:
+
+- `rtc0`'s time cannot be read: the DS3231 lost its time, after a flat cell or
+  a module that sat unpowered, or was never set;
+- the time is before the date of the source the running sca was built from;
+- the time is before the newest entry the CA has already issued.
+
+A clock that is wrong but plausible, a few minutes stale, cannot be detected
+from inside the box. For that, the `rtc time` and `power cut` rows of
+[`sca appliance verify`](#5-checking-the-appliance-sca-appliance-verify) are
+the loud warning, and setting the clock at commissioning is the control.
+
+Today the signing commands (`create crt`, `create crl`, `revoke`, `approve`)
+refuse in the third case: when the clock is earlier than the signing CA's newest
+certificate or CRL. `sca appliance verify` detects the first two cases and fails
+its `rtc time` row. Making the signing commands refuse in those two cases as
+well is a follow-up: until then, run `sca appliance verify` before every
+ceremony and do not sign if it fails. A clock that is only a little behind can
+pass all of these checks, so look at it every time.
 
 ### 2.5 Off, not asleep
 
@@ -414,13 +445,15 @@ air-gapped appliance has no NTP. So on the first boot, **before the enclosure
 is closed**:
 
 1. Check that the RTC keeps UTC. `timedatectl` must show
-   `RTC in local TZ: no`; if it shows `yes`, run
-   `sudo timedatectl set-local-rtc 0` first, or the RTC is written in local
-   time and the clock moves by the timezone offset at every boot.
-2. Set the clock once, from a trusted clock:
+   `RTC in local TZ: no`, as an image built by `sca init sca_usb_stick` sets
+   it; if it shows `yes`, run `sudo timedatectl set-local-rtc 0` first, or the
+   RTC is written in local time and the clock moves by the timezone offset at
+   every boot.
+2. Set the clock once, in UTC, from a trusted clock, as
+   [Setting the clock](#47-setting-the-clock) describes:
 
    ```bash
-   sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'
+   sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC'
    ```
 
 3. Reboot, so that the kernel takes the time from the RTC:
@@ -599,6 +632,50 @@ previous boot's last entry on disk can be a few minutes before the actual cut.
 That only makes the `power cut` row more lenient by those minutes; it never
 fails a good clock.
 
+### 4.7 Setting the clock
+
+**When:** once, during commissioning: after the first boot, and before
+`sca appliance verify` and before any key or certificate is made. Again after
+re-imaging an appliance, and whenever `sca appliance verify` fails its
+`rtc time` row because `rtc0` cannot be read (a flat cell).
+
+**Where the time comes from:** a trusted source in front of you, such as a
+phone on network time. **Not** the time Armbian's first-boot wizard shows: an
+RTC that was never set gives a date months off, and the wizard can land on the
+wrong time zone.
+
+**How:** in UTC, so the time zone plays no part:
+
+```bash
+sudo timedatectl set-time '2026-12-04 13:28:00 UTC'   # the time read from the source, in UTC
+timedatectl
+```
+
+With the RTC in UTC, `set-time` writes the RTC as well. `timedatectl` must show
+`RTC in local TZ: no`, `NTP service: inactive` and a `Universal time` that
+matches the source. Then:
+
+```bash
+sudo sca appliance verify
+```
+
+and the `rtc time` row reads `ok`.
+
+**An appliance from an older image** may keep its RTC in local time
+(`RTC in local TZ: yes`, and `rtc time` fails with
+`rtc in local time (set-local-rtc 0)`). Switch it to UTC, then set the time as
+above:
+
+```bash
+sudo timedatectl set-local-rtc 0
+sudo timedatectl set-time '<YYYY-MM-DD HH:MM:SS> UTC'
+```
+
+`set-local-rtc 0` alone leaves the RTC holding local time, now read as UTC, so
+the clock is off by the zone's offset at the next boot: always set the time
+after it. The same holds after re-imaging an appliance whose RTC was kept in
+local time.
+
 ## 5. Checking the appliance: `sca appliance verify`
 
 Every step in [4.1](#41-the-ds3231-rtc) can fail **silently**: the board boots,
@@ -638,8 +715,8 @@ boot. That happens on every boot while the journal is volatile
 
 ### 5.1 What each check catches
 
-Five checks read only `/proc`, `/sys`, systemd and the journal, so they work
-the same on every platform. The sixth, `boot`, is the one check that comes from
+Six checks read only `/proc`, `/sys`, systemd and the journal, so they work
+the same on every platform. The seventh, `boot`, is the one check that comes from
 the platform profile. On a platform that boots USB out of the box
 (`boot_prep=none`, an x86 mini PC) there is nothing to check, and the row shows
 `n/a - platform boots USB natively` rather than a failure.
@@ -649,6 +726,7 @@ the platform profile. On a platform that boots USB out of the box
 | `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
 | `root` | `findmnt /`, `lsblk -o PKNAME,TRAN` | the root file system is not on a USB disk | The board quietly booted the microSD card or eMMC |
 | `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys`, `time` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row names the remedy for the first of: the clock holds no valid time (`set the clock once`); it is `rtc0` but did not set the time at this boot (`reboot`); it is not `rtc0` (`the alias overlay is missing`); there is no such clock (`check its I2C bus and wiring`). The last two list every RTC | [RTC present but no time](#rtc-present-but-no-time-set-it-once): never set; [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0`; [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0) |
+| `rtc time` | `/sys/class/rtc/rtc0/since_epoch`, `timedatectl show -p LocalRTC`, the system time | the first of: `rtc0`'s time cannot be read; the RTC holds local time; the system time is before the date of the source sca was built from; `rtc0` is more than 120 s from the system time | A flat cell; an RTC in local time, off by the zone's offset and by an hour at every daylight saving change; an RTC still in local time from an older image. See [Setting the clock](#47-setting-the-clock) |
 | `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
 | `hwclock` | `systemctl is-enabled` | a `fake-hwclock` unit is neither masked nor absent | [Clock walks backwards at boot](#clock-walks-backwards-at-boot-remove-fake-hwclock) |
 | `power cut` | `journalctl -k -b 0`, `journalctl -b -1` | the time the kernel read from `rtc0` at boot is earlier than the previous boot's last log entry, or the line is missing. `skipped`, not failed, when the journal holds no previous boot: see [Persistent journal](#46-persistent-journal) | The RTC lost time while the power was off: a flat or missing cell, on the DS3231 or in a mini PC's CMOS |
@@ -678,6 +756,7 @@ values.
 | `boot` | Verified on hardware, 2026-11-06: U-Boot from SPI reports `2026.04`, from microSD `2026.04_armbian-…` ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal: `vcgencmd bootloader_config`, USB (`4`) read before SD (`1`) in `BOOT_ORDER` | `n/a`: no boot preparation |
 | `root` | Verified on hardware, 2026-11-07: `/` on `/dev/sda1` over USB with the microSD removed ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal | Proposal: the live stick's medium, `/cdrom`, on a USB disk |
 | `rtc` | Verified on hardware, 2026-11-06 ([4.1](#41-the-ds3231-rtc)) | Proposal: `dtoverlay=i2c-rtc,ds3231`, on `i2c-1` | Proposal: the built-in CMOS clock, `rtc_cmos`. None of the DS3231 work applies; the trap is a dead CMOS cell |
+| `rtc time` | Proposal: the image keeps the RTC in UTC, until checked on the board ([#241](https://github.com/harley-systems/sca/issues/241)) | Proposal | Proposal |
 | `clock` | Verified on hardware, 2026-11-06: acceptance test with the network disconnected | Proposal | Proposal |
 | `hwclock` | Verified on hardware, 2026-11-06: the three units masked | Proposal: Raspberry Pi OS ships `fake-hwclock` too | Proposal: Ubuntu does not ship `fake-hwclock`, and an absent unit passes |
 | `power cut` | Verified on hardware, 2026-11-06: the [acceptance test](#acceptance-test). Again on 2026-11-07: after about five minutes unpowered, the clock came from the DS3231 500 s after the previous boot's last journal entry | Proposal | Proposal |

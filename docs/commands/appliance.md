@@ -62,10 +62,12 @@ The appliance info command shows what appliance verify looks at, without
 judging it: the model and its platform profile (including whether the profile
 is verified on hardware, its arch, its boot preparation and whether that is
 irreversible, and its kind of RTC), every RTC with its name and hctosys flag,
-the root device and its transport, the NTP state, the state of each unit the
-profile wants masked, the raw value of the platform's boot probe, the commit
-of the running sca, and the commit and build time of the sca the image was
-built with, from /opt/sca/build-info.
+the root device and its transport, the NTP state, the time (whether the RTC
+holds local time, the time rtc0 holds or why it cannot be read, the system
+time, and the earliest time the clock can show: the date of the source sca was
+built from), the state of each unit the profile wants masked, the raw value of
+the platform's boot probe, the commit of the running sca, and the commit and
+build time of the sca the image was built with, from /opt/sca/build-info.
 
 It always exits 0, which makes it the command to run when verify fails. When
 no profile matches the platform, the platform-independent facts are still
@@ -107,6 +109,9 @@ skipped:
               clock that holds no valid time needs setting once
               (timedatectl set-time, then reboot); one that is not rtc0
               needs the alias overlay; a missing one, its I2C bus or wiring
+  rtc time  - rtc0's time can be read, the RTC holds UTC and not local time,
+              the time is not before the date of the source sca was built
+              from, and rtc0 is within 120s of the system time
   clock     - the time is not synchronised from the network by NTP
   hwclock   - fake-hwclock, which can walk the clock backwards at boot, is
               masked
@@ -153,18 +158,19 @@ $ sca appliance verify
   boot      2026.04                                  ok
   root      /dev/mmcblk1p1 (no transport), not usb   FAIL
   rtc       rtc-ds1307 is rtc0, hctosys=1            ok
+  rtc time  rtc in local time (set-local-rtc 0)      FAIL
   clock     not synchronised by NTP                  ok
   hwclock   3 unit(s) masked or absent               ok
   power cut clock kept through power-off             ok
-appliance verify: 1 check(s) failed
+appliance verify: 2 check(s) failed
 ```
 
-The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. When `rtc` fails, its row names the remedy. A DS3231 that was never set (or lost its cell) holds no valid time, and needs setting once:
+The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. `rtc time` fails because the RTC holds local time, as `timedatectl set-local-rtc 1` leaves it: run `sudo timedatectl set-local-rtc 0`, then set the clock ([Setting the clock](../air-gapped-appliance.md#47-setting-the-clock)). When `rtc` fails, its row names the remedy. A DS3231 that was never set (or lost its cell) holds no valid time, and needs setting once:
 
 ```bash
 $ sudo sca appliance verify
   ...
-  rtc       rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS', then reboot FAIL
+  rtc       rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot FAIL
 ```
 
 Right after that set, before the reboot, the row says `reboot`. When the DS3231 is not `rtc0` (the alias overlay is missing) or not there at all (its I2C bus is off or it is not wired), the row lists every RTC with its name, `hctosys` and `time`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row. See [Required setup steps](../air-gapped-appliance.md#required-setup-steps-set-the-clock-once-then-verify): verify must pass before the appliance is closed up.

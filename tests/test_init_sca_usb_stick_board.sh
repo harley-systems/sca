@@ -87,6 +87,8 @@ reset() {
   echo "not really an armbian image" > "${armbian_image_file}"
   echo "BOARD=rock64" > "${rootfs}etc/armbian-release"
   printf 'ENABLED=true\nSIZE=50M\n' > "${rootfs}etc/default/armbian-ramlog"
+  # an rtc in local time, as found on the first boot of the rock64 (#241)
+  printf '0.0 0 0.0\n0\nLOCAL\n' > "${rootfs}etc/adjtime"
   printf 'Package: openssl\nStatus: install ok installed\n' > "${rootfs}var/lib/dpkg/status"
   # as in trunk.137: no overlays= or user_overlays=, and the bus overlays named
   # without the rk3328- of older images
@@ -245,6 +247,8 @@ assert_eq "compiled overlay" "$(cat "${rootfs}boot/overlay-user/ds3231.dtbo" 2>/
   "rock64: rtc overlay in boot/overlay-user"
 assert_eq "$(printf 'verbosity=1\nbootlogo=false\nconsole=both\noverlay_prefix=rockchip-rk3328\nrootdev=UUID=0b2a\nrootfstype=ext4\noverlays=i2c0\nuser_overlays=ds3231')" \
   "$(cat "${rootfs}boot/armbianEnv.txt")" "rock64: armbianEnv.txt"
+# the rtc holds utc, replacing what the image had
+assert_eq "$(printf '0.0 0 0.0\n0\nUTC')" "$(cat "${rootfs}etc/adjtime" 2>/dev/null)" "rock64: rtc in utc"
 # the write instructions: the medium the board boots, the usb prerequisite,
 # and never a concrete device
 [[ "${output}" == *"written: ${sca_image}"* ]] || fail "rock64: image not named: ${output}"
@@ -260,7 +264,7 @@ printf '%s\n' "${output}" | grep -E '/dev/(sd[a-z]|mmcblk[0-9])' | grep -qvE '/d
 # the build prints the one-time clock set and verify as the next steps
 [[ "${output}" == *"after the first boot, and before the enclosure is closed, set the clock once,"* ]] || \
   fail "rock64: no one-time clock set: ${output}"
-[[ "${output}" == *"sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS'"* ]] || fail "rock64: no set-time: ${output}"
+[[ "${output}" == *"sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC'"* ]] || fail "rock64: no set-time: ${output}"
 [[ "${output}" == *"sudo sca appliance verify"* ]] || fail "rock64: no verify: ${output}"
 
 # a second run reuses the image built with the same options, -y or not, as

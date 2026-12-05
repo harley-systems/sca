@@ -31,6 +31,16 @@ lsblk() {
 }
 timedatectl() {
   printf 'NTP=%s\nNTPSynchronized=%s\n' "$(cat "$stub_state/ntp")" "$(cat "$stub_state/ntp_synced")"
+  [ -f "$stub_state/local_rtc" ] && printf 'LocalRTC=%s\n' "$(cat "$stub_state/local_rtc")"
+  return 0
+}
+# the system time; any other use of date is passed on
+date() {
+  if [ "$*" = "-u +%s" ]; then
+    cat "$stub_state/now_epoch"
+  else
+    command date "$@"
+  fi
 }
 systemctl() {
   local unit=${*: -1}
@@ -69,11 +79,11 @@ vcgencmd() {
   echo "BOOT_UART=0"
   echo "BOOT_ORDER=$(cat "$stub_state/boot_order")"
 }
-export -f findmnt lsblk timedatectl systemctl journalctl uname vcgencmd
+export -f findmnt lsblk timedatectl date systemctl journalctl uname vcgencmd
 
 # a ROCK64 set up as intended: U-Boot from SPI, root on a USB stick, the
-# DS3231 as rtc0, no NTP, fake-hwclock masked, the clock kept through a
-# power cut
+# DS3231 as rtc0 holding utc, no NTP, fake-hwclock masked, the clock kept
+# through a power cut
 setup_rock64() {
   rm -rf "${SCA_APPLIANCE_ROOT}" "$stub_state"
   mkdir -p "$stub_state" "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen" \
@@ -86,6 +96,10 @@ setup_rock64() {
   echo /dev/sda1 > "$stub_state/root_source"
   echo no > "$stub_state/ntp"
   echo no > "$stub_state/ntp_synced"
+  echo no > "$stub_state/local_rtc"
+  # now, as the clock cannot be earlier than the source sca was built from
+  command date -u +%s > "$stub_state/now_epoch"
+  set_rtc_time 0
   echo 1793017409 > "$stub_state/boot_epoch"
   echo 1793010000 > "$stub_state/previous_epoch"
   echo aarch64 > "$stub_state/machine"
@@ -101,6 +115,10 @@ setup_x86() {
     echo "Failed to get unit file state for ${unit}: No such file or directory" \
       > "$stub_state/unit.${unit}"
   done
+}
+# set_rtc_time OFFSET - rtc0 holds the system time plus OFFSET seconds
+set_rtc_time() {
+  echo $(($(cat "$stub_state/now_epoch") + $1)) > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch"
 }
 # set_rtc RTC NAME HCTOSYS [TIME] - an rtc. TIME is what its time attribute
 # reads, 12:23:29 by default; 'unreadable' leaves it out, as the kernel fails
@@ -118,7 +136,7 @@ rtc_detail() {
 
 # row LABEL - the status of a row of the last verify output
 row() {
-  awk -v label="$1" 'index($0, "  " label " ") == 1 { print $NF }' "${HOME}/out"
+  awk -v label="$1" 'index($0, sprintf("  %-9s ", label)) == 1 { print $NF }' "${HOME}/out"
 }
 # expect_fail LABEL - verify exits non-zero, LABEL is FAIL and the other rows
 # still print
@@ -128,7 +146,7 @@ expect_fail() {
     fail "$label: verify exited 0"
   fi
   assert_eq FAIL "$(row "$label")" "$label row"
-  for other in boot root rtc clock hwclock "power cut"; do
+  for other in boot root rtc "rtc time" clock hwclock "power cut"; do
     [ "$other" = "$label" ] && continue
     assert_eq ok "$(row "$other")" "$label: $other row"
   done
@@ -142,9 +160,10 @@ if ! sca appliance verify > "${HOME}/out" 2>&1; then
   fail "verify failed on a platform set up as intended"
   cat "${HOME}/out" >&2
 fi
-for label in boot root rtc clock hwclock "power cut"; do
+for label in boot root rtc "rtc time" clock hwclock "power cut"; do
   assert_eq ok "$(row "$label")" "all ok: $label row"
 done
+grep -qF 'rtc0 in UTC, 0s from system clock' "${HOME}/out" || fail "all ok: no rtc time detail"
 [ -e "${HOME}/.sca" ] && fail "verify wrote to ~/.sca"
 
 # U-Boot from the microSD, not SPI: the boot ROM skipped SPI
@@ -183,7 +202,7 @@ expect_fail rtc
 setup_rock64
 set_rtc rtc0 'rtc-ds1307 0-0068' 0 unreadable
 expect_fail rtc
-[[ "$(rtc_detail)" == *"rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS', then reboot"* ]] \
+[[ "$(rtc_detail)" == *"rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot"* ]] \
   || fail "never set: $(rtc_detail)"
 [[ "$(rtc_detail)" == *"I2C"* ]] && fail "never set reported as a missing rtc: $(rtc_detail)"
 # never set, and on rtc1: the one-time set comes first
@@ -226,6 +245,57 @@ for unit in fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-sav
 done
 assert_succeeds sca appliance verify
 
+# expect_rtc_time_fail DETAIL - the rtc time row fails, saying DETAIL
+expect_rtc_time_fail() {
+  expect_fail "rtc time"
+  grep -qF "rtc time  $1" "${HOME}/out" || fail "rtc time: the row does not say '$1'"
+}
+
+# the rtc holds local time, as on the first boot of the rock64 (#241)
+setup_rock64
+echo yes > "$stub_state/local_rtc"
+expect_rtc_time_fail 'rtc in local time (set-local-rtc 0)'
+
+# rtc0's time cannot be read: rtc-ds1307 returns EINVAL while the DS3231's
+# oscillator-stop flag is set, after a flat cell
+setup_rock64
+rm "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch"
+expect_rtc_time_fail 'rtc0 time unreadable: set the clock'
+setup_rock64
+: > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch"
+expect_rtc_time_fail 'rtc0 time unreadable: set the clock'
+setup_rock64
+chmod 000 "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch"
+if ! cat "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch" > /dev/null 2>&1; then
+  expect_rtc_time_fail 'rtc0 time unreadable: set the clock'
+fi
+
+# the system time is before sca's source date: the DS3231's reset value,
+# 2000-01-01, with the rtc agreeing
+setup_rock64
+echo 946684800 > "$stub_state/now_epoch"
+set_rtc_time 0
+expect_rtc_time_fail "clock before sca's source "
+
+# rtc0 and the system time disagree: an rtc that holds local time from an
+# older image, now read as utc
+setup_rock64
+set_rtc_time 7200
+expect_rtc_time_fail 'rtc0 7200s ahead of system clock'
+setup_rock64
+set_rtc_time -7200
+expect_rtc_time_fail 'rtc0 7200s behind system clock'
+# within the allowed drift is fine
+setup_rock64
+set_rtc_time -120
+assert_succeeds sca appliance verify
+
+# timedatectl does not report LocalRTC: only the rtc time row fails, the
+# clock row is unchanged
+setup_rock64
+rm "$stub_state/local_rtc"
+expect_rtc_time_fail 'timedatectl did not report LocalRTC'
+
 # the clock went backwards across the power cut
 setup_rock64
 echo 1793020000 > "$stub_state/previous_epoch"
@@ -243,7 +313,7 @@ expect_skipped() {
   local label
   sca appliance verify > "${HOME}/out" 2>&1 || fail "$1: verify exited non-zero"
   assert_eq skipped "$(row "power cut")" "$1: power cut row"
-  for label in boot root rtc clock hwclock; do
+  for label in boot root rtc "rtc time" clock hwclock; do
     assert_eq ok "$(row "$label")" "$1: $label row"
   done
   grep -qF "power cut $2" "${HOME}/out" || fail "$1: the row does not say '$2'"
@@ -347,7 +417,7 @@ fi
 assert_eq "profile x86 is a proposal (unverified)" "$(head -n 1 "${HOME}/out")" "x86 unverified banner"
 assert_eq n/a "$(row boot)" "x86: boot row"
 grep -qF 'platform boots USB natively' "${HOME}/out" || fail "x86: boot row does not say why it is n/a"
-for label in root rtc clock hwclock "power cut"; do
+for label in root rtc "rtc time" clock hwclock "power cut"; do
   assert_eq ok "$(row "$label")" "x86: $label row"
 done
 grep -qF 'rtc_cmos is rtc0, hctosys=1' "${HOME}/out" || fail "x86: rtc_cmos not reported as rtc0"
@@ -392,7 +462,9 @@ fi
 for expected in 'model     Pine64 Rock64' 'profile   rock64' 'irreversible: no' \
     'rtc0 rk808-rtc hctosys=1 time=12:23:29' 'rtc1 rtc-ds1307 0-0068 hctosys=0 time=unreadable' \
     'root      /dev/mmcblk1p1 on mmcblk1, transport: none' \
-    'NTP=no NTPSynchronized=no' 'fake-hwclock-load.service enabled' 'boot      2026.04'; do
+    'NTP=no NTPSynchronized=no' 'fake-hwclock-load.service enabled' 'boot      2026.04' \
+    'time      LocalRTC=no' "rtc0=$(cat "$stub_state/now_epoch")" \
+    "system=$(cat "$stub_state/now_epoch")" "(sca's source date, "; do
   grep -qF -- "$expected" "${HOME}/out" || fail "info lacks '$expected'"
 done
 # the profile keys of the platform model are shown
@@ -435,5 +507,12 @@ setup_rock64
 printf 'acme,widget\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/compatible"
 assert_succeeds sca appliance info
 sca appliance info 2>&1 | grep -q 'none matches' || fail "info does not say no profile matched"
+# an unreadable rtc0 and no LocalRTC are shown, not hidden
+setup_rock64
+rm "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch" "$stub_state/local_rtc"
+sca appliance info > "${HOME}/out" 2>&1 || fail "unreadable rtc0: info exited non-zero"
+for expected in 'LocalRTC=unknown' 'rtc0 since_epoch: '; do
+  grep -qF -- "$expected" "${HOME}/out" || fail "unreadable rtc0: info lacks '$expected'"
+done
 
 test_done

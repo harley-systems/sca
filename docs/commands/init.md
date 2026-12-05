@@ -256,7 +256,8 @@ the packages are copied into the root file system of the image, which also
 gets the appliance settings of docs/air-gapped-appliance.md: the DS3231 rtc
 brought up as its platform profile says (I2C0 and the overlay that makes it
 rtc0, compiled here with dtc), the fake-hwclock units masked, the journal kept
-on disk and armbian-ramlog disabled. After the first boot, the clock must be
+on disk, armbian-ramlog disabled and the RTC kept in UTC (/etc/adjtime), so the
+time zone is only a display setting. After the first boot, the clock must be
 set once and sca appliance verify must pass. The sca image is written next to the
 armbian image as <armbian image>.sca.img, so its name carries the armbian
 build it was made from, for example
@@ -320,7 +321,8 @@ U-Boot in the board's SPI flash first, see
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
 the DS3231 RTC brought up as the `rock64` platform profile says (I2C0 enabled,
 and the overlay that makes it `rtc0`, compiled on the build host with `dtc`),
-`fake-hwclock` masked, a persistent journal and `armbian-ramlog` disabled.
+`fake-hwclock` masked, a persistent journal, `armbian-ramlog` disabled and the
+RTC kept in UTC.
 After the first boot, set the clock once and run `sudo sca appliance verify`:
 see [Required setup steps](../air-gapped-appliance.md#required-setup-steps-set-the-clock-once-then-verify).
 `--test-image` and `--include-apt-mirror` are not supported with it.

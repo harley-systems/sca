@@ -10,6 +10,9 @@ skipped:
               clock that holds no valid time needs setting once
               (timedatectl set-time, then reboot); one that is not rtc0
               needs the alias overlay; a missing one, its I2C bus or wiring
+  rtc time  - rtc0's time can be read, the RTC holds UTC and not local time,
+              the time is not before the date of the source sca was built
+              from, and rtc0 is within 120s of the system time
   clock     - the time is not synchronised from the network by NTP
   hwclock   - fake-hwclock, which can walk the clock backwards at boot, is
               masked
