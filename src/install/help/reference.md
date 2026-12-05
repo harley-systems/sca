@@ -1,7 +1,16 @@
-Automatic installs support apt-based systems (Ubuntu, Debian) only. Without
-`apt-get` and `dpkg-query`, `sca install` stops before changing anything and
-lists the packages the selected options need, so you can install them with your
-own package manager (see the platform tables in
+Online installs support apt (Ubuntu, Debian) and dnf (Fedora). With
+`apt-get` and `dpkg-query` it uses apt; otherwise, with `dnf` and `rpm`, it
+checks each package with `rpm -q` and installs the missing ones with
+`sudo dnf install -y`. `--air-gapped` (which installs the `.deb` files of an
+SCA image) and the USB stick builder tools are Ubuntu only: on Fedora,
+`--air-gapped` stops before changing anything and the builder tools are
+skipped. On Fedora, when the PKCS#11 or OpenPGP packages are installed and
+`pcscd.socket` is not active, `sca install` prints
+`sudo systemctl enable --now pcscd.socket` for you to run.
+
+With neither apt nor dnf, `sca install` stops before changing anything and
+lists the packages the selected options need (Debian names), so you can install
+them with your own package manager (see the platform tables in
 [SSH with a YubiKey](../ssh-yubikey-options.md#packages) and
 [YubiKey Setup](../yubikey.md#prerequisites)).
 
@@ -36,10 +45,17 @@ sca install --air-gapped
 sca install --force
 ```
 
-**Installed packages (online mode):**
+**Installed packages (online mode, Debian names):**
 - `openssl`, `openssh-client` - Core crypto tools
 - `datefudge` - For backdating CA certificates
 - `opensc`, `pcscd`, `libccid` - Smart card support
 - `libengine-pkcs11-openssl`, `pkcs11-provider` - PKCS#11 OpenSSL engine and provider
 - `yubico-piv-tool`, `ykcs11`, `yubikey-manager`, `gnupg`, `scdaemon` - YubiKey tools (with `-y`), from the Ubuntu archive
 - `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (x86_64 hosts only; skipped elsewhere)
+
+On Fedora the same groups are `openssl openssh-clients datefudge`,
+`openssl-pkcs11 pcsc-lite pcsc-lite-ccid opensc pkcs11-provider`,
+`yubico-piv-tool yubikey-manager gnupg2 gnupg2-scdaemon` (with `-y`; `ykcs11`
+comes with `yubico-piv-tool`), `gnupg2 gnupg2-scdaemon pcsc-lite` (with `-g`)
+and `openssh-clients libfido2` (with `-k`), plus `yubikey-manager` with `-g`
+or `-k`. The USB image tools are not installed.

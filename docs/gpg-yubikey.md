@@ -50,9 +50,9 @@ keys and PINs. Using one does not change the other.
 
 | Ubuntu/Debian | Fedora | macOS (Homebrew) |
 |---------------|--------|------------------|
-| `sudo apt install gnupg scdaemon yubikey-manager` | `sudo dnf install gnupg2 pcsc-lite yubikey-manager` | `brew install gnupg pinentry-mac ykman` |
+| `sudo apt install gnupg scdaemon yubikey-manager` | `sudo dnf install gnupg2 gnupg2-scdaemon pcsc-lite yubikey-manager` | `brew install gnupg pinentry-mac ykman` |
 
-On Ubuntu/Debian, `sca install --openpgp` installs these packages. Add
+On Ubuntu/Debian and Fedora, `sca install --openpgp` installs these packages. Add
 `--configure-scdaemon` to have `scdaemon` share the YubiKey with the PIV tools
 through `pcscd` (see [Coexistence with PIV and SCA](#8-coexistence-with-piv-and-sca)):
 

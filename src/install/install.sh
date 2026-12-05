@@ -12,6 +12,9 @@ install() {
   # when true, every step prints what it would do and changes nothing. read by
   # the install_* functions below, which install calls.
   local dry_run=false
+  # apt, dnf or empty: picked once, read by the install_* functions below
+  local package_manager
+  package_manager="$(install_detect_package_manager)"
 
   # local sca_script_file_name="$(basename "$(test -L "$0" && readlink "$0" || echo "$0")")"
   local sca_script_file_name=$0
@@ -71,12 +74,14 @@ install() {
 "exclude_pkcs11_support=${exclude_pkcs11_support}, "\
 "openpgp_support=${openpgp_support}, fido2_support=${fido2_support}, "\
 "configure_scdaemon=${configure_scdaemon}, dry_run=${dry_run}, "\
+"package_manager=${package_manager}, "\
 "sca_script_file_name=${sca_script_file_name})"
   if [ "$configure_scdaemon" = true ] && [ "$openpgp_support" != true ]; then
     error "sca install: --configure-scdaemon needs --openpgp. nothing was installed." 1
   fi
-  # automatic installs need apt. check before touching ~/bin, so a user on
-  # another platform is told what to install instead of getting half an install
+  # automatic installs need apt or dnf (online only). check before touching
+  # ~/bin, so a user on another platform is told what to install instead of
+  # getting half an install
   install_check_package_manager $mode $yubikey_support $exclude_pkcs11_support \
     $openpgp_support $fido2_support
   local packages_folder="${SCA_INSTALL_ROOT}/opt/sca/packages/"
@@ -92,6 +97,10 @@ install() {
   fi
   install_ssh_methods $mode $packages_folder $yubikey_support $openpgp_support \
     $fido2_support
+  if [ "$mode" = online ] && [ "$package_manager" = dnf ] && \
+    { [ "$exclude_pkcs11_support" != true ] || [ "$openpgp_support" = true ]; }; then
+    install_check_pcscd_socket
+  fi
   if [ "$openpgp_support" = true ]; then
     install_scdaemon_config $configure_scdaemon $yubikey_support
   fi
@@ -109,9 +118,22 @@ install() {
 "sca_script_file_name=${sca_script_file_name})"
 }
 ################################################################################
-# prints the names of the packages in a group, one per line. the installers
-# and install_check_package_manager share these lists.
+# prints the package manager sca install uses on this host: apt when apt-get
+# and dpkg-query exist, else dnf when dnf and rpm exist, else nothing. a host
+# with both uses apt.
+install_detect_package_manager() {
+  if command -v apt-get > /dev/null && command -v dpkg-query > /dev/null; then
+    echo apt
+  elif command -v dnf > /dev/null && command -v rpm > /dev/null; then
+    echo dnf
+  fi
+}
+################################################################################
+# prints the names of the packages in a group for the package manager in
+# package_manager (set by install): fedora names for dnf, debian names
+# otherwise. the installers and install_check_package_manager share these lists.
 install_package_list() {
+  [ "$package_manager" = dnf ] && { install_package_list_dnf "$1"; return; }
   case "$1" in
     core ) echo openssl openssh-client datefudge ;;
     pkcs11 ) echo libengine-pkcs11-openssl pcscd libccid opensc-pkcs11 opensc pkcs11-provider ;;
@@ -124,8 +146,24 @@ install_package_list() {
   esac
 }
 ################################################################################
-# stops with an error when apt-get or dpkg-query is missing, listing the
-# packages the selected options need so they can be installed by hand
+# the fedora names of the groups in install_package_list. ykcs11 comes with
+# yubico-piv-tool and opensc-pkcs11 with opensc, and since fedora 42 scdaemon
+# is split out of gnupg2. the usb stick builder tools are not installed on
+# fedora, as the sca usb stick is built on ubuntu.
+install_package_list_dnf() {
+  case "$1" in
+    core ) echo openssl openssh-clients datefudge ;;
+    pkcs11 ) echo openssl-pkcs11 pcsc-lite pcsc-lite-ccid opensc pkcs11-provider ;;
+    yubikey ) echo yubico-piv-tool yubikey-manager gnupg2 gnupg2-scdaemon ;;
+    yubikey_manager ) echo yubikey-manager ;;
+    openpgp ) echo gnupg2 gnupg2-scdaemon pcsc-lite ;;
+    fido2 ) echo openssh-clients libfido2 ;;
+  esac
+}
+################################################################################
+# stops with an error when no supported package manager is found, listing the
+# packages the selected options need so they can be installed by hand, and
+# when --air-gapped is used on a dnf host, as the sca image's packages are .deb
 install_check_package_manager() {
   local mode=$1
   local yubikey_support=$2
@@ -133,7 +171,13 @@ install_check_package_manager() {
   local openpgp_support=$4
   local fido2_support=$5
 
-  command -v apt-get > /dev/null && command -v dpkg-query > /dev/null && return
+  [ "$package_manager" = apt ] && return
+  if [ "$package_manager" = dnf ]; then
+    [ "$mode" != offline ] && return
+    error "sca install: --air-gapped installs the .deb files of an sca image "\
+"and needs apt-get. this host has dnf; run sca install without --air-gapped. "\
+"nothing was installed." 1
+  fi
   local packages="$(install_package_list core)"
   [ "$exclude_pkcs11_support" != true ] && packages+=" $(install_package_list pkcs11)"
   [ "$yubikey_support" = true ] && packages+=" $(install_package_list yubikey)"
@@ -145,8 +189,8 @@ install_check_package_manager() {
   fi
   [ "$mode" != offline ] && is_usb_stick_build_host && \
     packages+=" $(install_package_list iso_image_tools)"
-  >&2 echo "sca install: apt-get and dpkg-query are required for automatic installs,"
-  >&2 echo "and only apt-based systems (Ubuntu, Debian) are supported."
+  >&2 echo "sca install: automatic installs need apt-get and dpkg-query (Ubuntu, Debian)"
+  >&2 echo "or, online only, dnf and rpm (Fedora)."
   >&2 echo "install these packages (or your platform's equivalents) yourself:"
   >&2 echo "  ${packages}"
   >&2 echo "see docs/ssh-yubikey-options.md (Packages) and docs/yubikey.md (Prerequisites)"
@@ -272,7 +316,9 @@ install_online() {
   install_core_online
   [ $exclude_pkcs11_support != true ] && install_pkcs11_packages_online
   [ $yubikey_support == true ] && install_yubico_piv_tool
-  if is_usb_stick_build_host; then
+  if [ "$package_manager" = dnf ]; then
+    echo "  skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."
+  elif is_usb_stick_build_host; then
     install_iso_image_tools
   else
     install_iso_image_tools_skipped
@@ -563,6 +609,19 @@ install_check_openssh_version() {
   fi
 }
 ################################################################################
+# on fedora pcscd is started by pcscd.socket, which is not always enabled. when
+# the socket is not active, prints the command that enables it. the command is
+# never run, and the same is printed in a dry run.
+install_check_pcscd_socket() {
+  if command -v systemctl > /dev/null && \
+    systemctl is-active --quiet pcscd.socket 2> /dev/null; then
+    log_detailed "install_check_pcscd_socket: pcscd.socket is active"
+    return
+  fi
+  log_detailed "install_check_pcscd_socket: pcscd.socket is not active"
+  echo "run 'sudo systemctl enable --now pcscd.socket' so the smart card tools can reach the yubikey."
+}
+################################################################################
 # scdaemon talks to the yubikey over its own ccid driver, while ykman, opensc
 # and ykcs11 go through pcscd, and both can't own the device at once. these
 # lines make scdaemon use pcscd too. they are only written to
@@ -605,8 +664,12 @@ install_scdaemon_config() {
 }
 ################################################################################
 # utility function that serves as a single point for package manager
-# installation execution when installing from repositories. a failure is added
-# to install_failures (declared by install) and the install carries on.
+# installation execution when installing from repositories, with apt or, when
+# package_manager (set by install) is dnf, with dnf. a failure is added to
+# install_failures (declared by install) and the install carries on.
+#
+# package_name is always a fixed name from install_package_list, as it goes
+# through eval.
 install_package_from_repos() {
   local package_name=$1
 
@@ -614,16 +677,23 @@ install_package_from_repos() {
   local redirect_output='2> /dev/null'
   if [[ $verbosity == vv* ]]; then redirect_output=">> ${log_file}"; else redirect_output='> /dev/null'; fi
 
-  local package_is_ok=$(dpkg-query -W --showformat='${Status}\n' ${package_name} 2> /dev/null|grep "install ok installed")
+  local package_is_ok install_command
+  if [ "$package_manager" = dnf ]; then
+    rpm -q --quiet "${package_name}" 2> /dev/null && package_is_ok=installed
+    install_command="sudo dnf install -y ${package_name}"
+  else
+    package_is_ok=$(dpkg-query -W --showformat='${Status}\n' ${package_name} 2> /dev/null|grep "install ok installed")
+    install_command="sudo apt-get install -y ${package_name}"
+  fi
   log_detailed "install_package_from_repos: checking if ${package_name} is installed: $package_is_ok"
   if [ "" == "$package_is_ok" ] && [ "$dry_run" = true ]; then
-    echo "  ${package_name}: not installed, would install (sudo apt-get install -y ${package_name})"
+    echo "  ${package_name}: not installed, would install (${install_command})"
   elif [ "" == "$package_is_ok" ]; then
     log_detailed "install_package_from_repos: not installed, installing..."
-    echo "  ${package_name}: not installed, installing (sudo apt-get install -y ${package_name})"
-    if ! eval sudo apt-get install -y $package_name $redirect_output; then
+    echo "  ${package_name}: not installed, installing (${install_command})"
+    if ! eval ${install_command} $redirect_output; then
       log_detailed "install_package_from_repos: failed to install ${package_name}"
-      install_failures+=("${package_name} - retry with: sudo apt-get install -y ${package_name}")
+      install_failures+=("${package_name} - retry with: ${install_command}")
     fi
     # sudo apt-get --force-yes --yes install $package_name
   else

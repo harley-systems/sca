@@ -29,3 +29,7 @@ install_options:
   -n, --dry-run                 - print which packages are already installed
                                   and which would be installed, then exit
                                   without installing anything or running sudo
+
+  online installs use apt (Ubuntu, Debian) or dnf (Fedora). --air-gapped and
+  the usb stick builder tools are Ubuntu only. the package names above are the
+  Debian ones; on Fedora their Fedora equivalents are installed.

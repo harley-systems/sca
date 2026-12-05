@@ -37,7 +37,13 @@ sudo systemctl enable pcscd
 sudo systemctl start pcscd
 ```
 
-**Or via SCA** (also installs `ykcs11`):
+**Fedora:**
+```bash
+sudo dnf install opensc pcsc-lite pcsc-lite-ccid yubico-piv-tool yubikey-manager
+sudo systemctl enable --now pcscd.socket
+```
+
+**Or via SCA** on Ubuntu, Debian or Fedora (also installs `ykcs11`):
 ```bash
 sca install --yubikey-support
 ```
