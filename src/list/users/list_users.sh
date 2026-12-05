@@ -23,7 +23,7 @@ list_users() {
 
   log_detailed "list_users: start (user_files_folder=${user_files_folder})"
 
-  local parent_folder=$(dirname ${user_files_folder})
+  local parent_folder=$(dirname "${user_files_folder}")
   if [ -d "${parent_folder}" ]; then
 
     case $output_format in
@@ -32,7 +32,7 @@ list_users() {
         ;;
       wide)
         echo -e "name\t\tuser_name\tuser_surname\t\tuser_given_name\tuser_initials"
-        echo "$(ls -d ${parent_folder}/*/| xargs -n 1 basename| xargs -n 1 -I {} sca -c $config_file config get user {} | sed -e 's/^"//g' | sed -e 's/"$//g')" | sed -e 's/" "/\t\t/g'
+        list_wide user '\t\t' "${parent_folder}" || return
         ;;
       *)
         error "output format not supported." 1

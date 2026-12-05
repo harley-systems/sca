@@ -87,3 +87,37 @@ list_help() {
 
 SCA_HELP
   }
+################################################################################
+# print one row per entity folder under parent_folder, as config get <entity>
+# <id> prints it, without the outer quotes and with separator between the
+# fields. runs config_get_<entity> in this process, never another sca. a row
+# config_get_<entity> prints nothing for (no crt or csr) is skipped. returns
+# non-zero if config_get_<entity> failed for any id, after printing the rest.
+#
+# parameters
+#   entity        - 'ca' 'subca' or 'user'
+#   separator     - printed between the fields, backslash escapes expanded
+#   parent_folder - folder holding one folder per entity id
+#   excluded_name - folder names that are not entity ids (optional, repeated)
+#
+list_wide() {
+  local entity=$1 separator parent_folder=$3
+  printf -v separator '%b' "$2"
+  shift 3
+  local rc=0 dir id excluded row skip
+  for dir in "${parent_folder}"/*/; do
+    [ -d "${dir}" ] || continue
+    id=$(basename "${dir}")
+    skip=false
+    for excluded in "$@"; do
+      [ "${id}" == "${excluded}" ] && skip=true
+    done
+    [ "${skip}" == true ] && continue
+    row=$(config_get_"${entity}" "${id}") || rc=1
+    [ -z "${row}" ] && continue
+    row=${row#\"}
+    row=${row%\"}
+    echo "${row//\" \"/${separator}}"
+  done
+  return ${rc}
+}

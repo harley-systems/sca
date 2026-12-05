@@ -211,19 +211,10 @@ assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca tes
 step config set ca name test
 assert_eq '"test" "Test Inc"' "$(run_sca config get ca)" "config get ca after config set ca name test"
 
-# list -o wide users shows what config get user shows. list runs sca from
-# PATH, so put the built one there
-sca_bin="${HOME}/bin"
-mkdir -p "${sca_bin}"
-printf '#!/bin/bash\nexec bash "%s" "$@"\n' "${SCA}" > "${sca_bin}/sca"
-chmod +x "${sca_bin}/sca"
-if "${sca_bin}/sca" --help > /dev/null 2>&1; then
-  bob_row="$(PATH="${sca_bin}:${PATH}" run_sca list -o wide users 2> /dev/null | grep '^bob')"
-  assert_eq "$(printf 'bob\t\tBob\t\tBuilder\t\tRobert\t\tB.B.')" "${bob_row}" \
-    "list -o wide users row for bob"
-else
-  echo "  skip: can't run ${sca_bin}/sca (noexec?), list -o wide users not checked"
-fi
+# list -o wide users shows what config get user shows, without another sca
+bob_row="$(run_sca list -o wide users 2> /dev/null | grep '^bob')"
+assert_eq "$(printf 'bob\t\tBob\t\tBuilder\t\tRobert\t\tB.B.')" "${bob_row}" \
+  "list -o wide users row for bob"
 
 # nothing tried to reach a security key
 assert_eq "" "$(cat "${key_tools_log}")" "security key tools were called"

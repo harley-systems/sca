@@ -23,7 +23,7 @@ list_subcas() {
 
   log_detailed "list_subcas: start (subca_files_folder=${subca_files_folder})"
 
-  local parent_folder=$(dirname ${subca_files_folder})
+  local parent_folder=$(dirname "${subca_files_folder}")
   if [ -d "${parent_folder}" ]; then
 
     case $output_format in
@@ -32,7 +32,7 @@ list_subcas() {
         ;;
       wide)
       echo -e "name\t\tsubca_name\tsubca_surname\tsubca_given_name\tsubca_initials"
-        echo "$(ls -d ${parent_folder}/*/| xargs -n 1 basename | grep -v newcerts | grep -v private | xargs -n 1 -I {} sca -c $config_file config get subca {} | sed -e 's/^"//g' | sed -e 's/"$//g')" | sed -e 's/" "/\t\t/g'
+        list_wide subca '\t\t' "${parent_folder}" newcerts private || return
         ;;
       *)
         error "output format not supported." 1
