@@ -441,35 +441,42 @@ security_key init user` wrote. Only the file's name is then on the command line.
 The examples below read the PIN file; drop the `?pin-source=...` part to be asked
 instead.
 
-**openssl and curl through pkcs11-provider** (OpenSSL 3, the `pkcs11-provider`
+**curl and openssl through pkcs11-provider** (OpenSSL 3, the `pkcs11-provider`
 package, which `sca install --yubikey-support` installs). `PKCS11_PROVIDER_MODULE`
-names the ykcs11 module from step 3:
+names the PKCS#11 module: curl uses the ykcs11 module from step 3, and `openssl
+s_client` uses OpenSC's (see below why):
 
 ```bash
-export PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/libykcs11.so.2
 key="pkcs11:id=%01;type=private?pin-source=file:$HOME/.sca/keys/<ca>/<subca>/users/alice/private/<ca>-<subca>-alice-yubikey-pin.txt"
 crt=~/.sca/keys/<ca>/<subca>/users/alice/<ca>-<subca>-alice-crt.pem
 
-openssl s_client -connect dashboards.mycompany.com:443 \
-  -provider default -provider pkcs11 -key "$key" -cert "$crt"
+PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/libykcs11.so.2 \
+  curl --key "$key" --key-type PROV --cert "$crt" https://dashboards.mycompany.com/
 
-curl --key "$key" --key-type PROV --cert "$crt" https://dashboards.mycompany.com/
+PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so \
+  openssl s_client -connect dashboards.mycompany.com:443 \
+    -provider default -provider pkcs11 -key "$key" -cert "$crt"
 ```
 
-- Name `-provider default` before `-provider pkcs11`. The other way round,
-  `s_client` hung in our tests after the handshake.
 - curl needs version 8.12 or later for `--key-type PROV`, built with OpenSSL 3.
   Older curl only has the engine below. curl ignores the `pkcs11` section of an
   OpenSSL config file: give it the module in `PKCS11_PROVIDER_MODULE` and the
   PIN file in the URI, as above.
+- `s_client` doesn't work with ykcs11 and an EC key (sca's default for users):
+  ykcs11 (2.7.x) leaves an `expecting an rsa key` error behind after each EC
+  signature, and `s_client` stops on it right after the handshake, before it
+  reads any reply. curl clears such errors, so it isn't affected. OpenSC's
+  module (`opensc-pkcs11`, which `sca install --yubikey-support` also installs)
+  finds the same key under the same URI.
+- Name `-provider default` before `-provider pkcs11`. The other way round,
+  `s_client` hung in our tests after the handshake.
 - `s_client` has worked when it shows the server's chain and `Verify return
   code: 0 (ok)`, and prints what the server sends back; whether the server took
   alice's certificate is in the server's log.
 
 **Fallback: the pkcs11 engine**, for systems without pkcs11-provider (the
-`libengine-pkcs11-openssl` package). With the engine (libp11 0.4.13, as in
-Debian 13), `s_client` may stop right after the handshake with an engine error
-such as `expecting an rsa key`, before it reads any reply. The engine takes the
+`libengine-pkcs11-openssl` package). With ykcs11 and an EC key, `s_client`
+stops after the handshake here too, for the reason above. The engine takes the
 PIN file in the URI's path: `;pin-source=file:<pin file>`.
 
 ```bash

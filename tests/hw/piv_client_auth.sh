@@ -9,13 +9,17 @@
 #   -> approve user (signs and uploads the certificate, prints the PKCS#11 hint)
 #   -> security_key upload --force user crt (prints it again)
 #   -> s_client with the 9a key: s_server accepts it and logs the user's certificate
-#   -> the same through pkcs11-provider, as docs/procedures.md has it: s_server
-#      accepts it, and s_client gets the server's reply (#288)
-#   -> curl with the 9a key through pkcs11-provider gets a page (#288)
+#   -> s_client through pkcs11-provider and ykcs11: s_server accepts it
+#   -> s_client through pkcs11-provider and OpenSC, as docs/procedures.md has
+#      it: s_server accepts it, and s_client gets the server's reply (#288)
+#   -> curl through pkcs11-provider and ykcs11, as docs/procedures.md has it,
+#      gets a page (#288)
 #   -> s_client with no certificate: s_server refuses it
 #
-# without pkcs11-provider in the image the other checks still run, and the test
-# ends with SKIP instead of PASS. without curl only the curl step is left out.
+# without pkcs11-provider or OpenSC in the image the other checks still run,
+# and the test ends with SKIP instead of PASS. without curl only the curl step
+# is left out. a provider step that fails doesn't stop the test: the steps
+# after it still run, and the test fails at the end.
 #
 # the CSR is made with pin policy never, which still needs a login with ykcs11:
 # sca hands openssl the PIN file (pin-source), never the PIN. the PIN is never
@@ -32,6 +36,7 @@ compgen -G "/usr/lib/*/libykcs11.so*" > /dev/null || skip "ykcs11 is not in the 
 modules_dir="$(openssl version -m | sed -n 's/^MODULESDIR: "\(.*\)"$/\1/p')"
 have_provider=''
 [ -f "${modules_dir}/pkcs11.so" ] && have_provider=1
+opensc_module="$(compgen -G "/usr/lib/*/opensc-pkcs11.so" | head -n 1)"
 
 build_sca
 
@@ -235,6 +240,27 @@ refused() {
   fail "$1"
 }
 
+# missed NAME - print what both sides said, as refused does, but go on: the
+# test fails at the end with every NAME in failures
+failures=()
+missed() {
+  printf '%s\n' "--- s_client (exit ${client_status}):" "${client_output}" \
+    "--- s_server:" "${server_said}" >&2
+  echo "FAILED (the test goes on): $1"
+  failures+=("$1")
+}
+
+# accepted - succeeds if the server accepted the connection and the user's
+# certificate; otherwise prints what it missed and fails
+accepted() {
+  grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
+    || { echo "the server did not accept the connection"; return 1; }
+  grep -qx 'Verification: OK' <<< "${server_said}" \
+    || { echo "the server did not verify the client certificate"; return 1; }
+  grep '^Peer certificate: ' <<< "${server_said}" | grep -qF "CN=${user_cn}" \
+    || { echo "the server did not see ${user_cn}"; return 1; }
+}
+
 user_cn="$(openssl x509 -in "${user_crt}" -noout -subject -nameopt multiline \
   | sed -n 's/^ *commonName *= //p')"
 [ -n "${user_cn}" ] || fail "user crt: no common name"
@@ -263,24 +289,48 @@ fi
 # PIN file's name in the URI
 provider_key="pkcs11:id=%01;type=private?pin-source=file:${user_pin_file}"
 
-echo "== s_client with the 9a key through pkcs11-provider"
+echo "== s_client with the 9a key through pkcs11-provider and ykcs11"
+# ykcs11 (2.7.1, and upstream's master) asks for the RSA form of every key it
+# starts a signature with, so with an EC key it leaves "expecting an rsa key"
+# on openssl's error queue. s_client takes that left-over error for a TLS
+# error at its first read after the handshake, so its reply is not a check.
+# curl clears the queue before each read and write (#288)
 if [ -z "${have_provider}" ]; then
   echo "note: no pkcs11-provider (${modules_dir}/pkcs11.so) in the test image: step left out"
 else
   connect PKCS11_PROVIDER_MODULE="${module}" -provider default -provider pkcs11 \
     -key "${provider_key}" -cert "${user_crt}"
-  grep -qx 'CONNECTION ESTABLISHED' <<< "${server_said}" \
-    || refused "s_client through pkcs11-provider: the server did not accept the connection"
-  grep -qx 'Verification: OK' <<< "${server_said}" \
-    || refused "s_client through pkcs11-provider: the server did not verify the client certificate"
-  grep '^Peer certificate: ' <<< "${server_said}" | grep -qF "CN=${user_cn}" \
-    || refused "s_client through pkcs11-provider: the server did not see ${user_cn}"
-  grep -qF 'gnip' <<< "${client_output}" \
-    || refused "s_client through pkcs11-provider: no reply from the server"
-  echo "the server accepted the 9a key, and s_client got its reply (exit ${client_status})"
+  if why="$(accepted)"; then
+    echo "the server accepted the 9a key and saw CN=${user_cn}"
+    if grep -qF 'gnip' <<< "${client_output}"; then
+      echo "s_client got the server's reply (exit ${client_status})"
+    else
+      echo "note: s_client exited ${client_status} without the server's reply. its errors:"
+      grep -E ':error:' <<< "${client_output}" | sed 's/^/  /'
+    fi
+  else
+    missed "s_client through pkcs11-provider and ykcs11: ${why}"
+  fi
 fi
 
-echo "== curl with the 9a key through pkcs11-provider"
+echo "== s_client with the 9a key through pkcs11-provider and OpenSC"
+if [ -z "${have_provider}" ]; then
+  echo "note: no pkcs11-provider in the test image: step left out"
+elif [ -z "${opensc_module}" ]; then
+  echo "note: no OpenSC module (opensc-pkcs11.so) in the test image: step left out"
+else
+  connect PKCS11_PROVIDER_MODULE="${opensc_module}" -provider default -provider pkcs11 \
+    -key "${provider_key}" -cert "${user_crt}"
+  if ! why="$(accepted)"; then
+    missed "s_client through pkcs11-provider and OpenSC: ${why}"
+  elif ! grep -qF 'gnip' <<< "${client_output}"; then
+    missed "s_client through pkcs11-provider and OpenSC: no reply from the server"
+  else
+    echo "the server accepted the 9a key, and s_client got its reply (exit ${client_status})"
+  fi
+fi
+
+echo "== curl with the 9a key through pkcs11-provider and ykcs11"
 # curl 8.12 is the first to take --key-type PROV
 curl_version="$(curl --version 2> /dev/null | sed -n '1s/^curl \([0-9]*\.[0-9]*\).*/\1/p')"
 if [ -z "${have_provider}" ]; then
@@ -310,9 +360,11 @@ else
   if [ "${curl_status}" -ne 0 ] || [ "${curl_output}" != "hello alice" ]; then
     printf '%s\n' "--- curl (exit ${curl_status}):" "${curl_output}" "--- s_server:" >&2
     cat "${www_log}" >&2
-    fail "curl through pkcs11-provider: no page from the server"
+    echo "FAILED (the test goes on): curl through pkcs11-provider and ykcs11: no page from the server"
+    failures+=("curl through pkcs11-provider and ykcs11: no page from the server")
+  else
+    echo "curl got the page"
   fi
-  echo "curl got the page"
 fi
 
 echo "== s_client with no client certificate"
@@ -335,6 +387,12 @@ done
 grep -q 'pin-value' "${outputs}" && fail "a pin-value is in the output"
 
 echo "took $((SECONDS - started)) s"
+if [ "${#failures[@]}" -gt 0 ]; then
+  printf '  %s\n' "${failures[@]}" >&2
+  fail "${#failures[@]} provider step(s) failed, listed above"
+fi
 [ -n "${have_provider}" ] \
   || skip "pkcs11-provider is not in the test image: the provider steps did not run (the rest passed)"
+[ -n "${opensc_module}" ] \
+  || skip "OpenSC is not in the test image: s_client through OpenSC did not run (the rest passed)"
 echo "PASS"
