@@ -364,7 +364,7 @@ tail -f ~/.sca/log  # Watch in real-time
 
 Include the following when reporting issues:
 
-1. SCA version: `sca --help | head -1`
+1. SCA version: the output of `sca version`
 2. OS version: `cat /etc/os-release`
 3. OpenSSL version: `openssl version`
 4. Command run (with `-d` flag)

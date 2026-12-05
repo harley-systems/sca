@@ -477,23 +477,29 @@ grep -qF -- 'base_image_check: size and sha256 pinned in sca' "${HOME}/out" || \
 grep -qF -- 'no upstream signature exists, so trust on first use' "${HOME}/out" || \
   fail "info lacks 'no upstream signature exists'"
 grep -qF -- 'gpg signature' "${HOME}/out" && fail "info claims a gpg signature for the base image"
-# the running sca's commit, and the image's build-info (#393), or that it is
-# missing
+# the running sca's version and commit, and the image's build-info (#393,
+# #412), or that it is missing
+sca_version="$(grep -m 1 '^sca_version=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit="$(grep -m 1 '^sca_commit=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit_date="$(grep -m 1 '^sca_commit_date=' "${SCA}" | cut -d '"' -f 2)"
-grep -qF -- "sca       commit ${sca_commit} (${sca_commit_date})" "${HOME}/out" || \
-  fail "info lacks the running sca's commit: $(cat "${HOME}/out")"
+grep -qF -- "sca       ${sca_version}, commit ${sca_commit} (${sca_commit_date})" "${HOME}/out" || \
+  fail "info lacks the running sca's version and commit: $(cat "${HOME}/out")"
 grep -qF -- 'image     no /opt/sca/build-info: not built by sca init sca_usb_stick' "${HOME}/out" || \
   fail "info does not say build-info is missing: $(cat "${HOME}/out")"
 mkdir -p "${SCA_APPLIANCE_ROOT}/opt/sca"
 # read, never sourced: the command substitution must not run
 # shellcheck disable=SC2016 # the file holds it literally
-printf 'sca_commit=0123456789ab\nsca_commit_date=2026-12-01T10:00:00+00:00\nsca_sha256=$(touch %s/pwned)\nimage_built=2026-12-04T10:28:00Z\n' \
+printf 'sca_version=v9.9.9\nsca_commit=0123456789ab\nsca_commit_date=2026-12-01T10:00:00+00:00\nsca_sha256=$(touch %s/pwned)\nimage_built=2026-12-04T10:28:00Z\n' \
   "${HOME}" > "${SCA_APPLIANCE_ROOT}/opt/sca/build-info"
 sca appliance info > "${HOME}/out" 2>&1 || fail "info with build-info exited non-zero"
-grep -qF -- 'image     sca 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
+grep -qF -- 'image     sca v9.9.9, commit 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
   fail "info does not show the build-info: $(cat "${HOME}/out")"
 [ -e "${HOME}/pwned" ] && fail "info ran code from build-info"
+# a build-info from before sca_version was recorded
+sed -i '/^sca_version=/d' "${SCA_APPLIANCE_ROOT}/opt/sca/build-info"
+sca appliance info > "${HOME}/out" 2>&1 || fail "info with an old build-info exited non-zero"
+grep -qF -- 'image     sca unknown, commit 0123456789ab (2026-12-01T10:00:00+00:00), built 2026-12-04T10:28:00Z' "${HOME}/out" || \
+  fail "info does not show an old build-info: $(cat "${HOME}/out")"
 rm -rf "${SCA_APPLIANCE_ROOT}/opt"
 # on x86 the boot probe is n/a
 setup_x86

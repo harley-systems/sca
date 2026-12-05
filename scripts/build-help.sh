@@ -59,9 +59,10 @@ cat "${HELP_TEMPLATE:-build/common/help/help.txt}" | \
     fi | \
     sed -e "/@@@OPTIONS@@@/{r ${HELP_DIR}/options.txt" -e 'd}' | \
     sed -e "/@@@FURTHER READ@@@/{r ${FURTHER_READ}" -e 'd}' | \
-    # Remove any remaining unsubstituted placeholders. @@@UBUNTU VERSION ID@@@
-    # and @@@APPLIANCE PLATFORMS@@@ are kept, the Makefile substitutes them when
-    # assembling build/sca.sh
+    # Remove any remaining unsubstituted placeholders. @@@UBUNTU VERSION ID@@@,
+    # @@@APPLIANCE PLATFORMS@@@ and @@@SCA VERSION@@@ (in the title) are kept,
+    # the Makefile substitutes them when assembling build/sca.sh
     sed -e '/@@@UBUNTU VERSION ID@@@/b' -e '/@@@APPLIANCE PLATFORMS@@@/b' \
+        -e '/@@@SCA VERSION@@@/b' \
         -e '/@@@[A-Z_ ]*@@@/d' \
     > "$OUTPUT_FILE"

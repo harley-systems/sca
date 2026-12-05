@@ -231,6 +231,17 @@ build/scrub_log/scrub_log.sh: src/scrub_log/scrub_log.sh build/scrub_log/help/he
 scrub_log: build/scrub_log/scrub_log.sh
 
 #------------------------------------------------------------------------------
+# VERSION command (no subcommands)
+#------------------------------------------------------------------------------
+$(eval $(call build_help,version,))
+
+build/version/version.sh: src/version/version.sh build/version/help/help.txt
+	@mkdir -p build/version
+	sed -e '/@@@HELP@@@/{r build/version/help/help.txt' -e 'd}' $< > $@
+
+version: build/version/version.sh
+
+#------------------------------------------------------------------------------
 # CONFIG command and subcommands
 #------------------------------------------------------------------------------
 # config_create has extra placeholders, so it gets a custom build rule below
@@ -309,7 +320,7 @@ install: build/install/install.sh
 # COMPLETION command
 #------------------------------------------------------------------------------
 COMPLETION_SCRIPTS := src/approve/complete_bash.sh src/revoke/complete_bash.sh \
-	src/scrub_log/complete_bash.sh \
+	src/scrub_log/complete_bash.sh src/version/complete_bash.sh \
 	src/completion/complete_bash.sh \
 	src/config/complete_bash.sh src/create/complete_bash.sh src/display/complete_bash.sh \
 	src/export/complete_bash.sh src/import/complete_bash.sh src/init/complete_bash.sh \
@@ -358,32 +369,48 @@ UBUNTU_VERSION_ID := 26.04-resolute
 # the same sca (tests/test_sca_commit.sh) because a cached sca image is keyed
 # on its sha256.
 SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+# '-dirty' when the tree has uncommitted changes to tracked files, otherwise
+# empty. computed once, so the commit and the version below always agree on
+# it. nothing here writes to .git (GIT_OPTIONAL_LOCKS=0), so a read-only .git
+# works; 'git describe --dirty' would refresh the index.
+SCA_DIRTY := $(shell [ -z "$$(GIT_OPTIONAL_LOCKS=0 git status --porcelain --untracked-files=no 2>/dev/null)" ] || \
+	echo -dirty)
 # the commit sca is built from and its commit date, substituted for
 # @@@SCA COMMIT@@@ and @@@SCA COMMIT DATE@@@. the commit date, not the time of
 # the build, so building one commit twice gives the same sca (and the same
-# sha256, which a cached sca image is keyed on). nothing here writes to .git
-# (GIT_OPTIONAL_LOCKS=0), so a read-only .git works. 'unknown' outside a git
+# sha256, which a cached sca image is keyed on). 'unknown' outside a git
 # checkout.
 SCA_COMMIT := $(shell commit=$$(git rev-parse --short=12 HEAD 2>/dev/null) && \
-	{ [ -z "$$(GIT_OPTIONAL_LOCKS=0 git status --porcelain --untracked-files=no 2>/dev/null)" ] || \
-	commit=$$commit-dirty; } && echo $$commit || echo unknown)
+	echo $$commit$(SCA_DIRTY) || echo unknown)
 SCA_COMMIT_DATE := $(shell git log -1 --format=%cI 2>/dev/null || echo unknown)
+# the release sca is built from: 'git describe' of the nearest v* release tag,
+# so exactly the tag (v0.2.0) for a build at it, which is what the release
+# workflow does, and v0.2.0-10-g54f5df8 for a build past it, plus SCA_DIRTY.
+# no file to bump by hand at release time. substituted for @@@SCA VERSION@@@
+# in the code and in the help title (src/common/help/title.txt), which
+# 'make docs' does not render, so the generated docs do not change with it.
+# 'unknown' outside a git checkout, or with no v* tag in reach (a shallow
+# clone).
+SCA_VERSION := $(shell version=$$(git describe --tags --match 'v[0-9]*' 2>/dev/null) && \
+	echo $$version$(SCA_DIRTY) || echo unknown)
 
-COMMANDS := create display export import init request security_key appliance approve revoke scrub_log config list test install completion common
+COMMANDS := create display export import init request security_key appliance approve revoke scrub_log version config list test install completion common
 
 sca: src/sca.sh src/run.sh build/help/help.txt $(COMMANDS)
-	sed -e '/@@@HELP@@@/{r build/help/help.txt' -e 'd}' src/sca.sh > build/sca.sh
+	sed -e '/@@@HELP@@@/{r build/help/help.txt' -e 'd}' src/sca.sh | \
+		sed -e 's/@@@SCA VERSION@@@/$(SCA_VERSION)/g' > build/sca.sh
 	cat build/create/create.sh build/display/display.sh build/export/export.sh \
 		build/import/import.sh build/init/init.sh build/request/request.sh \
 		build/security_key/security_key.sh build/appliance/appliance.sh build/approve/approve.sh build/revoke/revoke.sh \
-		build/scrub_log/scrub_log.sh build/config/config.sh \
+		build/scrub_log/scrub_log.sh build/version/version.sh build/config/config.sh \
 		build/list/list.sh build/test/test.sh build/install/install.sh \
 		build/completion/completion.sh build/common/common.sh src/run.sh | \
 		sed -e 's/@@@UBUNTU VERSION ID@@@/$(UBUNTU_VERSION_ID)/g' \
 			-e 's/@@@APPLIANCE PLATFORMS@@@/$(APPLIANCE_PLATFORMS)/g' \
 			-e 's/@@@SOURCE EPOCH@@@/$(SCA_SOURCE_EPOCH)/g' \
 			-e 's/@@@SCA COMMIT@@@/$(SCA_COMMIT)/g' \
-			-e 's/@@@SCA COMMIT DATE@@@/$(SCA_COMMIT_DATE)/g' >> build/sca.sh
+			-e 's/@@@SCA COMMIT DATE@@@/$(SCA_COMMIT_DATE)/g' \
+			-e 's/@@@SCA VERSION@@@/$(SCA_VERSION)/g' >> build/sca.sh
 	chmod 755 build/sca.sh
 
 #------------------------------------------------------------------------------

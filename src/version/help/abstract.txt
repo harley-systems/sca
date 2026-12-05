@@ -1,0 +1,9 @@
+The version command prints which sca this is, one key=value line each:
+sca_version, the release it was built from (the git tag, e.g. v0.2.0, followed
+by -<commits since the tag>-g<commit> for a build past it), sca_commit, the
+commit, and sca_commit_date, that commit's date. Both the version and the
+commit end in -dirty when the tree had uncommitted changes, and read unknown
+when sca was built outside a git checkout or with no release tag in reach.
+
+It needs no sca configuration and exits 0. Paste its output into a bug
+report.

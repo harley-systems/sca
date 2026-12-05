@@ -8,6 +8,7 @@ allowed values for the verb are:
   - approve               - approve request
   - revoke                - revoke a certificate and regenerate CRL
   - scrub_log             - redact secrets from an existing log file
+  - version               - show the version, commit and commit date of sca
   - create                - create security documents
   - display               - display security documents
   - export                - export security documents

@@ -77,6 +77,7 @@ echo "# stale completion" > "$HOME/bin/sca_completion"
 expected_completion="$(bash "${SCA}" completion bash)"
 [ -n "${expected_completion}" ] || fail "bash \${SCA} completion bash printed nothing"
 sca_sha256="$(sha256sum "${SCA}" | cut -d ' ' -f 1)"
+sca_version="$(grep -m 1 '^sca_version=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit="$(grep -m 1 '^sca_commit=' "${SCA}" | cut -d '"' -f 2)"
 sca_commit_date="$(grep -m 1 '^sca_commit_date=' "${SCA}" | cut -d '"' -f 2)"
 { [ -n "${sca_commit}" ] && [[ "${sca_commit}" != *@@@* ]]; } || fail "\${SCA} has no commit stamped: '${sca_commit}'"
@@ -93,6 +94,7 @@ bash "${stick_sca}" appliance verify --help >/dev/null 2>&1 || \
 # and recorded in build-info
 assert_file_exists "${build_info}" "no build-info on the stick"
 assert_eq "${sca_sha256}" "$(build_info_value sca_sha256)" "build-info: sca_sha256"
+assert_eq "${sca_version}" "$(build_info_value sca_version)" "build-info: sca_version"
 assert_eq "${sca_commit}" "$(build_info_value sca_commit)" "build-info: sca_commit"
 assert_eq "${sca_commit_date}" "$(build_info_value sca_commit_date)" "build-info: sca_commit_date"
 [[ "$(build_info_value image_built)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || \
@@ -100,7 +102,7 @@ assert_eq "${sca_commit_date}" "$(build_info_value sca_commit_date)" "build-info
 # and shown by appliance info, run from the stick's copy on the stick's tree
 output="$(SCA_APPLIANCE_ROOT="${live_filesystem%/}" bash "${stick_sca}" appliance info 2>&1)" || \
   fail "appliance info on the stick failed: ${output}"
-[[ "${output}" == *"image     sca ${sca_commit} (${sca_commit_date}), built $(build_info_value image_built)"* ]] || \
+[[ "${output}" == *"image     sca ${sca_version}, commit ${sca_commit} (${sca_commit_date}), built $(build_info_value image_built)"* ]] || \
   fail "appliance info does not show the build-info: ${output}"
 
 # with no ~/bin/sca at all, the stick is built just the same
