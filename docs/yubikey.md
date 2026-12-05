@@ -705,7 +705,7 @@ sca security_key fido2_login disable sudo           # back to the password only
 
 **The login screen and the console** are not changed by sca. To use the key there too, add the same `auth       sufficient   pam_u2f.so cue` line by hand, before the first `auth` rule (or `@include common-auth`), in `/etc/pam.d/gdm-password` (GNOME) or `/etc/pam.d/login` (the text console). Keep a root shell open while you test it, so that a mistake can't lock you out, and test with the key plugged in and with it unplugged.
 
-Registering a key and the sudo touch need a person at the key, so the team's tests don't cover them: they test `register` with a stand-in pamu2fcfg, and `enable`/`disable` on copies of the Debian and Fedora files.
+Registering a key and the sudo touch need a person at the key, so the team's tests don't cover them: they test `register` with a stand-in pamu2fcfg, and `enable`/`disable` on copies of the Debian and Fedora files. `make check-pam` also runs `enable`/`disable` against a real sudo and pam_u2f, with no key attached, in Ubuntu, Debian and Fedora containers, and checks that the password still works (see CONTRIBUTING.md).
 
 ## Troubleshooting
 
