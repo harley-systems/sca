@@ -93,6 +93,30 @@ output="$(sca install --force 2>&1)" || fail "install --force on a fresh home: $
 [[ "${output}" != *"configuration file"*"doesn't"* ]] \
   || fail "install --force asks for a config: ${output}"
 assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin by --force on a fresh home"
+# --force overwrites ~/bin/sca but keeps an existing config byte for byte,
+# online and offline, with no .bak left behind
+for extra in '' --air-gapped; do
+  reset_home
+  if [ -n "${extra}" ]; then
+    sca_image
+    touch "$SCA_INSTALL_ROOT/opt/sca/packages/openssl.deb"
+    no_route
+  fi
+  echo '# my settings' >> "$HOME/.sca/config/sca.config"
+  echo '# my template' >> "$HOME/.sca/config/openssl_template.ini"
+  mkdir -p "$HOME/saved"
+  cp "$HOME/.sca/config/"{sca.config,sca.conventions,openssl_template.ini} "$HOME/saved/"
+  output="$(sca install --force ${extra} 2>&1)" \
+    || fail "install --force ${extra} with a config: ${output}"
+  for file in sca.config sca.conventions openssl_template.ini; do
+    cmp -s "$HOME/saved/${file}" "$HOME/.sca/config/${file}" \
+      || fail "install --force ${extra} changed ${file}"
+  done
+  ! compgen -G "$HOME/.sca/config/*.bak" > /dev/null \
+    || fail "install --force ${extra} left a .bak: $(ls "$HOME/.sca/config/")"
+  [[ "${output}" != *"backed up"* ]] \
+    || fail "install --force ${extra} backs up config: ${output}"
+done
 # /opt/sca/packages is missing in CI, so only check the config is not asked for
 fresh_home
 output="$(sca install --air-gapped 2>&1)"

@@ -461,7 +461,7 @@ install_sca_online() {
     return
   fi
   if [ "$dry_run" = true ]; then
-    echo "would install sca to ~/bin/sca, write ~/bin/sca_completion, add ~/bin to PATH and create the sca config."
+    echo "would install sca to ~/bin/sca, write ~/bin/sca_completion, add ~/bin to PATH and create any missing sca config files."
     return
   fi
   mkdir -p ~/bin/
@@ -470,11 +470,9 @@ install_sca_online() {
   chmod 755 ~/bin/sca
   install_sca_completion
   install_add_bin_to_path
-  if [ $force = true ]; then
-    config_create --recreate all
-  else
-    config_create all
-  fi
+  # --force only overwrites ~/bin/sca: existing config files are kept, and
+  # config_create creates the missing ones
+  config_create all
   echo "run . ~/bin/sca_completion"
   log_detailed "install_sca_online: finish (force=${force}, "\
 "sca_script_file_name=${sca_script_file_name})"

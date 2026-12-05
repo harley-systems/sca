@@ -47,7 +47,7 @@ sca install --yubikey-support
 # Offline installation (from SCA USB stick)
 sca install --air-gapped
 
-# Force reinstall
+# Update ~/bin/sca, keeping ~/.sca/config
 sca install --force
 
 # Also install the tools that build and test the SCA USB stick

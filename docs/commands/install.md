@@ -40,10 +40,11 @@ install_options:
                                   when /opt/sca/bin/sca or /opt/sca/packages/
                                   is missing, and warns when the host can
                                   reach the network
-  -f, --force                   - overwrite an existing ~/bin/sca. online it
-                                  also recreates the config files in
-                                  ~/.sca/config/ with the defaults, keeping
-                                  the old ones as <file>.<random>.bak
+  -f, --force                   - overwrite an existing ~/bin/sca and
+                                  ~/bin/sca_completion. existing config
+                                  files in ~/.sca/config/ are kept; to
+                                  replace them with the defaults, run
+                                  sca config create --recreate all
   -y, --yubikey-support         - installs the PIV tools on this host
                                   (yubico-piv-tool, ykcs11, yubikey-manager,
                                   gnupg, scdaemon). prints the scdaemon.conf
@@ -142,7 +143,7 @@ sca install --yubikey-support
 # Offline installation (from SCA USB stick)
 sca install --air-gapped
 
-# Force reinstall
+# Update ~/bin/sca, keeping ~/.sca/config
 sca install --force
 
 # Also install the tools that build and test the SCA USB stick
