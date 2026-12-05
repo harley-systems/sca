@@ -600,7 +600,7 @@ values.
 | `rpi-eeprom` | Raspberry Pi 4/5: `BOOT_ORDER` in the SPI EEPROM | `raspberrypi` (unverified) |
 | `rpi-otp` | Raspberry Pi 3: a one-time-programmable bit, **irreversible** | none yet |
 
-A fifth profile, `uefi-arm64`, is a **test platform**, not a deployment target:
+A fourth profile, `uefi-arm64`, is a **test platform**, not a deployment target:
 QEMU's arm64 `virt` machine, which `make check-appliance` boots to check the
 image's software without a board (CONTRIBUTING.md, Integration tests). Verify
 says so first, and a pass there verifies no board.

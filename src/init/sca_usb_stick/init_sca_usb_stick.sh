@@ -101,7 +101,7 @@ init_sca_usb_stick() {
   # use ubuntu version id specified below for the offline environment on sca usb
   # stick
   local ubuntu_version_id=${1:-$sca_ubuntu_version_id}
-  check_sca_usb_stick_board "$board" $test_image $include_apt_mirror
+  check_sca_usb_stick_board "$board" $test_image $include_apt_mirror "$write_device"
   check_ubuntu_version_id "$ubuntu_version_id" "init sca_usb_stick"
   check_build_host_ubuntu_version "init sca_usb_stick"
   check_iso_image_tools $include_apt_mirror $board
@@ -389,10 +389,12 @@ get_sca_usb_stick_board_field() {
 #   board               - the --board value
 #   test_image          - whether --test-image is set
 #   include_apt_mirror  - whether --include-apt-mirror is set
+#   write_device        - the --write device, empty for none
 check_sca_usb_stick_board() {
   local board=$1
   local test_image=$2
   local include_apt_mirror=$3
+  local write_device=$4
 
   if [[ " $(get_sca_usb_stick_boards) " != *" ${board} "* ]]; then
     error "init sca_usb_stick: unknown board '${board}'. the supported boards are: $(get_sca_usb_stick_boards)." 1
@@ -403,6 +405,10 @@ check_sca_usb_stick_board() {
   fi
   if [ "$include_apt_mirror" = true ]; then
     error "init sca_usb_stick: --include-apt-mirror is not supported with --board ${board}: the ubuntu $(get_sca_usb_stick_board_field ${board} arch) archive does not fit in the root file system of the ${board} image. build it without --include-apt-mirror; the packages sca needs are bundled regardless." 1
+  fi
+  # a test image boots no board, so it is refused before the long build
+  if [ -n "$write_device" ] && [ "$(get_sca_usb_stick_board_field ${board} test_only)" = yes ]; then
+    error "init sca_usb_stick: --write is not supported with --board ${board}: it is a qemu test image for make check-appliance, never written to a disk." 1
   fi
 }
 ################################################################################

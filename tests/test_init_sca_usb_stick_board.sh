@@ -125,6 +125,19 @@ expect_error "--test-image is not supported with --board rock64. sca test boots 
 expect_error "--include-apt-mirror is not supported with --board rock64" --board rock64 -i
 expect_error "--test-image is not supported with --board uefi-arm64" --board uefi-arm64 -t
 expect_error "--include-apt-mirror is not supported with --board uefi-arm64" --board uefi-arm64 -i
+# the qemu test image is never written to a disk, a board's image is
+check_board_write() {
+  (
+    # shellcheck source=/dev/null
+    . "${SCA}"
+    check_sca_usb_stick_board "$1" false false "$2"
+  ) 2>&1
+}
+output="$(check_board_write uefi-arm64 /dev/sdX)" && fail "uefi-arm64 --write: not refused"
+[[ "${output}" == *"--write is not supported with --board uefi-arm64: it is a qemu test image"* ]] || \
+  fail "uefi-arm64 --write: wrong message: ${output}"
+check_board_write uefi-arm64 '' >/dev/null || fail "uefi-arm64 without --write: refused"
+check_board_write rock64 /dev/sdX >/dev/null || fail "rock64 --write: refused"
 # the release check still applies
 expect_error "unsupported ubuntu version id '24.04-noble'" --board rock64 24.04-noble
 
