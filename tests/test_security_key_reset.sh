@@ -1,7 +1,8 @@
 #!/bin/bash
 # security_key reset: the PIV application is reset only on the chosen key and
 # only once confirmed, and the entity's pin, puk and management key files are
-# moved aside, never deleted, so that init can start over.
+# moved aside, never deleted, so that init can start over. for a backup key
+# (--device naming another key than the configured one) they are kept.
 #
 # the tools are stubbed as exported shell functions, as in
 # tests/test_security_key_init.sh, with the PIV device kept in $HOME/device.
@@ -186,6 +187,41 @@ assert_eq 0 "$(reset_calls)" "two keys: piv reset not called"
 assert_succeeds sca security_key reset --yes --device 7777777 subca </dev/null
 assert_eq "--device 7777777 piv reset --force" "$(grep 'piv reset' "$HOME/ykman.log")" \
   "--device: piv reset names that serial"
+
+# --- --device names a backup key (not the configured one): only that key is
+# reset, and the entity's files, which the configured key still matches, are
+# kept as they are
+for key_file_there in false true; do
+  reset_state
+  assert_succeeds sca security_key init subca
+  export TWO_KEYS=true
+  sca config set subca security_key_id 5414483 >/dev/null 2>&1 || fail "set id"
+  if [ $key_file_there = true ]; then
+    key_file="$(file_of key)"
+    key_file="${key_file%yubikey-key.txt}key.pem"
+    echo key > "$key_file"
+  fi
+  before="$(sca_files)"
+  out="$(sca security_key reset --yes --device 7777777 subca 2>"$HOME/stderr" </dev/null)"
+  assert_eq 0 "$?" "backup ($key_file_there): exit code"
+  stderr="$(cat "$HOME/stderr")"
+  assert_eq "--device 7777777 piv reset --force" "$(grep 'piv reset' "$HOME/ykman.log")" \
+    "backup ($key_file_there): piv reset names the backup serial only"
+  assert_eq "$before" "$(sca_files)" "backup ($key_file_there): ~/.sca unchanged"
+  assert_eq "" "$(find "$HOME/.sca" -name '*.reset-*.bak')" "backup ($key_file_there): no .bak files"
+  [[ "$stderr" == *"7777777 is a backup key of 'subca' (its configured key is"*"5414483): the pin, puk and management key files of 'subca' are"*"kept"* ]] || \
+    fail "backup ($key_file_there): stderr says the files are kept: '$stderr'"
+  [[ "$out" == *"files of 'subca' were kept: they still hold the values of 5414483"* ]] || \
+    fail "backup ($key_file_there): stdout says the files were kept: '$out'"
+  [[ "$out" == *"sca security_key init --backup --device 7777777 subca"*"sca security_key upload --device 7777777 subca key"*"sca security_key verify --device 7777777 subca"* ]] || \
+    fail "backup ($key_file_there): names init --backup, upload and verify: '$out'"
+  [[ "$out" == *"restore "* ]] && [ $key_file_there = true ] && \
+    fail "backup ($key_file_there): no restore with the key file there: '$out'"
+  [[ "$out" == *"restore "*"from your offline backup"*"then delete "* ]] || [ $key_file_there = true ] || \
+    fail "backup ($key_file_there): names the restore: '$out'"
+  [[ "$out" == *"create key"* || "$out" == *"revoke"* || "$out" == *"  sca security_key init subca"* ]] && \
+    fail "backup ($key_file_there): no new key, revoke or plain init step: '$out'"
+done
 
 # --- --device names a key that is not attached: refused before a reset
 reset_state

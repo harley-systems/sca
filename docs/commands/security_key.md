@@ -136,9 +136,10 @@ With --no-pin-file the entity's pin file is removed instead, so the pin is
 typed each time it is needed. This is refused for ca and subca, which sign
 with the pin from their file.
 
---device changes the pin of a second (backup) key of the same entity, and the
-entity's pin file then holds that key's pin: set the same new pin on both
-keys.
+Every key of an entity shares its one pin file, so --device naming a backup
+key (a serial other than the entity's security_key_id) is refused with nothing
+changed: change the configured key first, then set the same pin on each
+backup with 'sca security_key unblock_pin --device SERIAL <entity>'.
 ```
 
 **Syntax**
@@ -154,11 +155,12 @@ change_pin_options:
 
   -h, --help          - print this help
   --device SERIAL     - use the security key with this serial instead of the
-                        one configured for the entity. needed to reach a
-                        second (backup) key of the same entity. every key
-                        of the entity shares one pin file: change the
-                        configured key first, then set the same pin on
-                        each backup with unblock_pin --device SERIAL.
+                        one configured for the entity. refused for a backup
+                        key (a serial other than the entity's
+                        security_key_id): every key of the entity shares one
+                        pin file, so change the configured key first, then
+                        set the same pin on each backup with
+                        unblock_pin --device SERIAL.
   --new-pin-file FILE - read the new pin from FILE (one line) rather than
                         asking for it on the terminal. the file is only
                         read: remove it afterwards.
@@ -177,7 +179,7 @@ The entity is one of ca, subca, user, host or service, and defaults to user.
 - The current PIN is tried once only. If the key refuses it, every PIN file is left as it was and the tries left are given
 - Once the key has taken the new PIN, it is written to the PIN file (mode 0600). Other entities configured with the same `security_key_id` whose PIN file held the old PIN get the new PIN too; PIN files with another value are left alone and named in a warning
 - `--no-pin-file`: remove the entity's PIN file instead, so the PIN is typed each time `approve`, `create crt`, `security_key verify` or `piv_ssh setup --agent` needs it. Refused for `ca` and `subca`
-- `--device SERIAL`: change the PIN of a second (backup) key of the entity. Every key of an entity shares one PIN file, which then holds that key's PIN. Change the configured key first, then set the same PIN on each backup with [`sca security_key unblock_pin --device SERIAL`](#sca-security_key-unblock_pin). If a backup was changed first, a note says to set its PIN on the configured key with `sca security_key unblock_pin --keep-pin <entity>`
+- `--device SERIAL`: use the key with this serial. Every key of an entity shares one PIN file, so a backup key (a serial other than the configured `<entity>_security_key_id`) is refused with nothing changed. Change the configured key first, then set the same PIN on each backup with [`sca security_key unblock_pin --device SERIAL`](#sca-security_key-unblock_pin)
 
 **Example:**
 ```bash
@@ -962,10 +964,12 @@ storage device (a security key) to each of the declared default entity types
 - Needs `ykman`: it checks that the backup key still has its factory PIN, PUK
   and management key without spending a retry (firmware 5.3 or later; older
   keys are refused). If not, reset the key's PIV application with
-  `ykman --device SERIAL piv reset` and run it again. Don't use
-  `sca security_key reset` for this: it moves the entity's files aside
+  `sca security_key reset --device SERIAL <entity>`, which keeps the entity's
+  files for a backup key, and run it again. With no
+  `<entity>_security_key_id` configured, reset would move the files aside: use
+  `ykman --device SERIAL piv reset` then
 - If a step fails after an earlier one worked, the error says what is on the
-  backup key now; reset it with `ykman --device SERIAL piv reset` to start over
+  backup key now; reset it as above to start over
 - Then put the entity's key and certificate on it and check it signs (restore
   the key file from the offline backup first if you deleted it, and delete it
   again afterwards)
@@ -1835,6 +1839,13 @@ are left as they are. Then:
   approving the new csr there: revoke acts on the certificate file the root CA
   holds, which approving replaces.
 The command prints the steps that fit.
+
+Every key of an entity shares its pin, puk and management key files. When
+--device names a backup key, one other than the entity's security_key_id, the
+files are kept as they are, since the configured key still has those values.
+Set the backup up again with
+'sca security_key init --backup --device SERIAL <entity>', then upload the
+same key and certificate to it with 'sca security_key upload --device SERIAL'.
 ```
 
 **Syntax**
@@ -1852,7 +1863,10 @@ reset_options:
   -y, --yes       - reset without asking when stdin is not a terminal. at a
                     terminal the serial is asked for all the same
   --device SERIAL - reset the security key with this serial instead of the one
-                    configured for the entity
+                    configured for the entity. for a backup key (a serial
+                    other than the entity's security_key_id) the entity's
+                    files are kept; set it up again with
+                    init --backup --device SERIAL
 
 entity is one of: ca, subca, user, service, host
 ```
@@ -1862,6 +1876,7 @@ entity is one of: ca, subca, user, service, host
 - **Destroys every PIV key and certificate on that YubiKey**, including other entities' keys on it; those configured with the same serial are listed first. OpenPGP, FIDO2 and OTP are not touched
 - Shows the serial and `ykman piv info`, then asks for the serial to be typed. At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
 - Renames the entity's `<prefix>yubikey-key.txt`, `-pin.txt` and `-puk.txt` to `<file>.reset-<UTC timestamp>.bak` (mode 0600); nothing is deleted. If the reset fails, the files are left as they were
+- `--device SERIAL` naming a backup key (a serial other than the configured `<entity>_security_key_id`): every key of an entity shares these files, so they are kept as they are. The next steps are [`sca security_key init --backup --device SERIAL <entity>`](#sca-security_key-init), `upload --device SERIAL <entity> key` and `crt`, and `verify --device SERIAL <entity>`
 
 - Prints the next steps: when the entity's private key file is on disk (kept by `sca create key`, or restored from your offline backup), `upload <entity> key` and `upload <entity> crt` put the same key and certificate back, and no new CSR or revoke is needed; otherwise a new key, CSR and approval
 

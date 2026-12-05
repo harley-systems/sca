@@ -72,8 +72,9 @@ security_key_init() {
 "are shared by every key of '$entity', so rolling them on a backup key would "\
 "leave $configured_id out of step with them. roll the configured key first: "\
 "'sca security_key init --roll-keys $entity', then set the same values on the "\
-"backup key: reset its piv application with 'ykman --device $device piv "\
-"reset' and run 'sca security_key init --backup --device $device $entity', then "\
+"backup key: reset its piv application with 'sca security_key reset --device "\
+"$device $entity', which keeps the files, and run 'sca security_key init "\
+"--backup --device $device $entity', then "\
 "upload the key and certificate to it again (see docs/yubikey.md, Multiple "\
 "YubiKeys). nothing was changed." 1
   fi
@@ -281,6 +282,12 @@ security_key_init_backup() {
     error "security_key_init: $device is the key configured for '$entity' "\
 "(${entity}_security_key_id), not a backup key. give the backup key's serial "\
 "with --device. nothing was changed." 1
+  # how to start the backup key over. reset keeps the entity's files only for a
+  # key that is not the configured one, so without a configured id it would
+  # move them aside: ykman is named then.
+  local reset_command="ykman --device $device piv reset"
+  [ -n "$configured_id" ] && \
+    reset_command="sca security_key reset --device $device $entity"
   # the values, from the files. each failure names the file and the check,
   # never what the file holds.
   local management_key='' pin='' puk=''
@@ -357,10 +364,8 @@ security_key_init_backup() {
 "can't set the values of '$entity' on it. nothing was changed. to start the "\
 "key over from its factory defaults (this erases every PIV key and certificate "\
 "on it), then set it up:$nl"\
-"  ykman --device $device piv reset$nl"\
-"  sca security_key init --backup --device $device $entity$nl"\
-"don't use 'sca security_key reset' for a backup key: it also moves the pin, "\
-"puk and management key files of '$entity' aside." 1
+"  $reset_command$nl"\
+"  sca security_key init --backup --device $device $entity" 1
   fi
   local default_management_key='010203040506070801020304050607080102030405060708'
   local default_pin='123456'
@@ -401,8 +406,8 @@ security_key_init_backup() {
     error "security_key_init: Error while setting the $failed on the backup key "\
 "$device. Set on it from the files of '$entity': ${changed_list%, }. The rest "\
 "kept their factory defaults, so the key now holds a mix of the two. No file "\
-"was touched. To start over, reset its PIV application with 'ykman --device "\
-"$device piv reset', then run 'sca security_key init --backup --device $device "\
+"was touched. To start over, reset its PIV application with "\
+"'$reset_command', then run 'sca security_key init --backup --device $device "\
 "$entity' again." 1
   fi
   local entity_key_file=$(eval echo \$${entity}_key_file)

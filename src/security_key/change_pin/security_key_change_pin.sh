@@ -48,6 +48,18 @@ security_key_change_pin() {
     error "security_key_change_pin: changing the pin is supported for "\
 "security_key_type 'yubikey' only, '$entity' has '$entity_security_key_type'. "\
 "nothing was changed." 1
+  # every key of an entity shares its one pin file, so a backup key (--device
+  # naming another key than the configured one) never changes it: the
+  # configured key is changed first, and each backup then gets the same pin
+  # with unblock_pin, which sets it with the puk the keys share.
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  if [ -n "$device" ] && [ -n "$configured_id" ] && [ "$device" != "$configured_id" ]; then
+    error "security_key_change_pin: '$device' is not $entity's configured key "\
+"$configured_id. every key of '$entity' shares one pin file, so change the "\
+"configured key first: 'sca security_key change_pin $entity', then set the "\
+"same pin on each backup with 'sca security_key unblock_pin --device $device "\
+"$entity'. nothing was changed." 1
+  fi
   # the ca and sub-ca sign with the pin from their pin file, with no terminal
   # to ask on
   if [ $no_pin_file = true ] && { [ "$entity" = ca ] || [ "$entity" = subca ]; }; then
@@ -85,7 +97,6 @@ security_key_change_pin() {
   # more than one key attached need not be the one just waited for.
   local device_option=()
   [ -n "$device" ] && device_option=(--device "$device")
-  local configured_id=$(eval echo \$${entity}_security_key_id)
   local reader_slot_number
   reader_slot_number=$(security_key_wait_for "${device_option[@]}" "$entity") || exit $?
   # the serial of the key, to find the other entities on it, and for messages
@@ -245,17 +256,6 @@ security_key_change_pin() {
     >&2 echo "warning: '$entity' has no pin file now. sca security_key verify, "\
 "approve, create crt and security_key piv_ssh setup --agent will ask for the "\
 "pin for '$entity', and fail where there is no terminal to ask on."
-  fi
-  # every key of an entity shares its one pin file, so after a backup key
-  # (--device naming another key than the configured one) the file no longer
-  # holds the configured key's pin. unblock_pin --keep-pin sets the file's pin
-  # with the puk, which the keys share too, and needs no old pin.
-  if [ -n "$pin_tmp" ] && [ -n "$device" ] && [ -n "$configured_id" ] && \
-    [ "$device" != "$configured_id" ]; then
-    >&2 echo "note: '$entity_pin_file' now holds the pin of $device. if "\
-"$entity's configured key $configured_id does not have this pin yet, set it "\
-"there with 'sca security_key unblock_pin --keep-pin $entity', which uses the "\
-"puk in '$(eval echo \$${entity}_yubikey_puk_file)'."
   fi
   if [ ${#left_alone[@]} -ne 0 ]; then
     >&2 echo "warning: these entities are configured for the same key, but "\

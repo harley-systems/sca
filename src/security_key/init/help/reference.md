@@ -33,10 +33,12 @@
 - Needs `ykman`: it checks that the backup key still has its factory PIN, PUK
   and management key without spending a retry (firmware 5.3 or later; older
   keys are refused). If not, reset the key's PIV application with
-  `ykman --device SERIAL piv reset` and run it again. Don't use
-  `sca security_key reset` for this: it moves the entity's files aside
+  `sca security_key reset --device SERIAL <entity>`, which keeps the entity's
+  files for a backup key, and run it again. With no
+  `<entity>_security_key_id` configured, reset would move the files aside: use
+  `ykman --device SERIAL piv reset` then
 - If a step fails after an earlier one worked, the error says what is on the
-  backup key now; reset it with `ykman --device SERIAL piv reset` to start over
+  backup key now; reset it as above to start over
 - Then put the entity's key and certificate on it and check it signs (restore
   the key file from the offline backup first if you deleted it, and delete it
   again afterwards)

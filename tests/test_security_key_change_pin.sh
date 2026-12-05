@@ -20,6 +20,7 @@ opensc-tool() {
   printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
 }
 ykman() {
+  echo "ykman $*" >> "$HOME/tools.log"
   echo "Serial number: ${STUB_SERIAL:-5414483}"
 }
 # a minimal PIV device kept in $HOME/device: the pin, the puk, and the pin
@@ -30,6 +31,7 @@ ykman() {
 # $HOME/device/calls. while $HOME/device/setup exists (init in reset_state) it
 # takes any current pin.
 yubico-piv-tool() {
+  echo "yubico-piv-tool $*" >> "$HOME/tools.log"
   local action='' old='' new='' key='' stdin_input=false
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -114,7 +116,7 @@ new_pin=13579135
 # subca and user are initialized on the same key, which records its serial for
 # both, and both pin files hold the pin on the key
 reset_state() {
-  rm -rf "$HOME/.sca" "$HOME/device" "$HOME/new-pin.txt"
+  rm -rf "$HOME/.sca" "$HOME/device" "$HOME/new-pin.txt" "$HOME/tools.log"
   mkdir -p "$HOME/device"
   echo 3 > "$HOME/device/pin_tries"
   touch "$HOME/device/setup"
@@ -136,6 +138,7 @@ EOF
   printf '%s' "$old_pin" > "$subca_pin_file"
   printf '%s' "$old_pin" > "$user_pin_file"
   printf '%s\n' "$new_pin" > "$HOME/new-pin.txt"
+  rm -f "$HOME/tools.log"
 }
 
 calls() {
@@ -188,41 +191,56 @@ stderr="$(sca security_key change_pin --new-pin-file "$HOME/new-pin.txt" user 2>
 assert_eq "$old_pin" "$(cat "$subca_pin_file")" "an entity on another key is left alone"
 [[ "$stderr" == *warning* ]] && fail "no warning for an entity on another key: '$stderr'"
 
-# --- a backup key (--device naming another key than the configured one): the
-# pin is changed as usual, and a note says how to put it on the configured key.
-# two keys: $HOME/device links to the one attached.
+# a listing of every file under ~/.sca with its mode and content
+sca_files() {
+  local f
+  find "$HOME/.sca" -type f -not -path "$HOME/.sca/log*" | sort | while read -r f; do
+    echo "$f $(perm "$f")"
+    cat "$f"
+    echo
+  done
+}
+
+# --- a backup key (--device naming another key than the configured one):
+# refused before a tool runs or the new pin is read, with nothing changed, and
+# the message gives the order to follow
 reset_state
 echo "export subca_security_key_id=1111111" >> "$HOME/.sca/config/sca.config"
-# user was initialised on the stub key last: both keys get subca's puk
-cp "$(find "$HOME/.sca" -name '*-subca-yubikey-puk.txt')" "$HOME/device/puk"
-mv "$HOME/device" "$HOME/backup-key"
-cp -r "$HOME/backup-key" "$HOME/main-key"
-ln -s backup-key "$HOME/device"
-stderr="$(sca security_key change_pin --device 5414483 --new-pin-file "$HOME/new-pin.txt" subca 2>&1 >/dev/null)"
-assert_eq 0 "$?" "backup key: exit code"
-assert_eq "$new_pin" "$(cat "$HOME/backup-key/pin")" "backup key: has the new pin"
-assert_eq "$new_pin" "$(cat "$subca_pin_file")" "backup key: the pin file has its pin"
-assert_eq "$old_pin" "$(cat "$HOME/main-key/pin")" "backup key: the configured key is not touched"
-expected="sca security_key unblock_pin --keep-pin subca"
-[[ "$stderr" == *"note: '$subca_pin_file' now holds the pin of 5414483"*"configured key 1111111"*"'$expected'"* ]] || \
-  fail "backup key: the note says how to set the pin on the configured key: '$stderr'"
+before="$(sca_files)"
+# a missing --new-pin-file shows that the new pin is not read
+stderr="$(sca security_key change_pin --device 5414483 --new-pin-file "$HOME/missing.txt" subca 2>&1 >/dev/null)"
+assert_eq 1 "$?" "backup key: exit code"
+assert_eq "" "$(cat "$HOME/tools.log" 2>/dev/null)" "backup key: no ykman or yubico-piv-tool call"
+assert_eq 0 "$(calls)" "backup key: change-pin not run"
+assert_eq "$old_pin" "$(cat "$HOME/device/pin")" "backup key: the key keeps its pin"
+assert_eq "$before" "$(sca_files)" "backup key: ~/.sca unchanged"
+[[ "$stderr" == *"'5414483' is not subca's configured key 1111111"*"'sca security_key change_pin subca'"*"'sca security_key unblock_pin --device 5414483 subca'"*"nothing was changed"* ]] || \
+  fail "backup key: the error gives the order to follow: '$stderr'"
 [[ "$stderr" == *"$new_pin"* || "$stderr" == *"$old_pin"* ]] && fail "backup key: a pin in stderr"
-# the command the note gives works on the configured key, and leaves the file
-rm -f "$HOME/device"
-ln -s main-key "$HOME/device"
-STUB_SERIAL=1111111 assert_succeeds $expected
-assert_eq "$new_pin" "$(cat "$HOME/main-key/pin")" "the note's command sets the pin on the configured key"
-assert_eq "$new_pin" "$(cat "$subca_pin_file")" "the note's command leaves the pin file"
-output="$(STUB_SERIAL=1111111 sca security_key verify subca 2>&1)"
-[[ "$output" == *"SUCCESS"* ]] || fail "verify passes on the configured key: '$output'"
-rm -rf "$HOME/device" "$HOME/backup-key" "$HOME/main-key"
 
-# --- --device naming the configured key: no note
+# --- a backup key with --no-pin-file: the pin file is not removed
 reset_state
-echo "export subca_security_key_id=5414483" >> "$HOME/.sca/config/sca.config"
-stderr="$(sca security_key change_pin --device 5414483 --new-pin-file "$HOME/new-pin.txt" subca 2>&1 >/dev/null)"
-assert_eq 0 "$?" "configured key with --device: exit code"
-[[ "$stderr" == *note:* ]] && fail "configured key with --device: no note expected: '$stderr'"
+echo "export user_security_key_id=1111111" >> "$HOME/.sca/config/sca.config"
+before="$(sca_files)"
+stderr="$(sca security_key change_pin --device 5414483 --no-pin-file --new-pin-file "$HOME/new-pin.txt" user 2>&1 >/dev/null)"
+assert_eq 1 "$?" "backup key, --no-pin-file: exit code"
+assert_eq "" "$(cat "$HOME/tools.log" 2>/dev/null)" "backup key, --no-pin-file: no tool call"
+assert_file_exists "$user_pin_file" "backup key, --no-pin-file: the pin file is left in place"
+assert_eq "$before" "$(sca_files)" "backup key, --no-pin-file: ~/.sca unchanged"
+[[ "$stderr" == *"'sca security_key unblock_pin --device 5414483 user'"* ]] || \
+  fail "backup key, --no-pin-file: names unblock_pin --device: '$stderr'"
+
+# --- --device naming the configured key, or with no configured id: changed
+# as usual
+for configured_id in 5414483 ''; do
+  reset_state
+  echo "export subca_security_key_id=$configured_id" >> "$HOME/.sca/config/sca.config"
+  stderr="$(sca security_key change_pin --device 5414483 --new-pin-file "$HOME/new-pin.txt" subca 2>&1 >/dev/null)"
+  assert_eq 0 "$?" "--device, configured id '$configured_id': exit code"
+  assert_eq "$new_pin" "$(cat "$HOME/device/pin")" "--device, configured id '$configured_id': the key has the new pin"
+  assert_eq "$new_pin" "$(cat "$subca_pin_file")" "--device, configured id '$configured_id': the pin file has the new pin"
+  [[ "$stderr" == *note:* ]] && fail "--device, configured id '$configured_id': no note expected: '$stderr'"
+done
 
 # --- a wrong current pin: one attempt, pin files unchanged, tries reported
 reset_state
