@@ -27,16 +27,9 @@
 # run.sh), the downloads cache volume at /home/sca/.sca/downloads and
 # UBUNTU_VERSION_ID.
 
-if [ ! -f /.dockerenv ] || [ "$(id -u)" != 0 ]; then
-  echo "error: run this through tests/integration/run.sh ('make integration'), not directly" >&2
-  exit 2
-fi
+# shellcheck source=tests/integration/sca_user.sh
+. "$(dirname "$0")/sca_user.sh"
 
-src=/src
-user=sca
-home="/home/${user}"
-sca_home="${home}/.sca/"
-downloads="${sca_home}downloads/"
 version_id="${UBUNTU_VERSION_ID:?UBUNTU_VERSION_ID is not set}"
 version="${version_id%%-*}"
 sums="${downloads}ubuntu-${version}-SHA256SUMS"
@@ -54,10 +47,6 @@ check() {
 contains() { [[ "$1" == *$2* ]]; }
 lacks() { ! contains "$@"; }
 step() { echo; echo "=== $*"; }
-
-# run a command as the user sca, with its HOME (env rather than sudo -H, which
-# not every sudo implementation has)
-as_sca() { sudo -u "${user}" -- env HOME="${home}" "$@"; }
 
 # the image a build makes from the cached iso, and its options file
 sca_images() { find "${downloads}" -maxdepth 1 -name '*.sca*.iso*' "$@"; }
@@ -108,24 +97,8 @@ boot_entries() {
 
 ################################################################################
 step "preparing the container as a user would"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq || exit 1
-apt-get install -y -qq --no-install-recommends sudo make ca-certificates wget gpg gpgv > /dev/null || exit 1
-if ! grep -qs '^Components:.*universe' /etc/apt/sources.list.d/ubuntu.sources; then
-  echo "error: the apt sources of this image do not include universe, which the offline packages need" >&2
-  exit 1
-fi
-id "${user}" > /dev/null 2>&1 || useradd -m -s /bin/bash "${user}" 2> /dev/null
-echo "${user} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${user}"
-chmod 440 "/etc/sudoers.d/${user}"
-mkdir -p "${downloads}"
-chown -R "${user}:${user}" "${home}"
-as_sca cp -r "${src}" "${home}/src"
-as_sca make -s -C "${home}/src" sca > /dev/null || exit 1
-# sca install copies sca to ~/bin, writes ~/bin/sca_completion and the config,
-# and installs the iso image tools
-as_sca "${home}/src/build/sca.sh" install > /dev/null || exit 1
-sca="${home}/bin/sca"
+# shellcheck disable=SC2119 # no extra packages
+prepare_sca_user
 
 ################################################################################
 step "downloads cache"

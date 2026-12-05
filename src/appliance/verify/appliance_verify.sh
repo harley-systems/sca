@@ -40,7 +40,9 @@ appliance_verify() {
   appliance_resolve_platform "$platform"
   platform=$appliance_platform
 
-  if [ "$(appliance_profile_get "$platform" verified)" = no ]; then
+  if [ "$(appliance_profile_get "$platform" test_platform)" = yes ]; then
+    echo "profile ${platform} is a QEMU test platform: a pass here does not verify a board"
+  elif [ "$(appliance_profile_get "$platform" verified)" = no ]; then
     echo "profile ${platform} is a proposal (unverified)"
   fi
 

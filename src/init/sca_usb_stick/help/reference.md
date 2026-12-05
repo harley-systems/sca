@@ -52,4 +52,12 @@ sca init sca_usb_stick --yubikey-support --board rock64
 sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
 ```
 
+**QEMU test image:** `--board uefi-arm64` builds the same image from
+Armbian's generic arm64 UEFI image
+(`Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz`, size and
+sha256 pinned in sca). It is not a board: `make check-appliance` boots it in
+`qemu-system-aarch64 -M virt` to check the appliance settings without hardware,
+and it is never written to a disk. A pass in QEMU does not verify a ROCK64;
+see CONTRIBUTING.md (Integration tests).
+
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.

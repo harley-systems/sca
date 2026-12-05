@@ -596,6 +596,11 @@ values.
 | `rpi-eeprom` | Raspberry Pi 4/5: `BOOT_ORDER` in the SPI EEPROM | `raspberrypi` (unverified) |
 | `rpi-otp` | Raspberry Pi 3: a one-time-programmable bit, **irreversible** | none yet |
 
+A fifth profile, `uefi-arm64`, is a **test platform**, not a deployment target:
+QEMU's arm64 `virt` machine, which `make check-appliance` boots to check the
+image's software without a board (CONTRIBUTING.md, Integration tests). Verify
+says so first, and a pass there verifies no board.
+
 | Row | `rock64` | `raspberrypi` | `x86` |
 |-----|----------|---------------|-------|
 | `boot` | Verified on hardware, 2026-11-06: U-Boot from SPI reports `2026.04`, from microSD `2026.04_armbian-…` ([USB Boot on ARM](usb-boot-on-arm.md)) | Proposal: `vcgencmd bootloader_config`, USB (`4`) read before SD (`1`) in `BOOT_ORDER` | `n/a`: no boot preparation |

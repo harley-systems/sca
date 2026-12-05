@@ -433,13 +433,60 @@ They need the network:
   `sca-integration-downloads` (set `SCA_INTEGRATION_CACHE` to use another), so
   only the first run downloads the ~6 GB ISO. A privileged container is root on
   the host: run it only on code you trust, never on pull requests.
-- `make check-armbian-image` reads the GitHub releases API record of the
-  pinned ROCK64 image and fails if the asset is gone or its size or sha256
-  digest is no longer the pinned one. It needs `wget` and `jq`, and downloads
-  no image.
+- `make check-armbian-image` checks the pinned image of each Armbian board
+  against what its publisher records: for the ROCK64, the GitHub releases API
+  record of the asset; for `uefi-arm64`, the size of the file on
+  `dl.armbian.com` and the `.sha` published next to it. It fails if an image is
+  gone or its size or sha256 is no longer the pinned one. It needs `wget` and
+  `jq`, and downloads no image.
+- `make check-appliance` boots the appliance image under QEMU, see below.
 
 These are meant for a scheduled or manually started CI job on the self-hosted
 runner, not for every pull request.
+
+#### `make check-appliance`: the appliance image under QEMU
+
+`make check-appliance` builds `sca init sca_usb_stick --yubikey-support --board
+uefi-arm64` in the privileged container of `make integration` (so the image
+carries this tree's sca, never `~/bin/sca`, and `~/.sca` is not touched), boots
+a throwaway copy of it headless in `qemu-system-aarch64 -M virt` with no
+outside network, and prints one `PASS`, `FAIL` or `SKIP` line per check. It
+exits 1 if any check fails, 2 if the run could not be set up. Run it when QA
+asks for it, or when a change touches the appliance image build
+(`src/init/sca_usb_stick/`) or `src/appliance/`.
+
+- **Needs** `qemu-system-arm` and `qemu-efi-aarch64`
+  (`sudo apt install qemu-system-arm qemu-efi-aarch64`; without them it fails
+  at once, naming both), `e2fsprogs` and `openssh-client`, Docker with
+  `--privileged`, and the network. It changes the copy with `debugfs`, so it
+  needs no `sudo`, loop device or mount on the host.
+- **Takes minutes:** an arm64 guest on an x86_64 host runs without KVM. The
+  first run also downloads the ~1 GB Armbian image, kept in the Docker volume
+  `sca-check-appliance-downloads` (`SCA_APPLIANCE_CACHE`); the built image is
+  kept in `build/appliance/`.
+- `APPLIANCE_IMAGE=<.sca.img>` boots an image you built instead of building
+  one, e.g. the image of a branch under QA. It is copied, never changed.
+- `APPLIANCE_FAULT=wizard` (Armbian's first-login wizard armed again) or
+  `APPLIANCE_FAULT=local-rtc` (`LOCAL` in `/etc/adjtime`) breaks the copy before
+  boot. The run must then fail, naming the checks that caught it: a check that
+  cannot fail proves nothing.
+- The guest, its disk copy, the test SSH key and the root password it sets are
+  removed afterwards, also after a failure or Ctrl-C.
+
+`uefi-arm64` is **a second platform, not an emulated ROCK64**: QEMU cannot boot
+the ROCK64 image (Rockchip bootloader, `rockchip64` kernel, RK3328 boot ROM).
+It boots Armbian's generic arm64 UEFI image with the same sca layer and
+appliance settings. So a green run shows the image's software is right on
+arm64, and **a green run is not a verified ROCK64**:
+
+| Checked by `make check-appliance` | Still needs the ROCK64 |
+|---|---|
+| No first-login wizard: no `/root/.not_logged_in_yet`, no root autologin, no wizard, locale list or `tzselect` on the console (#242) | Bootloader placement and boot order |
+| No network wait at boot: the `*-wait-online` units masked or absent (#242) | eMMC shadowing a rescue microSD (#111) |
+| `timedatectl`: `RTC in local TZ: no` (#241); the time zone and locale fixed in the image | The 2-pin eMMC disable header and recovery |
+| sca installs from the bundled arm64 packages at the first login | The DS3231 overlay as `rtc0` (QEMU's clock is `rtc-efi`) |
+| `sca appliance verify` passes, detecting the `uefi-arm64` profile, and fails its own row on each fault injected in the running guest (`rtc time`, `hwclock`, `firstboot`, where this sca has the row) | Power-cut behaviour: verify's `power cut` row is `skipped` on the one boot, and reported as not checked |
+| | The CA flow end to end on arm64 (not checked yet) |
 
 ## Moving the pinned ROCK64 image
 

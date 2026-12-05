@@ -36,7 +36,9 @@
 #
 # that is the image for --board pc, the default. for an arm board, such as
 # --board rock64, the image is the armbian disk image of the board instead, see
-# build_armbian_image. it gets the same /opt/sca, /etc/profile.d/sca.sh and
+# build_armbian_image. --board uefi-arm64 builds it the same way from armbian's
+# generic arm64 uefi image: a test image for qemu (make check-appliance), never
+# written to a disk. it gets the same /opt/sca, /etc/profile.d/sca.sh and
 # packages, built for the board's architecture, copied into its root file
 # system.
 
@@ -304,16 +306,18 @@ reuse_sca_image() {
 ################################################################################
 # the boards the sca usb stick image is built for. pc is the ubuntu desktop iso
 # image for an x86 pc. each other board is an armbian disk image for that
-# board, described by its row in get_sca_usb_stick_board_field.
+# board, described by its row in get_sca_usb_stick_board_field. uefi-arm64 is
+# not a board but qemu's arm64 virt machine: a test platform only.
 get_sca_usb_stick_boards() {
-  echo "pc rock64"
+  echo "pc rock64 uefi-arm64"
 }
 ################################################################################
 # prints a field of an arm board's row in the board table. adding a board means
 # adding its row here and its name to get_sca_usb_stick_boards.
 #
-#   image_release  - the armbian release (a github release tag) the pinned
-#                    image of the board for an ubuntu release comes from
+#   image_release  - the armbian release (a github release tag, or the armbian
+#                    version) the pinned image of the board for an ubuntu
+#                    release comes from
 #   image_file     - the pinned armbian image (a .img.xz), the only one used
 #   image_size     - its size in bytes
 #   image_sha256   - its sha256
@@ -322,10 +326,13 @@ get_sca_usb_stick_boards() {
 #   arch           - the debian architecture of the packages the board needs
 #   root_partition - the number of the partition holding the root file system
 #   boot_medium    - the medium the board boots the image from as written
+#   test_only      - yes for a test platform, whose image is booted in qemu by
+#                    make check-appliance and never written to a disk
 #
 # the image fields exist only for the ubuntu releases with a pinned image.
 # moving to another image is a reviewed change of the pin, of
-# src/appliance/platforms/rock64.conf and of docs/usb-boot-on-arm.md.
+# src/appliance/platforms/<board>.conf and, for rock64, of
+# docs/usb-boot-on-arm.md.
 #
 # parameters
 #   board               - the board, for example rock64
@@ -352,6 +359,27 @@ get_sca_usb_stick_board_field() {
     rock64:root_partition:* ) echo "1" ;;
     # the rk3328 boot rom reads spi, emmc and microsd, never usb (docs/usb-boot-on-arm.md)
     rock64:boot_medium:* ) echo "microSD card" ;;
+    # armbian's generic arm64 uefi image, which qemu-system-aarch64 -M virt
+    # boots through QEMU_EFI.fd, for make check-appliance. armbian publishes
+    # no community nightly of it, so it is the stable release on
+    # dl.armbian.com, of the same ubuntu release and kernel line as the
+    # rock64's. fetched and checked by the developer on 2026-12-04 (#284):
+    # sha256 equal to the .sha published next to it, xz stream intact, and
+    # its detached .asc signature good (gpgv) by the armbian key
+    # DF00 FAF1 C577 104B 50BF 1D00 93D6 889F 9F0E 78D5. sca checks only the
+    # size and sha256 pinned here. see make check-armbian-image
+    uefi-arm64:image_release:resolute ) echo "26.11.3" ;;
+    uefi-arm64:image_file:resolute ) echo "Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz" ;;
+    uefi-arm64:image_size:resolute ) echo "1038794780" ;;
+    uefi-arm64:image_sha256:resolute ) echo "c7e9016364262aba116a25d729cd3ded0ed9a7cf919d40d0c53a8e7b7ef472e1" ;;
+    # the archive folder: a release stays there when a newer one replaces it
+    # at the top of dl.armbian.com/uefi-arm64/
+    uefi-arm64:image_url:resolute ) echo "https://dl.armbian.com/uefi-arm64/archive/$(get_sca_usb_stick_board_field ${board} image_file ${ubuntu_version_name})" ;;
+    uefi-arm64:arch:* ) echo "arm64" ;;
+    # partition 1 is the efi system partition
+    uefi-arm64:root_partition:* ) echo "2" ;;
+    uefi-arm64:boot_medium:* ) echo "virtual usb disk in qemu" ;;
+    uefi-arm64:test_only:* ) echo "yes" ;;
   esac
 }
 ################################################################################
@@ -722,7 +750,7 @@ download_armbian_image() {
   >&2 echo "downloading ${image_url}. this may take a while..."
   if ! wget --append-output ${log_file} -O "${downloaded_file}.part" "${image_url}"; then
     rm -f "${downloaded_file}.part"
-    error "could not download ${image_url}. armbian publishes no signed image of the ${board} and no longer mirrors it, so sca uses only the pinned ${file} (size $(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name}), sha256 $(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})). to build offline, put that file into ${downloads_folder} by hand." 1
+    error "could not download ${image_url}. sca uses only the image pinned for the ${board}, ${file} (size $(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name}), sha256 $(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})). to build offline, put that file into ${downloads_folder} by hand." 1
   fi
   check_armbian_image "${downloaded_file}.part" ${board} ${ubuntu_version_name} true || exit 1
   mv "${downloaded_file}.part" "${downloaded_file}"
@@ -1240,6 +1268,12 @@ print_sca_disk_image_help() {
 
   # never print a concrete device: a pasted command would overwrite whatever
   # disk happens to have that name on the user's machine
+  if [ "$board" != pc ] && [ "$(get_sca_usb_stick_board_field "${board}" test_only)" = yes ]; then
+    echo "this is a test image for qemu, booted by 'make check-appliance' (set"
+    echo "APPLIANCE_IMAGE=${new_iso_image_file} to use it). it is never a deployment"
+    echo "target: do not write it to a disk. a pass in qemu does not verify any board."
+    return
+  fi
   if [ "$board" = pc ]; then
     echo "to write the image to a usb stick, insert the stick and identify its device"
     echo "(BE CAREFUL - wrong device = data loss). a usb stick usually shows TRAN=usb, RM=1:"

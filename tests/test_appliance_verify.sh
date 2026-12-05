@@ -287,7 +287,7 @@ setup_rock64
 printf 'acme,widget\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/compatible"
 sca appliance verify > "${HOME}/out" 2>&1
 assert_eq 1 "$?" "undetected platform exit status"
-grep -q "known platforms: raspberrypi rock64 x86" "${HOME}/out" || fail "undetected platform: platforms not listed"
+grep -q "known platforms: raspberrypi rock64 uefi-arm64 x86" "${HOME}/out" || fail "undetected platform: platforms not listed"
 # --platform overrides detection
 assert_succeeds sca appliance verify --platform rock64
 assert_fails sca appliance verify --platform acme
@@ -330,6 +330,37 @@ assert_eq 1 "$?" "two x86 profiles exit status"
 grep -q 'profiles x86 x86b all match arch amd64' "${HOME}/out" \
   || fail "two x86 profiles: no error naming both"
 SCA="${HOME}/sca-two-x86.sh" assert_succeeds sca appliance verify --platform x86
+
+# the uefi-arm64 test platform (qemu -M virt, make check-appliance) is
+# detected from qemu's device tree, says first that a pass verifies no board,
+# and checks rtc-efi as rtc0
+setup_rock64
+printf 'linux,dummy-virt\0' > "${SCA_APPLIANCE_ROOT}/proc/device-tree/compatible"
+rm -f "${SCA_APPLIANCE_ROOT}/proc/device-tree/chosen/u-boot,version" "${SCA_APPLIANCE_ROOT}/proc/device-tree/model"
+rm -rf "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc1"
+set_rtc rtc0 'rtc-efi rtc-efi.0' 1
+sca appliance verify > "${HOME}/out" 2>&1 || { fail "uefi-arm64 verify failed"; cat "${HOME}/out" >&2; }
+assert_eq "profile uefi-arm64 is a QEMU test platform: a pass here does not verify a board" \
+  "$(head -n 1 "${HOME}/out")" "uefi-arm64 test platform banner"
+grep -q 'proposal (unverified)' "${HOME}/out" && fail "uefi-arm64: called a proposal"
+assert_eq n/a "$(row boot)" "uefi-arm64: boot row"
+for label in root rtc clock hwclock "power cut"; do
+  assert_eq ok "$(row "$label")" "uefi-arm64: $label row"
+done
+# the ds3231 of the boards is not the clock of the test platform, nor the
+# reverse
+set_rtc rtc0 'rtc-ds1307 0-0068' 1
+sca appliance verify > "${HOME}/out" 2>&1 && fail "uefi-arm64: verify exited 0 with a ds1307 as rtc0"
+assert_eq FAIL "$(row rtc)" "uefi-arm64: rtc row with a ds1307 as rtc0"
+set_rtc rtc0 'rtc-efi rtc-efi.0' 1
+sca appliance info > "${HOME}/out" 2>&1 || fail "uefi-arm64: info exited non-zero"
+for expected in 'profile   uefi-arm64' 'test_platform: yes - a QEMU test platform, not a board' \
+    'verified: no' 'boot_prep: none' 'rtc: builtin'; do
+  grep -qF -- "$expected" "${HOME}/out" || fail "uefi-arm64: info lacks '$expected'"
+done
+# the real boards do not show it
+setup_rock64
+sca appliance info 2>&1 | grep -q test_platform && fail "rock64: info shows test_platform"
 
 # the raspberrypi profile is detected, says it is unverified first, and runs
 # its probe command

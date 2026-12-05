@@ -195,6 +195,11 @@ sca_usb_stick_options:
                                   boot it from a usb stick, see
                                   docs/usb-boot-on-arm.md. -t and -i are not
                                   supported with it.
+                                  uefi-arm64: a test image, never written to a
+                                  disk. armbian's generic arm64 uefi image with
+                                  the same sca layer, which qemu boots for
+                                  make check-appliance. -t and -i are not
+                                  supported with it.
                                   any other board fails, listing the supported
                                   ones.
   -n, --no-cache                - optional flag.
@@ -239,6 +244,14 @@ units masked, the journal kept on disk and armbian-ramlog disabled. The sca imag
 armbian image as <armbian image>.sca.img, so its name carries the armbian
 build it was made from, for example
 Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img.
+
+With --board uefi-arm64, the image is built the same way from the armbian
+minimal image for arm64 uefi machines pinned in sca,
+Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz, from
+https://dl.armbian.com/uefi-arm64/archive/, its size and sha256 checked on
+every run. It is a test image for qemu-system-aarch64 -M virt, which
+'make check-appliance' boots to check the appliance settings without a board.
+It is never a deployment target: no write instructions are printed for it.
 ```
 
 Creates a bootable Ubuntu live USB with sca pre-installed for air-gapped root CA operations.
@@ -294,5 +307,13 @@ sca init sca_usb_stick --yubikey-support --board rock64
 # Write it to a microSD card (replace sdX with your card's device)
 sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
 ```
+
+**QEMU test image:** `--board uefi-arm64` builds the same image from
+Armbian's generic arm64 UEFI image
+(`Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz`, size and
+sha256 pinned in sca). It is not a board: `make check-appliance` boots it in
+`qemu-system-aarch64 -M virt` to check the appliance settings without hardware,
+and it is never written to a disk. A pass in QEMU does not verify a ROCK64;
+see CONTRIBUTING.md (Integration tests).
 
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.

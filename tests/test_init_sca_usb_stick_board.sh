@@ -1,8 +1,9 @@
 #!/bin/bash
 # init sca_usb_stick --board: pc, the default, builds the ubuntu iso as before;
-# rock64 builds the sca image from the armbian image of the board; any other
-# board, and the options a rock64 image does not support, fail before anything
-# is downloaded.
+# rock64 builds the sca image from the armbian image of the board, and
+# uefi-arm64 the qemu test image of make check-appliance the same way; any
+# other board, and the options an armbian image does not support, fail before
+# anything is downloaded.
 #
 # for rock64, the build runs end to end on a stand-in armbian root file system.
 # the download, xz, losetup and mount are stubbed: "mounting" the image copies
@@ -110,18 +111,20 @@ complete_words() {
     echo "${COMPREPLY[*]}"
   )
 }
-assert_eq "pc rock64" "$(complete_words sca init sca_usb_stick --board '')" "completion: boards"
+assert_eq "pc rock64 uefi-arm64" "$(complete_words sca init sca_usb_stick --board '')" "completion: boards"
 assert_eq "26.04-resolute" "$(complete_words sca init sca_usb_stick -y --board rock64 '')" \
   "completion: version id after the board"
 
 # unknown boards fail, listing the supported ones
-expect_error "unknown board 'rockpro64'. the supported boards are: pc rock64." --board rockpro64
+expect_error "unknown board 'rockpro64'. the supported boards are: pc rock64 uefi-arm64." --board rockpro64
 expect_error "unknown board 'PC'" -b PC
 
 # the options a rock64 image does not support fail, saying why
 expect_error "--test-image is not supported with --board rock64. sca test boots the test image in qemu-system-x86_64" \
   --board rock64 --test-image
 expect_error "--include-apt-mirror is not supported with --board rock64" --board rock64 -i
+expect_error "--test-image is not supported with --board uefi-arm64" --board uefi-arm64 -t
+expect_error "--include-apt-mirror is not supported with --board uefi-arm64" --board uefi-arm64 -i
 # the release check still applies
 expect_error "unsupported ubuntu version id '24.04-noble'" --board rock64 24.04-noble
 
@@ -231,5 +234,60 @@ assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${cal
   "rock64 layout: mounts and unmounts"
 grep -q "^sudo losetup -d /dev/loop7" "${calls}" || fail "rock64 layout: loop device not detached"
 [ -e "${sca_image}" ] || [ -e "${sca_image}.part" ] && fail "rock64 layout: image left"
+
+# --board uefi-arm64: the qemu test image, built the same way from armbian's
+# generic arm64 uefi image, whose root file system is partition 2 (after the
+# efi system partition). it gets the same sca layer, and no write instructions
+reset
+echo "BOARD=uefi-arm64" > "${rootfs}etc/armbian-release"
+uefi_name="Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal"
+armbian_image_file="${downloads}${uefi_name}.img.xz"
+echo "not really an armbian image" > "${armbian_image_file}"
+output="$(init_sca_usb_stick -y --board uefi-arm64 2>&1)" || fail "uefi-arm64 build failed: ${output}"
+grep -qx "download_armbian_image uefi-arm64 resolute ${downloads}" "${calls}" || \
+  fail "uefi-arm64: armbian image not downloaded: $(cat "${calls}")"
+grep -qx "check_iso_image_tools false uefi-arm64" "${calls}" || fail "uefi-arm64: tools not checked"
+assert_file_exists "${downloads}${uefi_name}.sca.img" "uefi-arm64: no sca image"
+grep -q "^sudo mount -t ext4 /dev/loop7p2 " "${calls}" || fail "uefi-arm64: root partition 2 not mounted"
+assert_eq "$(grep -c '^sudo mount' "${calls}")" "$(grep -c '^sudo umount' "${calls}")" \
+  "uefi-arm64: mounts and unmounts"
+grep "^sudo apt-get .* install " "${calls}" | grep -q "APT::Architecture=arm64" || \
+  fail "uefi-arm64: packages not downloaded for arm64"
+assert_file_exists "${rootfs}opt/sca/bin/sca" "uefi-arm64: sca"
+assert_file_exists "${rootfs}etc/profile.d/sca.sh" "uefi-arm64: first login installer"
+assert_file_exists "${rootfs}opt/sca/packages/pcscd_2.4.1-1_arm64.deb" "uefi-arm64: arm64 packages"
+for unit in fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer; do
+  assert_eq "/dev/null" "$(readlink "${rootfs}etc/systemd/system/${unit}")" "uefi-arm64: ${unit} masked"
+done
+assert_file_exists "${rootfs}etc/systemd/journald.conf.d/zz-sca-appliance.conf" "uefi-arm64: persistent journal"
+# a test image: make check-appliance boots it, nothing writes it to a disk
+[[ "${output}" == *"this is a test image for qemu, booted by 'make check-appliance'"* ]] || \
+  fail "uefi-arm64: not called a test image: ${output}"
+[[ "${output}" == *"APPLIANCE_IMAGE=${downloads}${uefi_name}.sca.img"* ]] || \
+  fail "uefi-arm64: APPLIANCE_IMAGE not named: ${output}"
+[[ "${output}" == *"a pass in qemu does not verify any board"* ]] || \
+  fail "uefi-arm64: does not say it verifies no board: ${output}"
+[[ "${output}" == *"dd "* ]] && fail "uefi-arm64: write instructions printed: ${output}"
+[[ "${output}" == *"/dev/sdX"* ]] && fail "uefi-arm64: a device named: ${output}"
+
+# the pin of the test image
+pin() {
+  (
+    # shellcheck source=/dev/null
+    . "${SCA}"
+    get_sca_usb_stick_board_field uefi-arm64 "$1" resolute
+  )
+}
+assert_eq "Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz" "$(pin image_file)" "uefi-arm64: pinned file"
+assert_eq 1038794780 "$(pin image_size)" "uefi-arm64: pinned size"
+assert_eq c7e9016364262aba116a25d729cd3ded0ed9a7cf919d40d0c53a8e7b7ef472e1 "$(pin image_sha256)" "uefi-arm64: pinned sha256"
+assert_eq "https://dl.armbian.com/uefi-arm64/archive/Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz" \
+  "$(pin image_url)" "uefi-arm64: pinned url"
+assert_eq yes "$(pin test_only)" "uefi-arm64: a test platform"
+assert_eq "" "$(
+  # shellcheck source=/dev/null
+  . "${SCA}"
+  get_sca_usb_stick_board_field rock64 test_only resolute
+)" "rock64: not a test platform"
 
 test_done
