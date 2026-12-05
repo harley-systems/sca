@@ -11,7 +11,8 @@
 # for them. with them, the secrets go to gpg through a file it reads (create,
 # and extend's and rotate's --passphrase-file) or the --command-fd pipe
 # (to_card), never through argv, the environment or the log. touch sends the admin PIN to ykman
-# on its stdin. use_card and extend --show need no secret.
+# on its stdin. use_card (with --import or --fetch too) and extend --show need
+# no secret.
 security_key_openpgp_key() {
   local mode="$1"
   case "$mode" in
@@ -650,11 +651,18 @@ TO_CARD_DONE
 # points the user's gpg stubs at the card plugged in now (scd serialno, then
 # learn --force), as docs/gpg-yubikey.md section 6 does by hand, and says
 # which card and key that is. it asks for no PIN and never changes the card.
+#
+# with --import FILE or --fetch (the URL on the card), it first sets gpg up on
+# a new machine, as section 5.1 does by hand: it imports the public key, only
+# if it holds no secret, exactly one primary key, and every key on the card as
+# a subkey of it, then sets that key's ownertrust to ultimate, since the card
+# proves the key is the user's own. --fetch downloads into a temporary
+# GNUPGHOME, so the user's keyring only ever gets a checked key.
 security_key_openpgp_key_use_card() {
   local command='security_key_openpgp_key use_card'
-  local device=''
+  local device='' import_file='' fetch=false
   local OPTS
-  OPTS=`getopt -o h --long help,device: -n "sca security_key openpgp_key use_card" -- "$@"`
+  OPTS=`getopt -o h --long help,device:,import:,fetch -n "sca security_key openpgp_key use_card" -- "$@"`
   if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
   eval set -- "$OPTS"
   while true; do
@@ -667,6 +675,14 @@ security_key_openpgp_key_use_card() {
         device=$2
         shift;shift
       ;;
+      --import )
+        import_file=$2
+        shift;shift
+      ;;
+      --fetch )
+        fetch=true
+        shift
+      ;;
       -- )
         shift
         break
@@ -678,8 +694,16 @@ security_key_openpgp_key_use_card() {
   done
   [ $# -gt 0 ] && error "$command: unexpected argument '$1'. "\
 "use sca security_key openpgp_key -h for help." 1
+  [ -n "$import_file" ] && [ $fetch = true ] && error "$command: use either "\
+"--import FILE or --fetch, not both." 1
+  if [ -n "$import_file" ]; then
+    [ -f "$import_file" ] && [ -r "$import_file" ] || error "$command: --import "\
+"'$import_file' is not a readable file." 1
+    [ -s "$import_file" ] || error "$command: --import '$import_file' is empty." 1
+  fi
   security_key_openpgp_need_tools security_key_openpgp_key gpg gpg-connect-agent
-  log_detailed "security_key_openpgp_key_use_card: started (device='$device')"
+  log_detailed "security_key_openpgp_key_use_card: started (device='$device', "\
+"import='$import_file', fetch=$fetch)"
 
   # scdaemon switches to the card that is plugged in now
   gpg-connect-agent "scd serialno" /bye >/dev/null 2>&1
@@ -716,6 +740,47 @@ security_key_openpgp_key_use_card() {
 "OpenPGP keys. load them with 'sca security_key openpgp_key to_card', or "\
 "'to_card --from-backup' for a backup card." 1
 
+  # --import, --fetch: the public key goes into the keyring only once it is
+  # checked against the card
+  local import_fpr='' import_from=''
+  if [ -n "$import_file" ] || [ $fetch = true ]; then
+    local key_file=$import_file
+    import_from="'$import_file'"
+    if [ $fetch = true ]; then
+      # gpg writes ':' in the URL as \x3a, and '\' as '\\'
+      local url
+      url=$(printf '%s\n' "$card_status" | awk -F: '$1 == "url" { print $2; exit }')
+      url=$(printf '%b' "$url")
+      log_detailed "security_key_openpgp_key_use_card: card URL='$url'"
+      [ -n "$url" ] || error "$command: the card $card_serial has no URL. set "\
+"one with gpg --card-edit (admin, url), or use --import public.asc." 1
+      import_from="'$url'"
+      security_key_openpgp_key_tmp_home=$(mktemp -d) || error "$command: could "\
+"not create a temporary GNUPGHOME to fetch the key in." 1
+      trap security_key_openpgp_key_cleanup EXIT
+      trap 'exit 1' INT TERM HUP
+      chmod 700 "$security_key_openpgp_key_tmp_home" || error "$command: could "\
+"not make the temporary GNUPGHOME private." 1
+      key_file=$security_key_openpgp_key_tmp_home/fetched.asc
+      GNUPGHOME=$security_key_openpgp_key_tmp_home gpg --batch --fetch-keys "$url" || \
+        error "$command: gpg could not fetch the public key from '$url' (see its "\
+"message above). check the URL and the network, or use --import public.asc." 1
+      GNUPGHOME=$security_key_openpgp_key_tmp_home gpg --batch --armor --export \
+        > "$key_file" && [ -s "$key_file" ] || error "$command: '$url' holds no "\
+"OpenPGP public key. use --import public.asc." 1
+    fi
+    security_key_openpgp_key_check_import "$key_file" "$import_from" "$card_serial" \
+      "${card_fpr[1]}" "${card_fpr[2]}" "${card_fpr[3]}"
+    import_fpr=$security_key_openpgp_key_import_fpr
+    gpg --batch --import "$key_file" || error "$command: gpg could not import the "\
+"public key from $import_from (see its message above)." 1
+    if [ $fetch = true ]; then
+      security_key_openpgp_key_cleanup
+      trap - EXIT INT TERM HUP
+    fi
+    log_detailed "security_key_openpgp_key_use_card: imported $import_fpr from $import_from"
+  fi
+
   # the master key each card key is a subkey of, in the user's keyring
   local subkeys
   subkeys=$(gpg --batch --list-keys --with-colons 2>/dev/null | awk -F: '
@@ -735,8 +800,21 @@ security_key_openpgp_key_use_card() {
     fi
   done
   [ -n "$primary" ] || error "$command: none of the keys on the card "\
-"$card_serial is a subkey in this keyring. import the public key first "\
-"(gpg --import public.asc, docs/gpg-yubikey.md section 5.1), and retry." 1
+"$card_serial is a subkey in this keyring. import the public key first with "\
+"'sca security_key openpgp_key use_card --import public.asc' (or --fetch, if "\
+"the card holds its URL), or by hand (docs/gpg-yubikey.md section 5.1)." 1
+  if [ -n "$import_fpr" ]; then
+    [ "$primary" = "$import_fpr" ] || error "$command: the card's keys belong to "\
+"$primary in this keyring, not to the imported $import_fpr. the trust was not "\
+"changed. check 'gpg -k' for a key that shares the card's subkeys." 1
+    # the user's own key, proven by the card: 6 is ultimate
+    printf '%s:6:\n' "$primary" | gpg --batch --import-ownertrust || error \
+"$command: gpg could not set the trust of $primary (see its message above)." 1
+    gpg --batch --export-ownertrust 2>/dev/null | grep -qx "$primary:6:" || error \
+"$command: the trust of $primary is not ultimate after gpg --import-ownertrust. "\
+"set it by hand (docs/gpg-yubikey.md section 5.1)." 1
+    log_detailed "security_key_openpgp_key_use_card: ownertrust of $primary set to ultimate"
+  fi
 
   local output
   output=$(gpg-connect-agent "learn --force" /bye 2>&1)
@@ -747,6 +825,8 @@ security_key_openpgp_key_use_card() {
 "$(printf '%s\n' "$output" | grep -m1 '^ERR' || echo "exit code $rc"). "\
 "check it with 'gpg --card-status'." 1
   fi
+  [ -n "$import_fpr" ] && echo "imported the public key $primary from "\
+"$import_from, and set its trust to ultimate: the card holds its subkeys."
   echo "gpg now uses the card $card_serial for the key $primary:"
   printf '%s\n' "${lines[@]}"
   log_detailed "security_key_openpgp_key_use_card: finished (serial=$card_serial, key=$primary)"
@@ -1831,8 +1911,59 @@ security_key_openpgp_key_newest() {
   return 0
 }
 ################################################################################
-# stops the agent and scdaemon of to_card --from-backup's temporary GNUPGHOME
-# and deletes it. its EXIT trap, so it runs on errors too; does nothing if
+# checks a public key file before use_card --import or --fetch imports it, and
+# sets security_key_openpgp_key_import_fpr to its primary key, or exits: the
+# file must hold no secret key, exactly one primary key, and each key on the
+# card as a subkey of it. --show-keys (GnuPG 2.2.8 or later) only reads it.
+#
+# parameters
+#   file   - the file to check
+#   from   - where it came from, for the messages
+#   serial - the card's serial
+#   s e a  - the fingerprints of the card's signature, encryption and
+#            authentication keys, empty for an empty slot
+security_key_openpgp_key_import_fpr=''
+security_key_openpgp_key_check_import() {
+  local command='security_key_openpgp_key use_card'
+  local file="$1" from="$2" serial="$3"
+  local listing
+  listing=$(gpg --batch --show-keys --with-colons "$file" 2>/dev/null)
+  [ $? = 0 ] && [ -n "$listing" ] || error "$command: $from holds no OpenPGP "\
+"key gpg can read. use the public.asc that openpgp_key create wrote." 1
+  # "secret", "pub <fpr>" per primary key, "sub <fpr> <primary>" per subkey
+  local keys
+  keys=$(printf '%s\n' "$listing" | awk -F: '
+    $1 == "sec" || $1 == "ssb" { print "secret" }
+    $1 == "pub" || $1 == "sec" { primary = ""; want = "pub"; next }
+    $1 == "sub" || $1 == "ssb" { want = "sub"; next }
+    $1 == "fpr" && want == "pub" { primary = toupper($10); print "pub", primary; want = ""; next }
+    $1 == "fpr" && want == "sub" { print "sub", toupper($10), primary; want = "" }')
+  printf '%s\n' "$keys" | grep -qx secret && error "$command: $from holds a "\
+"secret key, which must stay on the offline machine. nothing was imported. "\
+"use public.asc." 1
+  local primaries
+  primaries=$(printf '%s\n' "$keys" | awk '$1 == "pub" { print $2 }')
+  [ "$(printf '%s\n' "$primaries" | grep -c .)" = 1 ] || error "$command: $from "\
+"holds $(printf '%s\n' "$primaries" | grep -c .) primary keys, not one. "\
+"nothing was imported. use the public.asc of the key on the card." 1
+  local card_fpr=('' "$4" "$5" "$6") slot_tags=('' '[S]' '[E]' '[A]')
+  local slot fpr owner missing=()
+  for slot in 1 2 3; do
+    fpr=${card_fpr[$slot]}
+    [ -n "$fpr" ] || continue
+    owner=$(printf '%s\n' "$keys" | awk -v fpr="$fpr" '$1 == "sub" && $2 == fpr { print $3; exit }')
+    [ "$owner" = "$primaries" ] || missing+=("${slot_tags[$slot]} $fpr")
+  done
+  [ ${#missing[@]} = 0 ] || error "$command: the key $primaries in $from does "\
+"not hold the card $serial's key(s) ${missing[*]} as subkeys. nothing was "\
+"imported, and the trust was not changed. use the public key of the card's "\
+"keys." 1
+  log_detailed "security_key_openpgp_key_check_import: $from holds $primaries, matching the card $serial"
+  security_key_openpgp_key_import_fpr=$primaries
+}
+################################################################################
+# stops the agent and scdaemon of to_card --from-backup's and use_card
+# --fetch's temporary GNUPGHOME and deletes it. its EXIT trap, so it runs on errors too; does nothing if
 # there is none
 security_key_openpgp_key_tmp_home=''
 security_key_openpgp_key_cleanup() {
