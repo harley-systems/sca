@@ -408,7 +408,7 @@ check_iso_image_tools() {
     command -v $tool > /dev/null || missing_tools+=($tool)
   done
   if [ ${#missing_tools[@]} != 0 ]; then
-    error "init sca_usb_stick: missing tools: ${missing_tools[*]}. run 'sca install' to install them." 1
+    error "init sca_usb_stick: missing tools: ${missing_tools[*]}. run 'sca install --usb-stick-tools' to install them." 1
   fi
 }
 ################################################################################
@@ -1530,8 +1530,7 @@ add_packages() {
   log_detailed "add_packages: start ("\
     "live_filesystem_packages_folder=${live_filesystem_packages_folder}, "\
     "exclude_pkcs11_support=${exclude_pkcs11_support}, yubikey_support=${yubikey_support})"
-  # datefudge fakes the creation date of ca certificates
-  local packages=(openssl datefudge)
+  local packages=(openssl)
   [ $exclude_pkcs11_support != true ] && packages+=(pcscd libccid opensc
     opensc-pkcs11 libengine-pkcs11-openssl pkcs11-provider)
   [ $yubikey_support = true ] && packages+=(ykcs11 yubico-piv-tool

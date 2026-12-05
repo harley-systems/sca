@@ -2,7 +2,7 @@ Online installs support apt (Ubuntu, Debian) and dnf (Fedora). With
 `apt-get` and `dpkg-query` it uses apt; otherwise, with `dnf` and `rpm`, it
 checks each package with `rpm -q` and installs the missing ones with
 `sudo dnf install -y`. `--air-gapped` (which installs the `.deb` files of an
-SCA image) and the USB stick builder tools are Ubuntu only: on Fedora,
+SCA image) and the USB stick builder tools (`--usb-stick-tools`) are Ubuntu only: on Fedora,
 `--air-gapped` stops before changing anything and the builder tools are
 skipped. On Fedora, when the PKCS#11 or OpenPGP packages are installed and
 `pcscd.socket` is not active, `sca install` prints
@@ -23,6 +23,7 @@ Before installing anything, `sca install` checks that its mode fits the host:
   `/opt/sca/packages/` it stops and says the host was not booted from one.
 - `-a` on a host that can reach the network prints a warning and goes on: an
   air-gapped appliance should not reach one.
+- `-u` with `-a` stops: the USB stick is built on an online Ubuntu host.
 
 With `-n`, a failing check is printed as `would fail: ...` and the dry run goes
 on.
@@ -43,17 +44,19 @@ sca install --air-gapped
 
 # Force reinstall
 sca install --force
+
+# Also install the tools that build and test the SCA USB stick
+sca install --usb-stick-tools --yubikey-support
 ```
 
 **Installed packages (online mode, Debian names):**
 - `openssl`, `openssh-client` - Core crypto tools
-- `datefudge` - For backdating CA certificates
 - `opensc`, `pcscd`, `libccid` - Smart card support
 - `libengine-pkcs11-openssl`, `pkcs11-provider` - PKCS#11 OpenSSL engine and provider
 - `yubico-piv-tool`, `ykcs11`, `yubikey-manager`, `gnupg`, `scdaemon` - YubiKey tools (with `-y`), from the Ubuntu archive
-- `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (x86_64 hosts only; skipped elsewhere)
+- `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (with `-u`, x86_64 hosts only; skipped elsewhere)
 
-On Fedora the same groups are `openssl openssh-clients datefudge`,
+On Fedora the same groups are `openssl openssh-clients`,
 `openssl-pkcs11 pcsc-lite pcsc-lite-ccid opensc pkcs11-provider`,
 `yubico-piv-tool yubikey-manager gnupg2 gnupg2-scdaemon` (with `-y`; `ykcs11`
 comes with `yubico-piv-tool`), `gnupg2 gnupg2-scdaemon pcsc-lite` (with `-g`)
