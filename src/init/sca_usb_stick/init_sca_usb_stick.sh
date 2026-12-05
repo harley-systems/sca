@@ -244,7 +244,8 @@ init_sca_usb_stick() {
     $live_layer_file_name \
     $original_iso_image \
     $iso_image_sca_folder \
-    $new_iso_image_file || exit 1
+    $new_iso_image_file \
+    $test_image || exit 1
   echo "${requested_options}" > ${new_iso_options_file}
   [ $skip_cleanup != true ] && clean_up_live_usb_intermediary_files \
     $live_filesystem_folder \
@@ -963,8 +964,12 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" > ${apt_folder}source
 #   notBefore dates on the certificates the ca issues
 # - keeps the journal on disk, bounded in size (4.6): armbian keeps it in RAM,
 #   so it is gone at every power cut
-# - masks the wait-online units (4.7): the appliance is offline by design, so
+# - masks the wait-online units (4.8): the appliance is offline by design, so
 #   waiting for a network at boot only delays it
+# - keeps the rtc in utc (2.4): the kernel reads the rtc as utc at boot, so the
+#   time is right from the first instant, and it does not move an hour at a
+#   daylight saving change, which an rtc in local time cannot record. the
+#   time zone stays a display setting
 #
 # armbian-ramlog and the first-login wizard are disabled by
 # copy_into_armbian_image, as that edits files of the image.
@@ -982,6 +987,7 @@ add_armbian_appliance_settings() {
   done
   printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxFileSize=8M\n' | \
     sudo tee ${journald_folder}zz-sca-appliance.conf > /dev/null
+  printf '0.0 0 0.0\n0\nUTC\n' | sudo tee ${live_filesystem_folder}etc/adjtime > /dev/null
   log_detailed "add_armbian_appliance_settings: finish (live_filesystem_folder=${live_filesystem_folder})"
 }
 ################################################################################
@@ -1020,7 +1026,7 @@ copy_into_armbian_image() {
 }
 ################################################################################
 # makes the first boot of an armbian image the same on every module, with no
-# questions at the console (docs/air-gapped-appliance.md 4.7):
+# questions at the console (docs/air-gapped-appliance.md 4.8):
 #
 # - removes /root/.not_logged_in_yet, which runs armbian's first-login wizard
 #   (root password, user, locale, timezone, and a wait for a network), and the
@@ -1222,13 +1228,20 @@ patch_live_filesystem() {
 #
 # casper mounts the layer named by layerfs-path together with all the layers
 # it is stacked on, so <live layer>.sca.squashfs brings in the live layer too.
+#
+# a test image (test_image=true) also sends the kernel console to the first
+# serial port, which sca test saves to ~/.sca/test/air-gapped-serial.log. tty0
+# comes last, so /dev/console and the desktop stay as on a regular image.
 patch_to_boot_into_live() {
   local grub_config=$1
   local sca_layer_file_name=$2
+  local test_image=${3:-false}
 
+  local kernel_options="layerfs-path=${sca_layer_file_name}"
+  [ "$test_image" = true ] && kernel_options+=" console=ttyS0,115200 console=tty0"
   sed -i \
     -e 's/^set timeout=.*/set timeout=0/' \
-    -e "s|^\([[:space:]]*linux[[:space:]]\+/casper/vmlinuz\)|\1 layerfs-path=${sca_layer_file_name}|" \
+    -e "s|^\([[:space:]]*linux[[:space:]]\+/casper/vmlinuz\)|\1 ${kernel_options}|" \
     ${grub_config}
 }
 ################################################################################
@@ -1274,11 +1287,12 @@ create_live_iso() {
   local iso_image_file=$3
   local iso_image_sca_folder=$4
   local new_iso_image_file=$5
+  local test_image=${6:-false}
 
   log_detailed "create_live_iso: start ("\
     "live_filesystem_folder=${live_filesystem_folder}, live_layer_file_name=${live_layer_file_name}, "\
     "iso_image_file=${iso_image_file}, iso_image_sca_folder=${iso_image_sca_folder}, "\
-    "new_iso_image_file=${new_iso_image_file})"
+    "new_iso_image_file=${new_iso_image_file}, test_image=${test_image})"
   local sca_layer_file_name=${live_layer_file_name%.squashfs}.sca.squashfs
   local sca_layer_file=${iso_image_sca_folder}${sca_layer_file_name}
   # mksquashfs appends to an existing file, so start from scratch
@@ -1294,7 +1308,7 @@ create_live_iso() {
   local grub_config
   for grub_config in grub.cfg loopback.cfg; do
     [ -f ${iso_image_sca_folder}${grub_config} ] || continue
-    patch_to_boot_into_live ${iso_image_sca_folder}${grub_config} ${sca_layer_file_name}
+    patch_to_boot_into_live ${iso_image_sca_folder}${grub_config} ${sca_layer_file_name} ${test_image}
     xorriso_map_options+=(-map ${iso_image_sca_folder}${grub_config} /boot/grub/${grub_config})
     [ -f ${md5sum_list} ] && update_md5sum_list ${md5sum_list} ${iso_image_sca_folder}${grub_config} /boot/grub/${grub_config}
   done

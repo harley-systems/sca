@@ -2,9 +2,9 @@
 # check that the appliance is set up as intended, one row per check, and exit
 # non-zero if any check fails.
 #
-# five checks read only /proc, /sys, systemd and the journal, and so work on
-# any platform. the sixth is the platform profile's probe, or n/a on a platform
-# that needs no boot preparation. the seventh, firstboot, reads /root and
+# six checks read only /proc, /sys, systemd and the journal, and so work on
+# any platform. the seventh is the platform profile's probe, or n/a on a platform
+# that needs no boot preparation. the eighth, firstboot, reads /root and
 # /etc/shadow on a platform whose image has a first-login wizard
 # (first_boot=armbian), and is n/a on the others. every check runs, even after
 # one has failed, so one run shows everything that is wrong.
@@ -58,6 +58,8 @@ appliance_verify() {
   appliance_verify_row root "$detail" $?
   appliance_verify_rtc "$platform"
   appliance_verify_row rtc "$detail" $?
+  appliance_verify_rtc_time
+  appliance_verify_row "rtc time" "$detail" $?
   appliance_verify_clock
   appliance_verify_row clock "$detail" $?
   appliance_verify_units "$platform"
@@ -156,6 +158,54 @@ appliance_verify_rtc() {
   detail=${rtcs:-no rtc}
   return 1
 }
+# the clock the certificates' dates come from can be trusted, as far as the
+# appliance can tell on its own. fails on the first of:
+#   - rtc0's time cannot be read: a flat cell, or the clock was never set
+#   - the rtc holds local time: it is off by the utc offset whenever the zone
+#     is not known yet, and an hour off around every daylight saving change
+#   - the system time is before the date of the source sca was built from,
+#     which a correct clock cannot be: e.g. a reset or never set clock
+#   - rtc0 and the system time disagree: e.g. an rtc that still holds local
+#     time from an older image, now read as utc
+# a clock that is wrong but plausible, minutes stale, cannot be told from
+# inside the box: setting it at commissioning is the control for that.
+appliance_verify_rtc_time() {
+  # the most rtc0 and the system time may differ, in seconds: with no NTP
+  # nothing writes the system time back to rtc0, so the two drift apart by a
+  # few seconds a day while the appliance runs
+  local max_skew=120
+  if ! appliance_gather_rtc_time; then
+    detail="rtc0 time unreadable: set the clock"
+    return 1
+  fi
+  appliance_gather_ntp
+  if [ -z "$appliance_local_rtc" ]; then
+    case "$appliance_ntp_error" in
+      "timedatectl not found" | "timedatectl failed"* ) detail=$appliance_ntp_error ;;
+      * ) detail="timedatectl did not report LocalRTC" ;;
+    esac
+    return 1
+  fi
+  if [ "$appliance_local_rtc" != no ]; then
+    detail="rtc in local time (set-local-rtc 0)"
+    return 1
+  fi
+  if [ "$appliance_now_epoch" -lt "$appliance_source_epoch" ]; then
+    detail="clock before sca's source $(date -u -d "@${appliance_source_epoch}" +%F)"
+    return 1
+  fi
+  local skew=$((appliance_rtc_epoch - appliance_now_epoch))
+  if [ $skew -gt $max_skew ]; then
+    detail="rtc0 ${skew}s ahead of system clock"
+    return 1
+  fi
+  if [ $skew -lt -$max_skew ]; then
+    detail="rtc0 $((-skew))s behind system clock"
+    return 1
+  fi
+  detail="rtc0 in UTC, ${skew#-}s from system clock"
+  return 0
+}
 # the time does not come from the network
 appliance_verify_clock() {
   if ! appliance_gather_ntp; then
@@ -238,7 +288,7 @@ appliance_verify_power_cut() {
   return 0
 }
 # the first-login wizard is not armed and root has a password of its own:
-# the module was commissioned (docs/air-gapped-appliance.md 4.7). a locked
+# the module was commissioned (docs/air-gapped-appliance.md 4.8). a locked
 # root is fine once the wizard is gone. a /root or /etc/shadow that cannot be
 # read fails: it must never read as commissioned
 appliance_verify_first_boot() {

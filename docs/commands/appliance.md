@@ -62,10 +62,12 @@ The appliance info command shows what appliance verify looks at, without
 judging it: the model and its platform profile (including whether the profile
 is verified on hardware, its arch, its boot preparation and whether that is
 irreversible, and its kind of RTC), every RTC with its name and hctosys flag,
-the root device and its transport, the NTP state, the state of each unit the
-profile wants masked, the raw value of the platform's boot probe, the commit
-of the running sca, and the commit and build time of the sca the image was
-built with, from /opt/sca/build-info.
+the root device and its transport, the NTP state, the time (whether the RTC
+holds local time, the time rtc0 holds or why it cannot be read, the system
+time, and the earliest time the clock can show: the date of the source sca was
+built from), the state of each unit the profile wants masked, the raw value of
+the platform's boot probe, the commit of the running sca, and the commit and
+build time of the sca the image was built with, from /opt/sca/build-info.
 
 It always exits 0, which makes it the command to run when verify fails. When
 no profile matches the platform, the platform-independent facts are still
@@ -104,6 +106,9 @@ skipped:
   root      - the root file system is on a USB disk
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
               from it at boot (hctosys=1)
+  rtc time  - rtc0's time can be read, the RTC holds UTC and not local time,
+              the time is not before the date of the source sca was built
+              from, and rtc0 is within 120s of the system time
   clock     - the time is not synchronised from the network by NTP
   hwclock   - fake-hwclock, which can walk the clock backwards at boot, is
               masked
@@ -154,14 +159,15 @@ $ sca appliance verify
   boot      2026.04                                  ok
   root      /dev/mmcblk1p1 (no transport), not usb   FAIL
   rtc       rtc-ds1307 is rtc0, hctosys=1            ok
+  rtc time  rtc in local time (set-local-rtc 0)      FAIL
   clock     not synchronised by NTP                  ok
   hwclock   3 unit(s) masked or absent               ok
   power cut clock kept through power-off             ok
   firstboot commissioned: no wizard, root password set ok
-appliance verify: 1 check(s) failed
+appliance verify: 2 check(s) failed
 ```
 
-The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. When `rtc` fails, its row lists every RTC with its name and `hctosys`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row.
+The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. `rtc time` fails because the RTC holds local time, as `timedatectl set-local-rtc 1` leaves it: run `sudo timedatectl set-local-rtc 0`, then set the clock ([Setting the clock](../air-gapped-appliance.md#47-setting-the-clock)). When `rtc` fails, its row lists every RTC with its name and `hctosys`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row.
 
 On a board whose journal does not remember the previous boot, the `power cut` row has nothing to compare and reads `skipped`, which is neither a pass nor a failure:
 
@@ -181,4 +187,4 @@ $ sudo sca appliance verify
   firstboot root password not set: still the initial one, expired FAIL
 ```
 
-[First boot and commissioning](../air-gapped-appliance.md#47-first-boot-and-commissioning) lists the steps.
+[First boot and commissioning](../air-gapped-appliance.md#48-first-boot-and-commissioning) lists the steps.
