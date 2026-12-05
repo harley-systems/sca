@@ -59,7 +59,10 @@ ykman piv info
 itself (model, serial, firmware and which applications are enabled), OpenPGP,
 FIDO2 and OTP, so one command shows whether the key is detected and what is
 set up on it. It asks for no PIN and changes nothing. Without `ykman` it shows
-the PIV slots only, and names `sca install --yubikey-support`.
+the PIV slots only, and names `sca install --yubikey-support`. Without the PIV
+tools, or on a key with no smart-card interface (a Security Key series key, or
+CCID turned off), the PIV section says why it was not read (`PIV: not read: ...`)
+and the OpenPGP, FIDO2 and OTP sections are still shown.
 
 ## Initial Setup
 

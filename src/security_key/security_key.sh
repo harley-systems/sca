@@ -647,7 +647,7 @@ security_key_openpgp_select_device() {
   local command="$1"
   local device="$2"
   local attached
-  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  attached=$(ykman list --serials </dev/null 2>/dev/null | awk 'NF { print $1 }')
   local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
   log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
   local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
@@ -666,6 +666,31 @@ security_key_openpgp_select_device() {
     error "$command: no security key with serial '$device' is attached "\
 "(attached: $serials)." 1
   printf '%s\n' "$device"
+}
+################################################################################
+# prints the serial of the yubikey to act on, picked with
+# security_key_openpgp_select_device. one exception: when no key has a serial
+# ('ykman list --serials' lists none), no --device is given and 'ykman list'
+# shows exactly one device, prints nothing, and ykman is run without --device.
+# Security Key series keys, which are FIDO-only, often have no serial.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_ykman_select_device() {
+  local command="$1"
+  local device="$2"
+  if [ -z "$device" ] && [ -z "$(ykman list --serials </dev/null 2>/dev/null | awk 'NF')" ]; then
+    local devices
+    devices=$(ykman list </dev/null 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
+    log_detailed "security_key_ykman_select_device: no serials, devices=$devices"
+    [ "$devices" -eq 1 ] && return 0
+    [ "$devices" -gt 1 ] && \
+      error "$command: $devices YubiKeys without a serial are "\
+"plugged in, and none can be chosen with --device. leave exactly one plugged "\
+"in." 1
+  fi
+  security_key_openpgp_select_device "$command" "$device"
 }
 ################################################################################
 # reads a PIN into the variable named, from a file or the terminal.

@@ -77,7 +77,7 @@ security_key_fido2_reset() {
 "installs it." 1
   log_detailed "$command: started (yes=$yes, device='$device')"
   local serial
-  serial=$(security_key_fido2_init_select_device "$device" $command) || \
+  serial=$(security_key_ykman_select_device $command "$device") || \
     error "nothing was changed." 1
   local ykman_device=() key_name='the YubiKey'
   if [ -n "$serial" ]; then
@@ -87,10 +87,10 @@ security_key_fido2_reset() {
   log_detailed "$command: acting on the yubikey with serial '$serial'"
 
   local devices
-  devices=$(ykman list 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
+  devices=$(ykman list </dev/null 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
   if [ "$devices" -gt 1 ]; then
     local serials
-    serials=$(ykman list --serials 2>/dev/null | \
+    serials=$(ykman list --serials </dev/null 2>/dev/null | \
       awk 'NF { printf "%s%s", sep, $1; sep=", " }')
     error "$command: $devices YubiKeys are attached (serials: ${serials:-none}), "\
 "and ykman resets FIDO2 only with one YubiKey connected. unplug the other "\
