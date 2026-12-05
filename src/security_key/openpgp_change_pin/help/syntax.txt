@@ -1,0 +1,7 @@
+sca [<sca_options>] security_key [<security_key_options>] openpgp_change_pin [<openpgp_change_pin_options>]
+
+@@@SCA OPTIONS@@@
+
+@@@SECURITY_KEY OPTIONS@@@
+
+@@@OPTIONS@@@

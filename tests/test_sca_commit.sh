@@ -3,7 +3,8 @@
 # (sca_commit, sca_commit_date), so a copy of sca, such as the one in an sca
 # image, can be told apart from the tree (#393). building one commit twice
 # gives the same file, as a cached sca image is keyed on its sha256. outside a
-# git checkout both values are 'unknown' and the build still succeeds.
+# git checkout these and the version (#412) are 'unknown' and the build still
+# succeeds.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -33,6 +34,11 @@ export GIT_CEILING_DIRECTORIES="$HOME"
 make -s -C "${copy}" >/dev/null 2>&1 || fail "make outside a git checkout failed"
 assert_eq "unknown" "$(stamp "${copy}/build/sca.sh" sca_commit)" "no git: sca_commit"
 assert_eq "unknown" "$(stamp "${copy}/build/sca.sh" sca_commit_date)" "no git: sca_commit_date"
+assert_eq "unknown" "$(stamp "${copy}/build/sca.sh" sca_version)" "no git: sca_version"
+output="$(bash "${copy}/build/sca.sh" version 2>&1)" || fail "no git: sca version exited non-zero: ${output}"
+assert_eq "sca_version=unknown" "$(head -1 <<< "${output}")" "no git: sca version"
+bash "${copy}/build/sca.sh" --help | grep -qxF "simple certificate authority unknown" || \
+  fail "no git: sca --help does not show version unknown"
 first="$(sha256sum "${copy}/build/sca.sh" | cut -d ' ' -f 1)"
 make -s -C "${copy}" >/dev/null 2>&1 || fail "second make failed"
 assert_eq "${first}" "$(sha256sum "${copy}/build/sca.sh" | cut -d ' ' -f 1)" \

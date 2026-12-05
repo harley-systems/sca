@@ -79,6 +79,7 @@ Each command has its own page, generated from the help that `sca <command> --hel
 | [scrub_log](commands/scrub_log.md) | redact secrets from an existing log file |
 | [security_key](commands/security_key.md) | manage and use security keys |
 | [test](commands/test.md) | run sca unit tests |
+| [version](commands/version.md) | show the version, commit and commit date of sca |
 
 ---
 

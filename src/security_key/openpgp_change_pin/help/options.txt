@@ -1,0 +1,18 @@
+openpgp_change_pin_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --admin             - change the admin PIN (8 to 127 characters) instead of
+                        the user PIN
+  --reset-code        - set or change the reset code (8 to 127 characters)
+                        instead of the user PIN. it needs the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --current-pin-file FILE - the current user PIN; with --admin the current
+                            admin PIN; with --reset-code the admin PIN
+  --new-pin-file FILE     - the new user PIN (6 to 127 characters), admin PIN
+                            or reset code

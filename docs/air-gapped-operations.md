@@ -372,7 +372,7 @@ On the live USB, sca files are located at:
 | Path | Contents |
 |------|----------|
 | `/opt/sca/bin/sca` | The sca executable |
-| `/opt/sca/build-info` | What the image embeds: `sca_commit`, `sca_commit_date`, `sca_sha256`, `image_built` (shown by `sca appliance info`) |
+| `/opt/sca/build-info` | What the image embeds: `sca_version`, `sca_commit`, `sca_commit_date`, `sca_sha256`, `image_built` (shown by `sca appliance info`) |
 | `/opt/sca/packages/` | Pre-downloaded .deb packages |
 | `/opt/sca/apt-mirror/` | Mirrored apt repositories (if included) |
 | `/etc/ssl/sca/` | Default sca configuration, copied from the build machine's `~/.sca/config/` (`*.config`, `*.conventions`, `*.ini`; no backups) |

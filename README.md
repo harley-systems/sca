@@ -229,6 +229,7 @@ and exports the bundle.
 | `install` | Install prerequisites |
 | `completion` | Shell completion scripts |
 | `scrub_log` | Redact PINs and keys from logs written by older versions |
+| `version` | Show which sca this is, for a bug report |
 | `test` | Check that sca and its tools work, on the host and air-gapped |
 
 Run `sca <command> --help` for detailed usage.
