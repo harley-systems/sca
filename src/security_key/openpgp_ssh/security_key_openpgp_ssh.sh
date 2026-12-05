@@ -214,8 +214,9 @@ security_key_openpgp_ssh_public_key() {
 security_key_openpgp_ssh_export_failed() {
   error "security_key_openpgp_ssh public_key: gpg could not export the "\
 "authentication key $1. its public key is probably not in this machine's "\
-"keyring: import it with 'gpg --import <file>', or run 'gpg --card-edit' and "\
-"'fetch' if the card has a URL set, then retry." 1
+"keyring: import it with 'sca security_key openpgp_key use_card --import "\
+"public.asc' (or --fetch, if the card holds its URL), or by hand "\
+"(docs/gpg-yubikey.md section 5.1), then retry." 1
 }
 ################################################################################
 # appends lines to a file, adding a newline first if the file doesn't end with

@@ -173,7 +173,7 @@ gpg --card-edit
 gpg --card-edit
 # gpg/card> admin
 # gpg/card> name           # cardholder name
-# gpg/card> url            # where your public key can be downloaded, used by "fetch" (see 5.1)
+# gpg/card> url            # where your public key can be downloaded, used by `use_card --fetch` (see 5.1)
 ```
 
 ## 3. Keys

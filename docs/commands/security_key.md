@@ -945,8 +945,10 @@ storage device (a security key) to each of the declared default entity types
 - Every key of an entity shares one PIN, PUK and management key file.
   `--roll-keys --device SERIAL` with a serial other than the configured
   `<entity>_security_key_id` is refused before the key is touched: roll the
-  configured key, then set the same values on the backup (see
-  docs/yubikey.md, Multiple YubiKeys)
+  configured key, then give the backup the same values: reset its PIV
+  application (`ykman --device SERIAL piv reset`), run
+  `sca security_key init --backup --device SERIAL <entity>`, and upload the
+  key and certificate to it again (see docs/yubikey.md, Multiple YubiKeys)
 - `--roll-keys` checks first that all three files hold a value and that the
   management key is 48 hex characters, and names any file that does not
 - If `<entity>_security_key_id` is empty, records the serial of the key it
