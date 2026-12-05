@@ -205,12 +205,14 @@ done
 # the images of an earlier build, which are reused
 echo "an sca pc image" > "${downloads}ubuntu.sca.iso"
 echo "an sca rock64 image" > "${downloads}armbian.sca.img"
-# built by the installed sca, so they are reused
-mkdir -p "$HOME/bin" && cp "${SCA}" "$HOME/bin/sca"
-options="$(printf 'yubikey_support=false\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s' \
-  "$(sha256sum "$HOME/bin/sca" | cut -d ' ' -f 1)")"
-echo "${options}" > "${downloads}ubuntu.sca.iso.options"
-echo "${options}" > "${downloads}armbian.sca.img.options"
+# built by the running sca with the default options of each board (an arm
+# image always has yubikey support), so they are reused
+options() {
+  printf 'yubikey_support=%s\ninclude_apt_mirror=false\nexclude_pkcs11_support=false\nsca_sha256=%s\n' \
+    "$1" "$(sha256sum "${SCA}" | cut -d ' ' -f 1)"
+}
+options false > "${downloads}ubuntu.sca.iso.options"
+options true > "${downloads}armbian.sca.img.options"
 for board in pc rock64; do
   sca_image="${downloads}ubuntu.sca.iso"
   [ "${board}" = rock64 ] && sca_image="${downloads}armbian.sca.img"

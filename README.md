@@ -94,8 +94,9 @@ completion in different places:
 | `make deploy` | `$(INSTALL_DIR)/sca` (default `~/bin/sca`) | `$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`) |
 | `sca install` | `~/bin/sca` | `~/bin/sca_completion` |
 
-`sca init sca_usb_stick` ships `~/bin/sca` and generates the stick's completion
-from it, so either route works, but sca must be in `~/bin`.
+`sca init sca_usb_stick` ships the sca you run it with (`~/bin/sca`,
+`build/sca.sh` or any other) and generates the stick's completion from it, so
+either route works, and so does running `build/sca.sh` without installing.
 
 ## What you can do with a YubiKey
 
