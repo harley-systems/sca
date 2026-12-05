@@ -176,7 +176,9 @@ YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds:
 ```bash
 # A sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-# A second (backup) YubiKey: the key first, then its certificate
+# A second (backup) YubiKey: the sub-CA's pin, puk and management key, then
+# the key, then its certificate (see Backup key for the sub-CA below)
+sca security_key init --backup --device SERIAL subca
 sca security_key upload --device SERIAL subca key
 sca security_key upload --device SERIAL subca crt
 # Replace the key in the sub-CA's slot
@@ -332,7 +334,7 @@ sca security_key change_pin --no-pin-file user  # remove the PIN file: type the 
   fail where there is no terminal. It is refused for `ca` and `subca`.
 - `--device SERIAL` changes the PIN of a backup key of the entity. Every key of
   an entity shares its one PIN file (see
-  [Backup keys share the entity's PIN, PUK and management key](#backup-keys-share-the-entitys-pin-puk-and-management-key)),
+  [Backup key for the sub-CA (PIV)](#backup-key-for-the-sub-ca-piv)),
   so change the configured key first, then set the same PIN on each backup
   with `sca security_key unblock_pin --device SERIAL <entity>`. If you change a
   backup first, the PIN file holds the backup's PIN, and `change_pin` says to
@@ -466,41 +468,44 @@ sca security_key wait_for --device 12345678 subca
 sca security_key wait_for --timeout 30 subca
 ```
 
-### Backup keys share the entity's PIN, PUK and management key
+### Backup key for the sub-CA (PIV)
 
 An entity has one PIN file, one PUK file and one management key file, and
 every key of the entity (the configured `security_key_id` and its backups)
 must hold those same values: `sca approve` and `sca create crt` log in with the
 PIN file whichever key they sign with. Set `<entity>_security_key_id`
 (`sca security_key init` records it), so sca can tell the configured key from a
-backup. To set up a backup key:
+backup.
 
-1. Initialise (or roll) the configured key: `sca security_key init subca`, or
-   `sca security_key init --roll-keys subca`. `--roll-keys --device` with a
-   backup's serial is refused, since the new values would not be on the
-   configured key.
-2. Set the same management key and PUK on the backup, which still has the
-   factory defaults. With only the backup key plugged in (the values go on
-   stdin, never on a command line):
+Start with a backup key that still has its factory PIN, PUK and management
+key, and the sub-CA's own key already set up (`sca security_key init subca`).
+With the backup key attached:
 
-   ```bash
-   private=~/.sca/keys/<ca>/<subca>/private
-   printf '%s\n%s\n' 010203040506070801020304050607080102030405060708 \
-     "$(cat $private/<ca>-<subca>-subca-yubikey-key.txt)" | \
-     yubico-piv-tool --stdin-input -k -a set-mgm-key
-   printf '%s\n%s\n' 12345678 "$(cat $private/<ca>-<subca>-subca-yubikey-puk.txt)" | \
-     yubico-piv-tool --stdin-input -a change-puk
-   ```
+```bash
+# Set the sub-CA's PIN, PUK and management key (from its files) on the backup key
+sca security_key init --backup --device SERIAL subca
+# Restore the sub-CA key file from the offline backup if you deleted it, then
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
+# Check that the backup key signs
+sca security_key verify --device SERIAL subca
+# Delete the restored key file again
+```
 
-3. Set the PIN from the PIN file on it; for a backup key `unblock_pin` keeps
-   the PIN file as it is:
+`init --backup` reads the files and never writes one, and it leaves
+`subca_security_key_id` naming the sub-CA's own key. It refuses a key that
+doesn't have its factory values (or whose firmware, older than 5.3, can't say).
+To start such a key over, reset its PIV application with
+`ykman --device SERIAL piv reset`, which erases every PIV key and certificate
+on it. `sca security_key reset` is not for backup keys: it also moves the
+sub-CA's PIN, PUK and management key files aside.
 
-   ```bash
-   sca security_key unblock_pin --device 87654321 subca
-   ```
-
-4. Upload the key and certificate: `sca security_key upload --device 87654321
-   subca key`, then `... subca crt`.
+To roll the values, roll the configured key (`sca security_key init
+--roll-keys subca`), then reset each backup's PIV application and set it up
+again as above. `--roll-keys --device` with a backup's serial is refused,
+since the new values would not be on the configured key. To set the PIN from
+the PIN file on a backup key, `sca security_key unblock_pin --device SERIAL
+subca` keeps the PIN file as it is.
 
 Without a `security_key_id`, sca can't tell a backup from the configured key,
 and `unblock_pin --device` and `init --roll-keys --device` write the backup's

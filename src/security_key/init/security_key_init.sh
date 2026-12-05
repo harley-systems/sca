@@ -1,8 +1,9 @@
 security_key_init() {
   local roll_keys=false
+  local backup=false
   local device=''
   local OPTS
-  OPTS=$(getopt -o hr --long help,roll-keys,device: -n "sca security_key init" -- "$@") || error "failed parsing options. use sca security_key init -h for help." 1
+  OPTS=$(getopt -o hrb --long help,roll-keys,backup,device: -n "sca security_key init" -- "$@") || error "failed parsing options. use sca security_key init -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -12,6 +13,10 @@ security_key_init() {
       ;;
       -r | --roll-keys )
         roll_keys=true
+        shift
+      ;;
+      -b | --backup )
+        backup=true
         shift
       ;;
       --device )
@@ -51,6 +56,10 @@ security_key_init() {
       error "security_key_init: unsupported security_key_type "\
 "'$entity_security_key_type' for '$entity'. nothing was changed." 1 ;;
   esac
+  if [ $backup = true ]; then
+    security_key_init_backup "$entity" "$device" "$roll_keys"
+    return
+  fi
   # read before the wait: --device does not count as a configured id
   local configured_id=$(eval echo \$${entity}_security_key_id)
   # every key of an entity shares its one pin, puk and management key file, so
@@ -63,11 +72,10 @@ security_key_init() {
 "are shared by every key of '$entity', so rolling them on a backup key would "\
 "leave $configured_id out of step with them. roll the configured key first: "\
 "'sca security_key init --roll-keys $entity', then set the same values on the "\
-"backup key: the puk and management key by hand with 'yubico-piv-tool -a "\
-"change-puk' and 'yubico-piv-tool -a set-mgm-key', then the pin with 'sca "\
-"security_key unblock_pin --device $device $entity', which sets the pin in "\
-"'$entity_pin_file' (see docs/yubikey.md, Multiple YubiKeys). nothing was "\
-"changed." 1
+"backup key: reset its piv application with 'ykman --device $device piv "\
+"reset' and run 'sca security_key init --backup --device $device $entity', then "\
+"upload the key and certificate to it again (see docs/yubikey.md, Multiple "\
+"YubiKeys). nothing was changed." 1
   fi
   local default_management_key='010203040506070801020304050607080102030405060708'
   local default_pin='123456'
@@ -241,6 +249,179 @@ security_key_init() {
     fi
   fi
   log_detailed "security_key_init: finished (roll_keys=$roll_keys, entity=$entity)"
+}
+################################################################################
+# security_key_init_backup ENTITY DEVICE ROLL_KEYS - init --backup: sets the
+# management key, pin and puk that ENTITY's files hold on a second (backup)
+# yubikey, the one with the serial DEVICE, which must still have its factory
+# defaults. it reads the files and never writes, moves or chmods one, and never
+# records a security_key_id: the files already describe the entity's own key,
+# and the backup key is made to match them.
+#
+# everything that can be checked without the key is checked before it is
+# touched, and the key is only written to once ykman has said that it still
+# has all three factory defaults. the defaults are never tried to find out: a
+# wrong guess would spend one of the pin or puk retries of someone's key.
+security_key_init_backup() {
+  local entity="$1"
+  local device="$2"
+  local roll_keys="$3"
+  log_detailed "security_key_init_backup: started (entity=$entity, device=$device)"
+  [ "$roll_keys" = true ] && \
+    error "security_key_init: --backup and --roll-keys can't be combined. "\
+"nothing was changed." 1
+  [ -z "$device" ] && \
+    error "security_key_init: --backup needs --device SERIAL, the serial of the "\
+"backup key (see 'ykman list --serials'). nothing was changed." 1
+  [[ $device =~ ^[0-9]+$ ]] || \
+    error "security_key_init: '$device' is not a YubiKey serial (digits only, "\
+"as in 'ykman list --serials'). nothing was changed." 1
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  [ "$device" = "$configured_id" ] && \
+    error "security_key_init: $device is the key configured for '$entity' "\
+"(${entity}_security_key_id), not a backup key. give the backup key's serial "\
+"with --device. nothing was changed." 1
+  # the values, from the files. each failure names the file and the check,
+  # never what the file holds.
+  local management_key='' pin='' puk=''
+  local name what file value
+  # the key counts bytes
+  local LC_ALL=C
+  for name in key pin puk; do
+    case "$name" in
+      key ) what='management key' ;;
+      * ) what="$name" ;;
+    esac
+    file=$(eval echo \$${entity}_yubikey_${name}_file)
+    [ -z "$file" ] && \
+      error "security_key_init: no $what file is configured for '$entity'. "\
+"nothing was changed." 1
+    [ -f "$file" ] || \
+      error "security_key_init: the $what file of '$entity', '$file', does not "\
+"exist. --backup puts the values of '$entity' on the backup key, so they must "\
+"be there first: run 'sca security_key init $entity' with its own key attached. "\
+"nothing was changed." 1
+    [ -s "$file" ] || \
+      error "security_key_init: the $what file of '$entity', '$file', is empty. "\
+"nothing was changed." 1
+    value=$(cat "$file") || \
+      error "security_key_init: could not read the $what file of '$entity', "\
+"'$file'. nothing was changed." 1
+    case "$name" in
+      key )
+        [[ $value =~ ^[0-9A-Fa-f]{48}$ ]] || \
+          error "security_key_init: the management key file of '$entity', "\
+"'$file', does not hold a management key (48 hex characters on one line). "\
+"nothing was changed." 1
+        management_key="$value" ;;
+      * )
+        # what the key takes, and what change_pin accepts: 6 to 8 bytes of
+        # printable ascii, no whitespace
+        if [ ${#value} -lt 6 ] || [ ${#value} -gt 8 ] || \
+          ! [[ $value =~ ^[[:graph:]]+$ ]]; then
+          error "security_key_init: the $what file of '$entity', '$file', does "\
+"not hold a $what (6 to 8 printable characters on one line, no spaces). "\
+"nothing was changed." 1
+        fi
+        [ "$name" = pin ] && pin="$value" || puk="$value" ;;
+    esac
+  done
+  value=''
+  command -v ykman >/dev/null 2>&1 || \
+    error "security_key_init: --backup needs ykman (yubikey-manager) to check "\
+"that the backup key still has its factory pin, puk and management key. "\
+"install it and run this again. nothing was changed." 1
+  security_key_require_stdin_input security_key_init
+  local reader_slot_number
+  reader_slot_number=$(security_key_wait_for --device "$device" "$entity") || exit $?
+  local reader_name
+  reader_name=$(security_key_reader_name "$reader_slot_number") || exit $?
+  # ykman reads whether each value is still the default from the key's
+  # metadata (firmware 5.3 and later), which spends no retries. it warns for
+  # each one that is; without the metadata it can't tell, and says nothing.
+  local piv_info
+  piv_info=$(ykman --device "$device" piv info 2>&1)
+  [ $? != 0 ] && \
+    error "security_key_init: ykman could not read the PIV application of the "\
+"key $device: $piv_info. nothing was changed." 1
+  local not_default=()
+  grep -qixF 'WARNING: Using default PIN!' <<< "$piv_info" || not_default+=(pin)
+  grep -qixF 'WARNING: Using default PUK!' <<< "$piv_info" || not_default+=(puk)
+  grep -qixF 'WARNING: Using default Management key!' <<< "$piv_info" || \
+    not_default+=('management key')
+  if [ ${#not_default[@]} -ne 0 ]; then
+    local list=$(printf '%s, ' "${not_default[@]}")
+    local nl=$'\n'
+    error "security_key_init: the key $device does not have its factory "\
+"${list%, } (or its firmware is older than 5.3, and can't tell), so --backup "\
+"can't set the values of '$entity' on it. nothing was changed. to start the "\
+"key over from its factory defaults (this erases every PIV key and certificate "\
+"on it), then set it up:$nl"\
+"  ykman --device $device piv reset$nl"\
+"  sca security_key init --backup --device $device $entity$nl"\
+"don't use 'sca security_key reset' for a backup key: it also moves the pin, "\
+"puk and management key files of '$entity' aside." 1
+  fi
+  local default_management_key='010203040506070801020304050607080102030405060708'
+  local default_pin='123456'
+  local default_puk='12345678'
+  # quoted for eval: the reader name has spaces in it
+  local reader_option=''
+  [ -n "$reader_name" ] && reader_option='--reader "${reader_name}"'
+  # as in init: the values go on stdin, never on the command line, in the order
+  # yubico-piv-tool reads them, the current (factory) value first
+  local changed=()
+  local failed=''
+  printf '%s\n%s\n' "${default_management_key}" "${management_key}" | \
+    eval yubico-piv-tool ${reader_option} --stdin-input -k -a set-mgm-key ${redirect_err_out}
+  if [ $? != 0 ]; then
+    failed='management key'
+  else
+    changed+=('management key')
+    printf '%s\n%s\n' "${default_pin}" "${pin}" | \
+      eval yubico-piv-tool ${reader_option} --stdin-input -a change-pin ${redirect_err_out}
+    if [ $? != 0 ]; then
+      failed='pin'
+    else
+      changed+=('pin')
+      printf '%s\n%s\n' "${default_puk}" "${puk}" | \
+        eval yubico-piv-tool ${reader_option} --stdin-input -a change-puk ${redirect_err_out}
+      if [ $? != 0 ]; then
+        failed='puk'
+      else
+        changed+=('puk')
+      fi
+    fi
+  fi
+  if [ -n "$failed" ]; then
+    [ ${#changed[@]} -eq 0 ] && \
+      error "security_key_init: Error while setting the management key on the "\
+"backup key $device. Nothing was changed on it, and no file was touched." 1
+    local changed_list=$(printf '%s, ' "${changed[@]}")
+    error "security_key_init: Error while setting the $failed on the backup key "\
+"$device. Set on it from the files of '$entity': ${changed_list%, }. The rest "\
+"kept their factory defaults, so the key now holds a mix of the two. No file "\
+"was touched. To start over, reset its PIV application with 'ykman --device "\
+"$device piv reset', then run 'sca security_key init --backup --device $device "\
+"$entity' again." 1
+  fi
+  local entity_key_file=$(eval echo \$${entity}_key_file)
+  echo "the backup key $device now has the pin, puk and management key of "\
+"'$entity'. no file was changed."
+  echo "next:"
+  if [ -f "$entity_key_file" ]; then
+    echo "  sca security_key upload --device $device $entity key"
+    echo "  sca security_key upload --device $device $entity crt"
+    echo "  sca security_key verify --device $device $entity"
+  else
+    # create key tells to back the key file up offline and delete it
+    echo "  restore $entity_key_file from your offline backup"
+    echo "  sca security_key upload --device $device $entity key"
+    echo "  sca security_key upload --device $device $entity crt"
+    echo "  sca security_key verify --device $device $entity"
+    echo "  then delete $entity_key_file again"
+  fi
+  log_detailed "security_key_init_backup: finished (entity=$entity, device=$device)"
 }
 # security_key_init_files_exist ENTITY KEY_FILE PIN_FILE PUK_FILE - stops
 # init, which found some of the files, with the next step to take. it names

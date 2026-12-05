@@ -246,7 +246,7 @@ assert_eq "" "$(cat "$HOME/calls" 2>/dev/null)" "backup roll: no tool called"
 assert_eq "$before" "$(files_state)" "backup roll: files unchanged"
 assert_eq "$config_before" "$(cat "$HOME/.sca/config/sca.config")" "backup roll: config unchanged"
 for expected in 'configured key 87654321' 'sca security_key init --roll-keys subca' \
-  'sca security_key unblock_pin --device 12345678 subca' 'nothing was changed'; do
+  'sca security_key init --backup --device 12345678 subca' 'nothing was changed'; do
   [[ "$stderr" == *"$expected"* ]] || fail "backup roll: stderr has '$expected': '$stderr'"
 done
 [[ "$stderr" == *wait_for* ]] && fail "backup roll: error names wait_for: '$stderr'"

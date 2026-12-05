@@ -334,7 +334,7 @@ _sca_security_key_init_complete() {
   local entity_index=$((init_index+1))
   while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h -r --help --roll-keys --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h -r -b --help --roll-keys --backup --device" -- "$current_word"))
       return
     fi
     if [ "${COMP_WORDS[$entity_index]}" == --device ]; then
