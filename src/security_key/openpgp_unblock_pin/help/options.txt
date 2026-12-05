@@ -1,0 +1,16 @@
+openpgp_unblock_pin_options:
+
+  -h, --help          - print this help
+  -y, --yes           - go on without asking when the user PIN isn't blocked
+                        or the admin PIN has one try left
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --reset-code        - unblock with the reset code instead of the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --admin-pin-file FILE  - the admin PIN. not with --reset-code
+  --reset-code-file FILE - the reset code; implies --reset-code
+  --user-pin-file FILE   - the new user PIN (6 to 127 characters)

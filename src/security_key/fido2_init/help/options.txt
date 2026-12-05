@@ -1,0 +1,13 @@
+fido2_init_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --change            - a FIDO2 PIN is set: ask for it and change it
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --new-pin-file FILE     - the new FIDO2 PIN (4 to 63 bytes)
+  --current-pin-file FILE - the current FIDO2 PIN, with --change only

@@ -258,8 +258,8 @@ security_key_fido2_ssh_preflight() {
     # passes, and ssh-keygen reports its own failures.
     if ykman fido info 2>&1 | grep -qiE 'PIN.*not set'; then
       error "security_key_fido2_ssh: no FIDO2 PIN is set on the YubiKey, and "\
-"resident keys and verify-required need one. set one with 'ykman fido access "\
-"change-pin' (it is separate from the PIV and OpenPGP PINs), or create a "\
+"resident keys and verify-required need one. set one with 'sca security_key "\
+"fido2_init' (it is separate from the PIV and OpenPGP PINs), or create a "\
 "non-resident key with --non-resident --no-verify." 1
     fi
   fi

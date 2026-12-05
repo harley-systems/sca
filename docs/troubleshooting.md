@@ -56,11 +56,13 @@ sca security_key verify subca
 If the PUK is refused, the command stops after that one attempt, leaves the PIN
 file unchanged, and says how many PUK retries remain.
 
-If PUK is also blocked (3 wrong PUK attempts), the PIV applet must be reset:
+If PUK is also blocked (3 wrong PUK attempts), the PIV applet must be reset,
+and set up again (see [Start over on a YubiKey](yubikey.md#start-over-on-a-yubikey)):
 
 ```bash
-# WARNING: This destroys all keys on the YubiKey!
-yubico-piv-tool -a reset
+# WARNING: This destroys every PIV key on the YubiKey!
+sca security_key reset subca
+sca security_key init subca
 ```
 
 ### PKCS#11 Module Not Found
@@ -145,9 +147,8 @@ openssl x509 -in cert.pem -noout -dates
 **Solution:** Renew the certificate:
 
 ```bash
-sca create csr service
-sca approve service
-sca create crt service
+sca create csr --force service
+sca approve --force service
 ```
 
 ### Wrong Subject/SAN in Certificate

@@ -141,6 +141,10 @@ Whatever the clock, check the date before you sign anything:
 date -u
 ```
 
+sca refuses to sign when the clock is earlier than the signing CA's newest
+certificate or CRL, but a clock that is only a little behind can pass that
+check, so look at it every time.
+
 ### 2.5 Off, not asleep
 
 **Chosen: power off between sessions.**
@@ -614,6 +618,14 @@ sca appliance info             # the raw values behind every row, always exits 0
 
 Neither command changes anything on the appliance or needs an sca
 configuration.
+
+`sca appliance info` also shows which sca the appliance runs (`sca`: its
+commit and commit date) and which sca its image was built with (`image`, from
+`/opt/sca/build-info`, written by `sca init sca_usb_stick`). They match on an
+appliance that runs the sca it was built with. The build itself fails if the
+sca it ships cannot run `sca appliance verify`, and an ARM board's image always
+has the YubiKey tools (`ykman`, `yubico-piv-tool`), as if built with `-y`.
+
 Run verify with `sudo`. Root, or the `systemd-journal` group, is needed to
 read the kernel log; and on a platform whose image has a first-login wizard
 (the ROCK64), only root can read `/root` and `/etc/shadow`. Without it, the

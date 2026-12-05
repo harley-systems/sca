@@ -9,7 +9,8 @@
 # OpenSSH, so ssh and ssh-keygen are stubbed: ssh-keygen records its arguments
 # and writes the files it was asked for. ykman is the real one.
 #
-# this may set the key's FIDO2 PIN to 123456 when none is set: run it only
+# this may set the key's FIDO2 PIN to 123456 when none is set (with sca
+# security_key fido2_init): run it only
 # through the fixture broker, against a test key:
 #   yubikey-fixture run tests/hw/fido2_ssh_preflight.sh "$(git rev-parse HEAD)" 4
 
@@ -79,21 +80,27 @@ echo "${out}"
 grep -qx -- "${expected}" "${HOME}/calls" || fail "ssh-keygen was not called with -t ${expected}"
 ! grep -qx resident "${HOME}/calls" || fail "a non-resident key was created with -O resident"
 
-# --- ykman fido info: the PIN check. setting a PIN with --new-pin only works
-# when none is set (otherwise ykman asks for the current one), which tells us
+# --- ykman fido info: the PIN check. sca security_key fido2_init sets the
+# fixture PIN only when none is set, and says which it found, which tells us
 # what the preflight should have said
 echo "== default create, before setting a PIN"
 rm -f "${HOME}/calls"
 out="$(sca security_key fido2_ssh create --output "${work}/rk1" 2>&1)"
 rc=$?
 echo "${out}"
-if yk fido access change-pin --new-pin 123456 </dev/null >/dev/null 2>&1; then
+(umask 077; printf '%s\n' "${fido2_pin}" > "${work}/fido2.pin")
+init_out="$(sca security_key fido2_init --device "${YUBIKEY_FIXTURE_SERIAL}" \
+  --new-pin-file "${work}/fido2.pin" </dev/null 2>&1)" || fail "fido2_init: ${init_out}"
+rm -f "${work}/fido2.pin"
+if [[ "${init_out}" == *"FIDO2 PIN of the YubiKey ${YUBIKEY_FIXTURE_SERIAL} is set."* ]]; then
   echo "== there was no FIDO2 PIN: the preflight must have refused"
   [ ${rc} -ne 0 ] || fail "default create passed with no FIDO2 PIN set"
   [[ "${out}" == *"no FIDO2 PIN is set"* ]] || fail "the error doesn't say that no FIDO2 PIN is set"
   [ ! -s "${HOME}/calls" ] || fail "ssh-keygen was called with no FIDO2 PIN set"
   echo "== ykman fido info (after setting the PIN to 123456)"
   yk fido info 2>&1
+elif [[ "${init_out}" != *"a FIDO2 PIN is already set"* ]]; then
+  fail "fido2_init said neither 'set' nor 'already set': ${init_out}"
 else
   echo "== a FIDO2 PIN was already set: the preflight must have passed"
   echo "   (the 'not set' path is not exercised on hardware in this run)"

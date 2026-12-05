@@ -1,8 +1,9 @@
 #!/bin/bash
 ################################################################################
-# report the test key's state and the test image's tool versions; no check,
-# no pass or fail. make check-hw runs it first (tests/hw/suite) and always
-# prints its output, so every hardware run's log starts with the key's state.
+# report the test key's state and the test image's OS and tool versions; no
+# check, no pass or fail. make check-hw runs it first (tests/hw/suite) and
+# always prints its output, so every hardware run's log starts with the key's
+# state.
 #
 # it prints labelled sections, '== <name>', in this order: versions, ykman
 # info, ykman piv info, ykman openpgp info, ykman otp info, ykman fido info,
@@ -86,6 +87,8 @@ counters_start="$(counters)"
 
 # --- versions
 echo "== versions"
+os="$( (. /etc/os-release && echo "${PRETTY_NAME}") 2>/dev/null)"
+echo "os: ${os:-unknown}"
 for cmd in "ykman --version" "gpg --version" "ssh -V" "openssl version"; do
   read -ra words <<<"${cmd}"
   if command -v "${words[0]}" >/dev/null 2>&1; then

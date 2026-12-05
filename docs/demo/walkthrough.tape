@@ -83,7 +83,7 @@ Sleep 500ms
 
 Type "# Set user details"
 Enter
-Type "sca config set user demo-user"
+Type `sca config set user demo-user "Demo User" User Demo D.U.`
 Enter
 Sleep 1s
 
@@ -108,13 +108,6 @@ Sleep 500ms
 Type "sca approve user"
 Enter
 Sleep 5s
-
-# Create certificate
-Type "# Create the certificate"
-Enter
-Type "sca create crt user"
-Enter
-Sleep 2s
 
 # Part 5: Verify and Display
 Type "# Part 5: Verify the certificate"

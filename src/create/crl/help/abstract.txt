@@ -1,1 +1,3 @@
 Generate a certificate revocation list (CRL) for the specified entity.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.

@@ -10,6 +10,8 @@
 The revoke command help
 
 Revoke a certificate and regenerate the certificate revocation list (CRL).
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**
@@ -25,6 +27,12 @@ revoke_options:
                     to sign the certificate being revoked. valid values are
                     'ca' and 'subca'. defaults to 'subca', or 'ca' if the
                     entity being revoked is 'subca'.
+  --device        - optional. the serial of the security key holding the
+                    --sign-by entity's key. it signs the revocation and the
+                    regenerated crl, and wins over that entity's
+                    security_key_id. when more than one key is attached and
+                    neither names one, the command lists the attached
+                    serials and exits before any pin is used.
 
 allowed values for the entity are:
 

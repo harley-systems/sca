@@ -38,9 +38,24 @@ security_key_unblock_pin() {
   [ "$entity_security_key_type" != yubikey ] && \
     error "security_key_unblock_pin: unblocking the pin is supported for "\
 "security_key_type 'yubikey' only, '$entity' has '$entity_security_key_type'." 1
-  security_key_require_stdin_input security_key_unblock_pin
   local entity_pin_file=$(eval echo \$${entity}_yubikey_pin_file)
   local entity_puk_file=$(eval echo \$${entity}_yubikey_puk_file)
+  # every key of an entity shares its one pin file. a new pin set on a backup
+  # key (--device naming another key than the configured one) would leave the
+  # file out of step with the configured key, so a backup key gets the pin
+  # already in the file, as with --keep-pin.
+  local configured_id=$(eval echo \$${entity}_security_key_id)
+  local backup_key=false
+  [ -n "$device" ] && [ -n "$configured_id" ] && [ "$device" != "$configured_id" ] && \
+    backup_key=true
+  if [ $backup_key = true ] && [ $keep_pin = false ]; then
+    keep_pin=true
+    log_detailed "security_key_unblock_pin: --device '$device' is not the configured key '$configured_id': keeping the pin"
+    (>&2 echo "note: --device names a key other than $entity's configured key "\
+"$configured_id; the pin in '$entity_pin_file' is set on it and the file is not "\
+"changed.")
+  fi
+  security_key_require_stdin_input security_key_unblock_pin
   # every wrong puk spends one of its retries, and a blocked puk leaves only a
   # reset of the PIV application, which destroys its keys. so all that can be
   # checked is checked before the key is touched, and it is tried once only.
@@ -53,8 +68,9 @@ security_key_unblock_pin() {
   local pin
   if [ $keep_pin = true ]; then
     [ -s "$entity_pin_file" ] || \
-      error "security_key_unblock_pin: --keep-pin was given but the pin file "\
-"'$entity_pin_file' is missing or empty. nothing was tried on the security key." 1
+      error "security_key_unblock_pin: --keep-pin was given, or --device names "\
+"a backup key, but the pin file '$entity_pin_file' is missing or empty. nothing "\
+"was tried on the security key." 1
     pin=$(cat "$entity_pin_file")
   else
     pin=$(security_key_random_digits 6)
@@ -118,7 +134,7 @@ security_key_unblock_pin() {
     error "security_key_unblock_pin: the security key did not unblock the "\
 "pin. $puk_state the pin file was left as it was and no further attempt was "\
 "made. if the puk is lost or blocked, the last resort is a reset of the PIV "\
-"application, which destroys its keys; see 'Reset PIV' in docs/yubikey.md." 1
+"application, which destroys its keys: sca security_key reset $entity." 1
   fi
   if [ -n "$pin_tmp" ] && ! mv "$pin_tmp" "$entity_pin_file"; then
     error "security_key_unblock_pin: the pin was unblocked and changed on the "\

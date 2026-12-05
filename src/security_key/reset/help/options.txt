@@ -1,0 +1,10 @@
+reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the security key with this serial instead of the one
+                    configured for the entity. for a backup key (a serial
+                    other than the entity's security_key_id) the entity's
+                    files are kept; set it up again with
+                    init --backup --device SERIAL
