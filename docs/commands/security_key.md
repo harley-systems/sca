@@ -1228,6 +1228,17 @@ newest subkeys-<time>.asc. If it fails after changing the keyring, it says
 what was done. Once it has added a subkey, don't run it again, as that would
 revoke the new subkeys: finish by hand.
 
+revoke revokes the master key itself, when it is lost or exposed, with the
+revocation certificate gpg made with the key (revoke.asc in the backup
+folder), which carries the reason "no reason specified". It checks that the
+file revokes that key before anything is imported, says this is permanent and
+asks first (--yes skips the question), removes the ':' gpg puts in front of
+the certificate in a temporary copy (the file itself is not changed), imports
+it, and checks that gpg lists the key as revoked. It writes the revoked public
+key to revoked-public-<fingerprint>.asc in the backup folder, and says where
+to publish it. It needs no card and no passphrase: the public key in the
+keyring is enough. A key that is already revoked is left as it is.
+
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
 them to gpg through a pipe, never on a command line or to the log. touch asks
@@ -1247,6 +1258,7 @@ sca [<sca_options>] security_key [<security_key_options>] openpgp_key touch [--d
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [<extend_options>]
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key extend [--fingerprint FPR] --show
 sca [<sca_options>] security_key [<security_key_options>] openpgp_key rotate [<rotate_options>]
+sca [<sca_options>] security_key [<security_key_options>] openpgp_key revoke [<revoke_options>]
 
 security_key_options:
 
@@ -1347,6 +1359,22 @@ rotate_options:
                             rather than asking with pinentry
   --yes                   - revoke without asking first. without it, rotate
                             asks, and refuses when stdin is not a terminal
+
+revoke_options:
+
+  -h, --help              - print this help
+  --fingerprint FPR       - the key to revoke. by default, the only key with
+                            a secret or stub, else the only key
+  --backup-dir DIR        - where revoke.asc is, and where to write
+                            revoked-public-<FPR>.asc, rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --revocation-file FILE  - the revocation certificate to use, rather than
+                            revoke.asc in the backup folder
+  --output FILE           - write the revoked public key to FILE (mode 644,
+                            never overwritten), rather than
+                            revoked-public-<FPR>.asc in the backup folder
+  --yes                   - revoke without asking first. without it, revoke
+                            asks, and refuses when stdin is not a terminal
 ```
 
 **What it does:**
@@ -1370,6 +1398,10 @@ rotate_options:
 - `rotate` checks `--reason`, `--algo` and `--expire`, picks the key as `extend` does, and refuses one whose master key is only a stub or a public key, leaving the keyring and the backup folder untouched. Without `--algo` it uses the algorithm of the `[S]` subkey that isn't revoked (ed25519 or rsa4096), else the master key's, and refuses any other. It refuses an existing `master-and-subkeys-<time>.asc`, `subkeys-<time>.asc` or `public-<time>.asc` before changing anything
 - `rotate` lists the subkeys that aren't revoked yet and asks before revoking them; `--yes` skips the question, and without a terminal it refuses. It checks that the master key unlocks, as `extend` does, so a wrong passphrase changes nothing. It then runs one `gpg --edit-key <FPR> --command-fd 0 --status-fd 1` session: `key <SUBFPR>` for each, `revkey`, the reason (`1` compromised, `2` superseded, which gpg writes as revocation reason `0x02` and `0x01`), an empty description, then `save`. Any unexpected prompt, error status or passphrase request makes it `quit` without saving. It reads the keyring back to check which subkeys are revoked
 - `rotate` then adds the subkeys with `gpg --quick-add-key <FPR> <algo> sign|encr|auth <expire>`, checks that the key has exactly one new valid `[S]`, `[E]` and `[A]` subkey, and writes `master-and-subkeys-<YYYYMMDDTHHMMSSZ>.asc` (`--export-secret-keys`), `subkeys-<time>.asc` (`--export-secret-subkeys`) and `public-<time>.asc` (`--export`), mode 600 and never overwritten. The other backup files are not changed, and no new `revoke.asc` is needed, as the master key is the same. If a step fails after the keyring changed, it names what was revoked, added and written. Once a subkey was added, it says to finish by hand rather than run `rotate` again, which would revoke it; before that, running it again is safe
+- `revoke` picks the key as `extend --show` does (a secret, a stub or only the public key will do; a key missing from the keyring is refused with the `gpg --import .../public.asc` to run). A key `gpg --list-keys --with-colons` already shows as revoked (`r`) is left alone: it says so and exits 0
+- `revoke` uses `--revocation-file`, else `revoke.asc` in `--backup-dir` or `~/.sca/keys/openpgp/<FPR>/`. It copies it into a temporary folder (`mktemp -d`, mode 700, deleted on success, on error and on Ctrl-C), removing the `:` only from a `:-----BEGIN PGP PUBLIC KEY BLOCK-----` line, so a file stripped by hand works too. The file itself is never written. `gpg --list-packets` on the copy must show exactly one packet, a signature with `sigclass 0x20` (key revocation), issued by the key (`issuer fpr`, else the key ID, the last 16 hex digits of the fingerprint)
+- `revoke` refuses an existing `--output` (default `revoked-public-<FPR>.asc` in the backup folder), then says the revocation is permanent and asks; `--yes` skips the question, and without a terminal it refuses. Every refusal comes before the import, so nothing is imported
+- `revoke` then runs `gpg --batch --import` on the copy, reads the key's validity back (it must be `r`, whatever gpg's exit code), and writes `gpg --armor --export <FPR>` to the output with mode 644, never overwriting it. It needs no card, passphrase or PIN
 - No mode needs `sca config`
 
 **Example:**
@@ -1399,9 +1431,11 @@ sca security_key openpgp_key extend --expire 2y   # then gpg --import public-<ti
 sca security_key openpgp_key rotate              # --reason superseded for a planned rotation
 sca security_key openpgp_key to_card --device 13572468                       # the new YubiKey
 sca security_key openpgp_key to_card --from-backup --device 87654321 --force # the backup YubiKey
+# a lost or exposed master key: revoke it, then publish revoked-public-<FPR>.asc
+sca security_key openpgp_key revoke --fingerprint <FPR>
 ```
 
-See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies), [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey), [rotate or extend subkeys](../gpg-yubikey.md#rotate-or-extend-subkeys) and [lost or stolen card](../gpg-yubikey.md#lost-or-stolen-card).
+See [GPG with a YubiKey](../gpg-yubikey.md#option-b-offline-master-key-recommended) for what the commands do by hand, [touch policies](../gpg-yubikey.md#4-touch-policies), [backup YubiKey](../gpg-yubikey.md#6-backup-yubikey), [rotate or extend subkeys](../gpg-yubikey.md#rotate-or-extend-subkeys), [lost or stolen card](../gpg-yubikey.md#lost-or-stolen-card) and [lost or exposed master key](../gpg-yubikey.md#lost-or-exposed-master-key).
 
 ---
 

@@ -93,3 +93,19 @@ rotate_options:
                             rather than asking with pinentry
   --yes                   - revoke without asking first. without it, rotate
                             asks, and refuses when stdin is not a terminal
+
+revoke_options:
+
+  -h, --help              - print this help
+  --fingerprint FPR       - the key to revoke. by default, the only key with
+                            a secret or stub, else the only key
+  --backup-dir DIR        - where revoke.asc is, and where to write
+                            revoked-public-<FPR>.asc, rather than
+                            ~/.sca/keys/openpgp/<fingerprint>
+  --revocation-file FILE  - the revocation certificate to use, rather than
+                            revoke.asc in the backup folder
+  --output FILE           - write the revoked public key to FILE (mode 644,
+                            never overwritten), rather than
+                            revoked-public-<FPR>.asc in the backup folder
+  --yes                   - revoke without asking first. without it, revoke
+                            asks, and refuses when stdin is not a terminal

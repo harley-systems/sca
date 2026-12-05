@@ -3,16 +3,17 @@
 # encrypt and authenticate subkeys) and back it up, then move the subkeys to
 # the OpenPGP applet of a yubikey (from the keyring, or from the backup to a
 # second yubikey), point gpg at the yubikey plugged in now, set the touch
-# policies of its keys, extend the expiry of its subkeys, and replace them
-# with new ones (rotate) when a card is lost or stolen
+# policies of its keys, extend the expiry of its subkeys, replace them with
+# new ones (rotate) when a card is lost or stolen, and revoke the master key
+# with its revocation certificate when the key itself is lost or exposed
 #
 # no mode reads the sca configuration. without --passphrase-file and
 # --admin-pin-file, create and to_card handle no secret: gpg's pinentry asks
 # for them. with them, the secrets go to gpg through a file it reads (create,
 # and extend's and rotate's --passphrase-file) or the --command-fd pipe
 # (to_card), never through argv, the environment or the log. touch sends the admin PIN to ykman
-# on its stdin. use_card (with --import or --fetch too) and extend --show need
-# no secret.
+# on its stdin. use_card (with --import or --fetch too), extend --show and
+# revoke need no secret.
 security_key_openpgp_key() {
   local mode="$1"
   case "$mode" in
@@ -20,14 +21,14 @@ security_key_openpgp_key() {
       security_key_openpgp_key_help
       return
       ;;
-    create|to_card|use_card|touch|extend|rotate )
+    create|to_card|use_card|touch|extend|rotate|revoke )
       shift
       log_detailed "security_key_openpgp_key: start (mode=${mode})"
       security_key_openpgp_key_$mode "$@"
       ;;
     * )
       error "security_key_openpgp_key: invalid value '$mode' for the mode. supported "\
-"values are 'create', 'to_card', 'use_card', 'touch', 'extend' and 'rotate'. use sca security_key openpgp_key -h for help." 1
+"values are 'create', 'to_card', 'use_card', 'touch', 'extend', 'rotate' and 'revoke'. use sca security_key openpgp_key -h for help." 1
       ;;
   esac
 }
@@ -1605,6 +1606,196 @@ security_key_openpgp_key_revoke_subkeys() {
   security_key_openpgp_key_revoke_failure=$failure
 }
 ################################################################################
+# sca security_key openpgp_key revoke
+#
+# revokes the master key, when it is lost or exposed, with the revocation
+# certificate gpg made with it (revoke.asc in the backup folder, or
+# --revocation-file), and writes the revoked public key to publish. the file
+# is checked to be a single key revocation (sigclass 0x20) by that key before
+# anything is imported, and the leading ':' gpg puts in front of it is removed
+# only in a copy in a temporary folder: the file itself is never written. the
+# result is read back from the keyring. it needs no card, no secret and no sca
+# configuration: the public key is enough.
+security_key_openpgp_key_revoke() {
+  local command='security_key_openpgp_key revoke'
+  local fingerprint='' backup_dir='' revocation_file='' output='' yes=false
+  local OPTS
+  OPTS=`getopt -o h --long help,fingerprint:,backup-dir:,revocation-file:,output:,yes -n "sca security_key openpgp_key revoke" -- "$@"`
+  if [ $? != 0 ] ; then error "failed parsing options. use sca security_key openpgp_key -h for help." 1; fi
+  eval set -- "$OPTS"
+  while true; do
+    case "$1" in
+      -h | --help )
+        security_key_openpgp_key_help
+        return
+      ;;
+      --fingerprint )
+        fingerprint=$2
+        shift;shift
+      ;;
+      --backup-dir )
+        backup_dir=$2
+        shift;shift
+      ;;
+      --revocation-file )
+        revocation_file=$2
+        shift;shift
+      ;;
+      --output )
+        output=$2
+        shift;shift
+      ;;
+      --yes )
+        yes=true
+        shift
+      ;;
+      -- )
+        shift
+        break
+      ;;
+      * )
+        break
+      ;;
+    esac
+  done
+  [ $# -gt 0 ] && error "$command: unexpected argument '$1'. "\
+"use sca security_key openpgp_key -h for help." 1
+  security_key_openpgp_need_tools security_key_openpgp_key gpg
+  log_detailed "security_key_openpgp_key_revoke: started (fingerprint='$fingerprint', "\
+"backup_dir='$backup_dir', revocation_file='$revocation_file', output='$output', yes=$yes)"
+
+  # 1: the key, from its secret, a stub or only the public key
+  local import_hint
+  import_hint="import its public key first: gpg --import "\
+"${backup_dir:-$HOME/.sca/keys/openpgp/${fingerprint:-<fingerprint>}}/public.asc"
+  security_key_openpgp_key_pick_master "$command" "$fingerprint" false revoked "$import_hint"
+  fingerprint=$security_key_openpgp_key_master_fpr
+  [ -z "$backup_dir" ] && backup_dir="$HOME/.sca/keys/openpgp/$fingerprint"
+
+  # 2: already revoked: nothing to do
+  if [[ "$(security_key_openpgp_key_validity "$fingerprint")" == *r* ]]; then
+    echo "the key $fingerprint is already revoked. nothing was changed."
+    echo "to publish it: gpg --armor --export $fingerprint > revoked-public-$fingerprint.asc"
+    echo "and replace the key on your Git host, key servers and with your correspondents."
+    log_detailed "security_key_openpgp_key_revoke: finished ($fingerprint already revoked)"
+    return 0
+  fi
+
+  # 3: the certificate
+  if [ -z "$revocation_file" ]; then
+    revocation_file="$backup_dir/revoke.asc"
+    [ -e "$revocation_file" ] || error "$command: no revocation certificate "\
+"'$revocation_file'. give the backup folder with --backup-dir DIR, or the file "\
+"with --revocation-file FILE. nothing was imported." 1
+  fi
+  [ -f "$revocation_file" ] && [ -r "$revocation_file" ] && [ -s "$revocation_file" ] || \
+    error "$command: '$revocation_file' is not a readable, non-empty file. "\
+"nothing was imported." 1
+
+  # 4: a copy without the ':' guard, checked
+  security_key_openpgp_key_tmp_home=$(mktemp -d) || error "$command: could not "\
+"create a temporary folder. nothing was imported." 1
+  trap security_key_openpgp_key_cleanup EXIT
+  trap 'exit 1' INT TERM HUP
+  chmod 700 "$security_key_openpgp_key_tmp_home" || error "$command: could not "\
+"make the temporary folder private. nothing was imported." 1
+  local copy=$security_key_openpgp_key_tmp_home/revoke.asc
+  awk '/^:-----BEGIN PGP PUBLIC KEY BLOCK-----\r?$/ { $0 = substr($0, 2) } { print }' \
+    "$revocation_file" > "$copy" || error "$command: could not copy "\
+"'$revocation_file'. nothing was imported." 1
+  log_detailed "security_key_openpgp_key_revoke: checking '$revocation_file' (copy: '$copy')"
+  # "<packets> <revocations> <issuer>": the issuer's fingerprint, or else its
+  # key ID, of the first key revocation
+  local packets count revocations issuer
+  packets=$(gpg --batch --list-packets "$copy" 2>/dev/null) || packets=''
+  read -r count revocations issuer < <(printf '%s\n' "$packets" | awk '
+    /^:[a-z][a-z ]* packet:/ { n++; sig = 0 }
+    /^:signature packet:/ { sig = 1; m = $0; sub(/.*keyid /, "", m); sub(/[^0-9A-Fa-f].*/, "", m); keyid = m }
+    sig && /sigclass 0x20([^0-9a-fA-F]|$)/ { rev++; if (issuer == "") { issuer = keyid; first = 1 } }
+    sig && /issuer fpr v[0-9]+ [0-9A-Fa-f]+/ && first {
+      m = $0; sub(/.*issuer fpr v[0-9]+ /, "", m); sub(/[^0-9A-Fa-f].*/, "", m); issuer = m; first = 0 }
+    END { print n + 0, rev + 0, toupper(issuer) }')
+  log_detailed "security_key_openpgp_key_revoke: $count packet(s), $revocations key "\
+"revocation(s), issuer '$issuer'"
+  [ "$count" = 1 ] && [ "$revocations" = 1 ] || error "$command: "\
+"'$revocation_file' is not a revocation certificate (gpg finds $count packet(s) "\
+"in it, $revocations of them a key revocation). nothing was imported." 1
+  # a key ID is the last 16 hex digits of the fingerprint
+  [ "$issuer" = "$fingerprint" ] || { [ ${#issuer} = 16 ] && [[ "$fingerprint" == *"$issuer" ]]; } || \
+    error "$command: '$revocation_file' is the revocation certificate of "\
+"${issuer:-an unknown key}, not $fingerprint. nothing was imported." 1
+
+  # 5: where the revoked public key goes, never overwritten
+  if [ -z "$output" ]; then
+    security_key_openpgp_key_make_dir "$backup_dir" revoke
+    output="$backup_dir/revoked-public-$fingerprint.asc"
+  fi
+  [ -e "$output" ] && error "$command: '$output' already exists and is never "\
+"overwritten. give another file with --output FILE. nothing was imported." 1
+  [ -d "$(dirname "$output")" ] && [ -w "$(dirname "$output")" ] || error "$command: "\
+"the folder of '$output' does not exist or is not writable. nothing was imported." 1
+
+  # 6: there is no way back
+  local uid
+  uid=$(gpg --batch --no-auto-check-trustdb --list-keys --with-colons "$fingerprint" 2>/dev/null | \
+    awk -F: '$1 == "uid" { print $10; exit }')
+  {
+    echo "the master key $fingerprint${uid:+ ($uid)} will be revoked."
+    echo "once the revoked key is published, the key and all its subkeys can't be"
+    echo "used again. this is permanent and can't be undone."
+  } >&2
+  if [ $yes = false ]; then
+    [ -t 0 ] || error "$command: stdin is not a terminal to confirm this, and "\
+"--yes was not given. nothing was imported." 1
+    local answer=''
+    read -r -p "revoke the master key $fingerprint? [y/N] " answer
+    [[ "$answer" =~ ^[yY]([eE][sS])?$ ]] || error "$command: not confirmed. "\
+"nothing was imported." 1
+  fi
+
+  # 7: import, and read the keyring back: gpg's exit code is not enough
+  log_detailed "security_key_openpgp_key_revoke: gpg --batch --import '$copy'"
+  gpg --batch --import "$copy"
+  log_detailed "security_key_openpgp_key_revoke: gpg --import exited with $?"
+  security_key_openpgp_key_cleanup
+  trap - EXIT INT TERM HUP
+  [[ "$(security_key_openpgp_key_validity "$fingerprint")" == *r* ]] || \
+    error "$command: gpg did not apply the revocation certificate (see its "\
+"message above). the key $fingerprint is not revoked." 1
+
+  # 8: the revoked public key, to publish
+  if ! security_key_openpgp_key_write_backup "$output" gpg --batch --armor --export "$fingerprint" || \
+      ! chmod 644 "$output"; then
+    error "$command: the key $fingerprint is revoked in this keyring, but the "\
+"revoked public key could not be written to '$output'. export it by hand: "\
+"gpg --armor --export $fingerprint > revoked-public-$fingerprint.asc" 1
+  fi
+
+  cat <<REVOKE_DONE
+revoked the master key $fingerprint${uid:+ ($uid)}.
+the revoked public key is in $output
+
+next, publish it, so others stop using the key:
+  1. on your Git host, replace the key with it.
+  2. send it to the key servers you use, and put it at the URL stored on the
+     card, if any (use_card --fetch reads it from there).
+  3. send it to the people you exchange signed or encrypted mail with.
+  4. on every other machine that has the key, run:
+       gpg --import $(basename "$output")
+start again with a new key: docs/gpg-yubikey.md section 3.
+REVOKE_DONE
+  log_detailed "security_key_openpgp_key_revoke: finished (fingerprint=$fingerprint, output='$output')"
+}
+################################################################################
+# prints gpg's validity field of a key (r: revoked), or nothing
+#
+# parameters
+#   fingerprint - the key
+security_key_openpgp_key_validity() {
+  gpg --batch --no-auto-check-trustdb --list-keys --with-colons "$1" 2>/dev/null | \
+    awk -F: '$1 == "pub" { print $2; exit }'
+}
+################################################################################
 # sets the array security_key_openpgp_key_algos to the algorithms of the
 # sign, encrypt and authenticate subkeys for an --algo value, or exits. the
 # first one is the master key's algorithm too.
@@ -1636,9 +1827,9 @@ security_key_openpgp_key_sub_algos() {
 #   fingerprint - the key to use, or empty for the only one that fits
 #   need_secret - true or false
 #   verb        - what is done to the key's subkeys, for the error messages
-#                 (extended, rotated)
-#   hint        - appended to the message when the master key's secret is
-#                 missing, or empty
+#                 (extended, rotated, revoked)
+#   hint        - appended to the message when the master key's secret
+#                 (need_secret) or the key (without) is missing, or empty
 security_key_openpgp_key_pick_master() {
   local command="$1" wanted="$2" need_secret="$3" verb="$4" hint="$5"
   # <fingerprint> <secret> per master key: + on disk, # stub, serial on a card
@@ -1678,7 +1869,7 @@ security_key_openpgp_key_pick_master() {
   # none
   if [ "$need_secret" = false ]; then
     error "$command: no key${wanted:+ '$wanted'} in this machine's keyring "\
-"(gpg --list-keys). import its public key, or check GNUPGHOME." 1
+"(gpg --list-keys). import its public key, or check GNUPGHOME.${hint:+ $hint}" 1
   fi
   if [ ${#stubs[@]} -gt 0 ]; then
     {
