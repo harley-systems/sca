@@ -29,6 +29,7 @@ The security key command is one of the following:
   fido2_credentials - list the passkeys and resident SSH keys, or delete one
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+  fido2_login - sudo with a touch of the YubiKey (pam_u2f): register, status, enable
   fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
@@ -91,6 +92,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [fido2_credentials](#sca-security_key-fido2_credentials) - list the passkeys and resident SSH keys, or delete one
 - [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+- [fido2_login](#sca-security_key-fido2_login) - sudo with a touch of the YubiKey (pam_u2f): register, status, enable
 - [fido2_reset](#sca-security_key-fido2_reset) - reset the FIDO2 application and start over (deletes its passkeys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
@@ -454,6 +456,108 @@ sca security_key fido2_init --device 12345678 --new-pin-file fido2.pin
 ```
 
 See [YubiKey Setup](../yubikey.md#fido2-and-passkeys) for passkeys, and listing or deleting them.
+
+---
+
+## sca security_key fido2_login
+
+```text
+The security key fido2_login command help
+
+The security key fido2_login command sets up sudo with a touch of the
+YubiKey, through pam_u2f. It needs pamu2fcfg, pam_u2f.so and ykman (sca
+install --fido2), and no sca configuration.
+
+register adds the one YubiKey attached to ~/.config/Yubico/u2f_keys, pam_u2f's
+mapping file, for the current user: pamu2fcfg asks for a touch. The first key
+is registered without --backup, and every other one with it, on the same
+line. Both use pam_u2f's default origin and appid, pam://HOSTNAME: after a
+hostname change, register the keys again. sca records the serial of each key
+it registers in ~/.sca/fido2_login/registered, and refuses to register one
+twice; a key registered by hand can't be told apart. A symlinked mapping file
+or folder, or one owned by another user, is refused: whoever can write it can
+sudo as you. The FIDO2 PIN, with --pin, is asked for by pamu2fcfg: sca never
+reads it.
+
+status prints the mapping file, the keys registered for the user, whether
+/etc/pam.d/sudo uses pam_u2f, and whether pam_u2f.so and pamu2fcfg are
+installed. It needs no key and no root.
+
+enable sudo adds two lines to /etc/pam.d/sudo, before its first auth rule:
+
+  # added by sca security_key fido2_login enable sudo
+  auth       sufficient   pam_u2f.so cue
+
+With a registered key plugged in, sudo asks for a touch; with none, or after
+a timeout, it asks for the password as before. It shows the change and asks
+before making it, unless -f is given; without a terminal, -f is required. The
+file is backed up first, to /etc/pam.d/sudo.sca-backup-<UTC time>, and changed
+with sudo. It refuses when no key is registered, when pam_u2f.so is not
+installed, when the file has a pam_u2f line sca didn't add, and when it has no
+'auth' line or '@include common-auth' to put the line before.
+
+disable sudo removes exactly those two lines, backed up and confirmed in the
+same way. A pam_u2f line edited by hand is left alone: sca prints it, to be
+removed by hand.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_login register [<register_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_login status
+sca [<sca_options>] security_key [<security_key_options>] fido2_login enable [<edit_options>] sudo
+sca [<sca_options>] security_key [<security_key_options>] fido2_login disable [<edit_options>] sudo
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+register_options:
+
+  -h, --help          - print this help
+  --backup            - add another key for a user who has one registered
+                        already. the first key is registered without it
+  --pin               - pam_u2f asks for the FIDO2 PIN too, not only a
+                        touch, at sudo time (pamu2fcfg -N). pamu2fcfg asks for
+                        the PIN now: needs a terminal, and a FIDO2 PIN set on
+                        the key (sca security_key fido2_init)
+
+edit_options:
+
+  -h, --help          - print this help
+  -f, --force         - change /etc/pam.d/sudo without asking. needed when
+                        stdin is not a terminal
+
+  sudo                - the service: only sudo is supported
+```
+
+**See also**
+
+```text
+see also: sca security_key fido2_init -h, to set the FIDO2 PIN, and 'sudo
+with a touch' in docs/yubikey.md, for the login screen and the console
+```
+
+**What it does:**
+- `register`: needs exactly one YubiKey attached, as pamu2fcfg can't choose one. It reads `ykman fido info` first: when a FIDO2 PIN is set, pamu2fcfg may ask for it, so nothing runs when it is blocked or has one try left. Then it runs `pamu2fcfg -u USER` (the first key) or `pamu2fcfg -n` (`--backup`), with `-N` for `--pin`, and asks you to touch the key. Only pamu2fcfg's output line is read: its PIN prompt stays on the terminal, and sca never sees the PIN
+- The credential is added to `~/.config/Yubico/u2f_keys` (`USER:CREDENTIAL[:CREDENTIAL...]`, one line per user), through a temporary file in the same folder: every other line stays as it was. The folder is created with mode 0700 and the file with 0600. `XDG_CONFIG_HOME` is not followed, as sudo usually drops it: sca warns when it is set elsewhere
+- sca keeps `<serial> <user> <key handle start>` in `~/.sca/fido2_login/registered` for each key it registers, and refuses a key whose record still matches a credential in the mapping file. A record whose credential was removed is dropped
+- `status`: the mapping file, each credential's key handle start, its options (`+presence`, `+pin`) and the serial sca recorded, how `/etc/pam.d/sudo` uses pam_u2f, and where `pam_u2f.so` and `pamu2fcfg` are
+- `enable sudo` / `disable sudo`: print the change as `diff -u`, ask `apply it? [y/N]` (or `-f`), copy the file to `/etc/pam.d/sudo.sca-backup-<yyyymmddThhmmssZ>` with `cp -p`, then copy the new content over it, with sudo unless run as root. After enable then disable the file is byte for byte what it was. pam_u2f.so is looked for in `security/` under `/lib`, `/usr/lib`, `/lib64`, `/usr/lib64` and their subfolders
+- Debian and Ubuntu (`@include common-auth`) and Fedora (`auth include system-auth`) are supported. Elsewhere, or on macOS, `enable` refuses and changes nothing
+
+**Example:**
+```bash
+sca security_key fido2_login register            # the first key: touch it
+sca security_key fido2_login register --backup   # then the backup key, alone plugged in
+sca security_key fido2_login enable sudo         # shows the diff, asks, backs up
+sudo -k; sudo true                               # touch the key
+sca security_key fido2_login status
+sca security_key fido2_login disable sudo        # back to the password only
+```
+
+See [sudo with a touch](../yubikey.md#sudo-with-a-touch).
 
 ---
 

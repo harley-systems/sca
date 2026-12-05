@@ -1,0 +1,2 @@
+see also: sca security_key fido2_init -h, to set the FIDO2 PIN, and 'sudo
+with a touch' in docs/yubikey.md, for the login screen and the console
