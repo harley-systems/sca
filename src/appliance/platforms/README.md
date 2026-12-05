@@ -21,7 +21,7 @@ comments. Values that are regular expressions are POSIX EREs (`grep -E`).
 | `boot_prep` | verify, info (init, later) | how the platform is made to boot from USB: `none` (boots USB out of the box; verify then shows the boot row as `n/a`), `uboot-spi`, `rpi-eeprom` or `rpi-otp` |
 | `rtc` | info, init sca_usb_stick | the battery-backed clock: `builtin` (a PC's CMOS clock) or `i2c-ds3231`. `sca init sca_usb_stick --board <platform>` brings up an `i2c-ds3231` in the image |
 | `rtc_method`, `i2c_bus` | info, init sca_usb_stick | for `rtc=i2c-ds3231`: how the RTC is enabled, and the I2C bus of header pins 3/5. The one method is `dt_overlay_aliases`: the build enables the bus's Armbian overlay (`i2c-0` → `overlays=i2c0`) and installs sca's overlay that makes the DS3231 `rtc0` (`user_overlays=ds3231`). The build fails on any other method, rather than ship an image without the bring-up |
-| `root_transports` | verify | space-separated `lsblk` TRAN values the root disk may have |
+| `root_transports` | verify | space-separated root media the root disk may be: `lsblk` TRAN values (`usb`) for any disk but an MMC one, and `mmc-emmc` (an eMMC module) or `mmc-sd` (a microSD card) for an `mmcblk` disk, told apart by `/sys/block/<disk>/device/type`. A plain TRAN `mmc` is never matched, so an SD card cannot pass by accident |
 | `rtc_name` | verify | ERE for `/sys/class/rtc/rtc0/name` |
 | `masked_units` | verify, info | space-separated systemd units that must be masked (or absent) |
 | `probe_label` | verify, info | row label of the platform-specific check |

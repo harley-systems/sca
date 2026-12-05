@@ -117,7 +117,8 @@ appliance_verify_probe() {
   fi
   return 0
 }
-# the root file system is on a disk with one of the profile's transports
+# the root file system is on one of the profile's root media: a disk with one
+# of its transports, or an mmc disk of one of its mmc-<type>s
 appliance_verify_root() {
   local platform=$1
   if ! appliance_gather_root; then
@@ -125,8 +126,15 @@ appliance_verify_root() {
     return 1
   fi
   local transports=$(appliance_profile_get "$platform" root_transports)
-  detail="${appliance_root_source} (${appliance_root_tran:-no transport})"
-  if [ -z "$appliance_root_tran" ] || [[ " ${transports} " != *" ${appliance_root_tran} "* ]]; then
+  local medium=$(appliance_root_medium)
+  case "$medium" in
+    mmc-emmc ) detail="${appliance_root_source} (mmc, eMMC)" ;;
+    mmc-sd ) detail="${appliance_root_source} (mmc, SD card)" ;;
+    mmc-unknown ) detail="${appliance_root_source} (mmc, type unknown)" ;;
+    mmc-* ) detail="${appliance_root_source} (mmc, ${appliance_root_mmc_type})" ;;
+    * ) detail="${appliance_root_source} (${appliance_root_tran:-no transport})" ;;
+  esac
+  if [ -z "$medium" ] || [[ " ${transports} " != *" ${medium} "* ]]; then
     detail="${detail}, not ${transports}"
     return 1
   fi

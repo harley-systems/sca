@@ -744,7 +744,7 @@ the platform profile. On a platform that boots USB out of the box
 | Row | Reads | Fails when | The trap |
 |-----|-------|------------|----------|
 | `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
-| `root` | `findmnt /`, `lsblk -o PKNAME,TRAN` | the root file system is not on a USB disk | The board quietly booted the microSD card or eMMC |
+| `root` | `findmnt /`, `lsblk -o PKNAME,TRAN`, `/sys/block/<disk>/device/type` | the root file system is not on a USB disk or the profile's eMMC (ROCK64 only). A microSD card fails | The board quietly booted the microSD card |
 | `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys`, `time` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row names the remedy for the first of: the clock holds no valid time (`set the clock once`); it is `rtc0` but did not set the time at this boot (`reboot`); it is not `rtc0` (`the alias overlay is missing`); there is no such clock (`check its I2C bus and wiring`). The last two list every RTC | [RTC present but no time](#rtc-present-but-no-time-set-it-once): never set; [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0`; [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0) |
 | `rtc time` | `/sys/class/rtc/rtc0/since_epoch`, `timedatectl show -p LocalRTC`, the system time | the first of: `rtc0`'s time cannot be read; the RTC holds local time; the system time is before the date of the source sca was built from; `rtc0` is more than 120 s from the system time | A flat cell; an RTC in local time, off by the zone's offset and by an hour at every daylight saving change; an RTC still in local time from an older image. See [Setting the clock](#47-setting-the-clock) |
 | `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
@@ -797,7 +797,8 @@ mini PC yet. `verify` says so in its first line on both profiles.
 
 **Expect `root` to fail on a ROCK64 that still boots its root from microSD.**
 That is the correct answer, "not yet set up as intended", not a bug. An SD
-card shows no transport.
+card reports MMC device type `SD`, and the row reads `(mmc, SD card)`. A root
+on the eMMC module reports type `MMC` and passes as `(mmc, eMMC)`.
 
 ### 5.3 Bootstrap and recovery medium
 
