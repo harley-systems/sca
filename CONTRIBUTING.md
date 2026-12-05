@@ -274,6 +274,10 @@ test_done
 - `test_done` must be the last line: it exits non-zero if any assertion failed.
   A file that exits without calling `test_done` (forgotten, or an early
   `exit`) fails too, with `exited without test_done`.
+- Tests must pass whether or not `sca` is installed on `PATH`: `make deploy`
+  puts it in `~/bin`, and the agent containers don't have it. Call `sca` through
+  the `sca()` wrapper (or `bash "${SCA}"`), and check that a function is defined
+  with `declare -F`, not `type -t` or `command -v`.
 
 A failed assertion is reported and the file keeps going, so one run shows every
 failure. Test files should pass `shellcheck`.
