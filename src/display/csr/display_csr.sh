@@ -52,7 +52,8 @@ display_csr() {
   local openssl_command="openssl req -in $(printf '%q' "$entity_csr_file") -text"
 
   log_verbose "$openssl_command"
-  eval $openssl_command
+  run_openssl_command "$openssl_command" || openssl_command_error \
+    "display csr: could not read the certificate signing request ${entity_csr_file}."
 
   if [ ${#old_entity[@]} -gt 0 ]; then
     log_detailed "display_csr: setting entity back for ${entity} to ${old_entity[*]@Q}"
