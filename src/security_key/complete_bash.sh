@@ -9,9 +9,12 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_git fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
+      fido2_git )
+        _sca_security_key_fido2_git_complete $subcommand_index
+      ;;
       fido2_init )
         _sca_security_key_fido2_init_complete $subcommand_index
       ;;
@@ -70,10 +73,45 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_git fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
+}
+_sca_security_key_fido2_git_complete() {
+  local fido2_git_index=$1
+  local mode_index=$((fido2_git_index+1))
+  if [ $COMP_CWORD == $mode_index ]; then
+    suggestions=($(compgen -W "-h --help setup public_key" -- "$current_word"))
+    return
+  fi
+  local mode=${COMP_WORDS[$mode_index]}
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$mode" in
+    setup )
+      case "$previous_word" in
+        --key )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        --email )
+          :
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --key --email --local --no-tags -n --dry-run" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    public_key )
+      case "$previous_word" in
+        --key|-o|--output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --key -o --output" -- "$current_word"))
+        ;;
+      esac
+    ;;
+  esac
 }
 _sca_security_key_fido2_init_complete() {
   local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}

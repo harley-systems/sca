@@ -25,6 +25,7 @@ security_key_options:
 
 The security key command is one of the following:
 
+  fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
@@ -55,7 +56,7 @@ security key related commands.
 
 ### Choosing a key: `--device SERIAL`
 
-Every `security_key` subcommand except `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
+Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
 
 - `info` and `verify`: with one key attached, `--device` is optional and nothing changes. With more than one attached and no `--device`, the command prints the attached serials and exits non-zero rather than pick one.
 - `get_crt`, `init`, `reset`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
@@ -79,6 +80,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 **Subcommands**
 
+- [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
@@ -98,6 +100,93 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
 - [wait_for](#sca-security_key-wait_for) - awaits for specific security key connection
+
+---
+
+## sca security_key fido2_git
+
+```text
+The security key fido2_git command help
+
+The security key fido2_git command sets up Git to sign commits and tags with a
+FIDO2 SSH key (ed25519-sk or ecdsa-sk, as made by sca security_key fido2_ssh),
+and prints that key's public key for the Git host. It needs no sca
+configuration, and does not talk to the YubiKey: it reads the key's .pub file
+and the git config.
+
+The key is the one --key FILE names (the .pub file, or the key file next to
+it), or else the single ~/.ssh/id_*_sk*.pub. With none, or more than one, it
+stops and says to pass --key. A .pub that is not a FIDO2 SSH key is refused.
+
+setup checks that git is 2.34 or later and OpenSSH 8.2 or later, then sets
+gpg.format to ssh, user.signingkey to the absolute path of the .pub,
+commit.gpgsign and tag.gpgSign to true, and gpg.ssh.allowedSignersFile to
+~/.ssh/allowed_signers if it is not set yet, in the global git config (or, with
+--local, the current repository's). It appends "<email> <key>" to the allowed
+signers file, unless that line is there already. The email is --email, or else
+git's user.email. Settings that already have the right value are left alone. If
+any setting has another value, setup lists each one with the command that
+accepts the new value, and changes nothing.
+
+public_key prints the .pub line, to add on GitHub or GitLab as a Signing key,
+so signed commits show as verified.
+
+sca never asks for, reads or logs the FIDO2 PIN, and never runs ssh-keygen:
+git runs it for each signature, which needs a touch of the YubiKey (and the
+FIDO2 PIN for a verify-required key).
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_git setup [<setup_options>]
+sca [<sca_options>] security_key [<security_key_options>] fido2_git public_key [<public_key_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+setup_options:
+
+  -h, --help          - print this help
+  --key FILE          - the FIDO2 SSH key: its .pub file, or the key file next
+                        to it. default: the single ~/.ssh/id_*_sk*.pub
+  --email EMAIL       - the email of the allowed signers line. default: git
+                        config user.email
+  --local             - set up the current repository only (git config
+                        --local), rather than every repository (git config
+                        --global, the default)
+  --no-tags           - sign commits only: leave tag.gpgSign alone
+  -n, --dry-run       - print what would change, and change nothing
+
+public_key_options:
+
+  -h, --help          - print this help
+  --key FILE          - the FIDO2 SSH key, as for setup
+  -o, --output FILE   - write the public key to FILE rather than stdout. an
+                        existing FILE is never overwritten
+```
+
+**What it does:**
+- Both modes find the key the same way: `--key FILE` (a `.pub` file, or the key file next to it, whose `FILE.pub` is used), or else the single `~/.ssh/id_*_sk*.pub`, the names `fido2_ssh create` and `restore` write. With none or several, they stop and list the candidates. A `.pub` whose type is not `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com` is refused
+- `setup` checks that git is 2.34 or later and the OpenSSH client (`ssh -V`) 8.2 or later, and names the version it found when one is too old
+- `setup` then sets `gpg.format ssh`, `user.signingkey <absolute path of the .pub>`, `commit.gpgsign true` and `tag.gpgSign true` (not with `--no-tags`) with `git config --global`, which honours `GIT_CONFIG_GLOBAL`, or with `git config --local` given `--local`. Only that scope is read and written
+- `gpg.ssh.allowedSignersFile` is set to `~/.ssh/allowed_signers` when that scope has none; one already set is kept and used. `setup` appends `<email> <type> <base64>` to the file (creating its folder with mode 700) unless a line already lists the email for that key. The email is `--email`, or else `git config user.email`; one with a space or any of `, * ? " !` is refused, since the file reads those as lists and patterns
+- Settings already right are left alone (`yes`, `on` and `1` count as true; `gpg.format` is compared ignoring case). If any setting has another value (e.g. `gpg.format openpgp`, or another `user.signingkey`), `setup` lists them all with the `git config` command that accepts each, writes nothing (the allowed signers file included) and exits 1. `-n`, `--dry-run` prints what would change and changes nothing
+- `public_key` prints the `.pub` line as it is. `-o FILE` writes it to FILE instead of stdout, and never overwrites an existing file
+- Neither mode needs `sca config` or the YubiKey. sca never asks for or sees the FIDO2 PIN, and never runs `ssh-keygen`: git runs `ssh-keygen -Y sign` for each signature, which needs a touch (and the FIDO2 PIN for a verify-required key). Keys served by an agent (`key::` signing keys) are not supported
+
+**Example:**
+```bash
+sca install --fido2                           # openssh-client, libfido2-1, yubikey-manager
+sca security_key fido2_ssh create             # or restore, on another machine
+sca security_key fido2_git setup --dry-run
+sca security_key fido2_git setup
+sca security_key fido2_git public_key -o ~/git-signing.pub   # for GitHub or GitLab, as a Signing key
+git commit --allow-empty -m test && git log --show-signature -1
+```
+
+See [FIDO2 SSH › Git commit signing](../ssh-yubikey-options.md#4-git-commit-signing) for the manual steps.
 
 ---
 
@@ -604,7 +693,7 @@ public_key_options:
 **What it does:**
 - `setup`: reads the signature key's fingerprint from `gpg --card-status --with-colons` and checks with `gpg --list-keys` that its public key is in the keyring
 - `setup` then sets `user.signingkey <fingerprint>!`, `commit.gpgsign true` and `tag.gpgSign true` (not with `--no-tags`) with `git config --global`, which honours `GIT_CONFIG_GLOBAL`, or with `git config --local` given `--local`. Only that scope is read and written, and `gpg.program` is never set
-- Settings already right are left alone (`yes`, `on` and `1` count as true; the key is compared ignoring case). If any setting has another value, or `gpg.format` is set to something other than `openpgp` (e.g. SSH signing), `setup` lists them all with the `git config` command that accepts each, writes nothing and exits 1. `-n`, `--dry-run` prints what would change and changes nothing
+- Settings already right are left alone (`yes`, `on` and `1` count as true; the key is compared ignoring case). If any setting has another value, or `gpg.format` is set to something other than `openpgp` (e.g. SSH signing), `setup` lists them all with the `git config` command that accepts each, writes nothing and exits 1. For `gpg.format ssh` it also names `sca security_key fido2_git setup`, which sets up signing with a FIDO2 SSH key instead. `-n`, `--dry-run` prints what would change and changes nothing
 - `setup` warns when `user.email` is not a user ID of the key (the Git host would show commits as Unverified), prints the `export GPG_TTY="$(tty)"` line for the shell startup file, and edits no shell files
 - `public_key`: runs `gpg --armor --export <fingerprint>`, the primary key with all its subkeys. `-o FILE` writes it to FILE instead of stdout, and never overwrites an existing file
 - Neither mode needs `sca config`, and gpg runs with `--batch`, so sca never asks for or sees the OpenPGP PIN

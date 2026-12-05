@@ -103,6 +103,7 @@ from it, so either route works, but sca must be in `~/bin`.
 | Git commit signing | `-g` | `sca security_key openpgp_git setup` | [GPG › Git signing](docs/gpg-yubikey.md#54-git-commit-and-tag-signing) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH with FIDO2 (`-sk` keys) | `-k` | `sca security_key fido2_ssh create` | [FIDO2 SSH](docs/ssh-yubikey-options.md#fido2-ssh--sk-keys) | [`fido2_ssh_restore_sign.sh`](tests/hw/fido2_ssh_restore_sign.sh) (restore and sign) |
+| Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
 
 `sca install` supports Ubuntu and Debian. On other operating systems

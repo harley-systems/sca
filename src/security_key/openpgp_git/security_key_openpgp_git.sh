@@ -128,6 +128,9 @@ security_key_openpgp_git_setup() {
         echo "    current: $current"
         echo "    wanted:  $want"
         echo "    to accept it, run: git config $scope $key $want"
+        if [ "$key" = gpg.format ] && [ "${current,,}" = ssh ]; then
+          echo "    or, to sign with a FIDO2 SSH key instead, run: sca security_key fido2_git setup"
+        fi
       done
       echo
     } >&2

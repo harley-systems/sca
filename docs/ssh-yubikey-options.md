@@ -321,6 +321,49 @@ ssh-add -K
 
 `ykman fido credentials list` shows the resident keys stored on the device.
 
+### 4. Git commit signing
+
+Git 2.34 or later can sign commits and tags with an SSH key (`gpg.format ssh`),
+and a FIDO2 key works for it with OpenSSH 8.2 or later:
+
+```bash
+sca security_key fido2_git setup --dry-run   # what it would change
+sca security_key fido2_git setup             # every repository; --local for this one only
+sca security_key fido2_git public_key        # the line to add on GitHub or GitLab
+git commit --allow-empty -m test && git log --show-signature -1
+```
+
+`sca security_key fido2_git setup`:
+
+- uses the key `--key FILE` names, or else the single `~/.ssh/id_*_sk*.pub`,
+  and refuses a key that is not `ed25519-sk` or `ecdsa-sk`;
+- sets `gpg.format`, `user.signingkey`, `commit.gpgsign`, `tag.gpgSign` (not
+  with `--no-tags`) and `gpg.ssh.allowedSignersFile` (`~/.ssh/allowed_signers`,
+  unless one is set already), and adds the key to the allowed signers file with
+  your `user.email` (or `--email EMAIL`), so `git log --show-signature` can
+  check your own signatures;
+- leaves settings that are already right alone, and changes nothing if one has
+  another value: it lists each with the `git config` command that accepts it.
+
+Every signature needs a touch, and the FIDO2 PIN too for a `verify-required`
+key. sca never handles the PIN.
+
+On GitHub (Settings › SSH and GPG keys) choose the key type **Signing Key**; on
+GitLab (Preferences › SSH Keys) the usage type **Signing** (or "Authentication &
+Signing"). A key added only for authentication does not mark commits as
+verified.
+
+**Manual alternative:**
+
+```bash
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519_sk.pub
+git config --global commit.gpgsign true
+git config --global tag.gpgSign true
+git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+echo "$(git config user.email) $(cut -d' ' -f1,2 ~/.ssh/id_ed25519_sk.pub)" >> ~/.ssh/allowed_signers
+```
+
 ## OpenSSH Certificates (`sca create ssh_crt`)
 
 The SCA "approve" workflow issues X.509 certificates, which do not authenticate
