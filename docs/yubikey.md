@@ -107,7 +107,8 @@ MGMT_KEY=$(openssl rand -hex 24)
 # Set management key
 yubico-piv-tool -a set-mgm-key -n $MGMT_KEY
 
-# Change PIN (from default 123456)
+# Change PIN (from default 123456). sca security_key change_pin does this and
+# writes the PIN file; by hand, write it yourself: printf '%s' <new-pin> > <pin-file>
 yubico-piv-tool -a change-pin
 
 # Change PUK (from default 12345678)
@@ -270,12 +271,12 @@ Run with `-d` to see which module was used.
 > (`<prefix>yubikey-pin.txt`, see [Initialize YubiKey](#1-initialize-yubikey)).
 > Changing or unblocking the PIN with `yubico-piv-tool` or `ykman` does not update
 > that file. Afterwards `sca approve` and `sca security_key verify` present the old
-> PIN, fail, and use up PIN retries until the PIN is blocked. Prefer
-> `sca security_key init --roll-keys <entity>`; if you do change the PIN by hand,
-> write the new PIN into the PIN file straight away (no trailing newline:
-> `printf '%s' <new-pin> > <pin-file>`).
+> PIN, fail, and use up PIN retries until the PIN is blocked. Change it with
+> `sca security_key change_pin <entity>` (below), which updates the PIN file; if
+> you do change the PIN by hand, write the new PIN into the PIN file straight
+> away (no trailing newline: `printf '%s' <new-pin> > <pin-file>`).
 
-`sca security_key init`, `unblock_pin`, `upload` and `verify` never put the PIN,
+`sca security_key init`, `change_pin`, `unblock_pin`, `upload` and `verify` never put the PIN,
 PUK or management key on a command line, where any local user could read it
 with `ps`. They pass them to `yubico-piv-tool` on stdin (`--stdin-input`, in
 yubico-piv-tool 1.4.3 and newer), and to `pkcs11-tool` in its environment
@@ -284,6 +285,36 @@ can read. With an older tool these commands stop with an error before they
 touch the key.
 
 ### Change PIN
+
+`sca security_key init` sets a random PIN. To set one you choose, for example a
+PIN you can remember for the `user` key you type it for:
+
+```bash
+sca security_key change_pin                     # the user's PIN; the new one is typed twice
+sca security_key change_pin subca               # the sub-CA's key
+sca security_key change_pin --new-pin-file new-pin.txt subca && rm new-pin.txt
+sca security_key change_pin --no-pin-file user  # remove the PIN file: type the PIN each time
+```
+
+- The current PIN comes from the entity's PIN file, or is asked for when there
+  is none. The new PIN is 6 to 8 printable characters with no spaces, and is
+  checked before the key is touched.
+- The PIN tries left are read first. With one or none left nothing is tried,
+  and it points to `unblock_pin`. The current PIN is tried once; if the key
+  refuses it, every PIN file is left as it was.
+- Once the key has taken the new PIN, it is written to the PIN file (mode 0600).
+- The PIN belongs to the YubiKey, not to the entity. When several entities are
+  configured with the same `security_key_id`, every PIN file that held the old
+  PIN gets the new one; a PIN file with another value is left alone and named in
+  a warning.
+- `--no-pin-file` removes the entity's PIN file instead. `approve`, `create crt`,
+  `security_key verify` and `piv_ssh setup --agent` then ask for the PIN, and
+  fail where there is no terminal. It is refused for `ca` and `subca`.
+- `--device SERIAL` changes the PIN of a backup key of the entity. The PIN file
+  then holds that key's PIN, so set the same new PIN on both keys.
+
+By hand, the PIN file is not updated, so write the new PIN to it straight away
+(no trailing newline: `printf '%s' <new-pin> > <pin-file>`):
 
 ```bash
 yubico-piv-tool -a change-pin
