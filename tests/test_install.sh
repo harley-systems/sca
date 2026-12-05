@@ -44,7 +44,15 @@ timeout() {
   echo "$*" >> "$HOME/probe.log"
   [ -z "${PROBE_FAIL:-}" ]
 }
-export -f dpkg-query apt-get apt-add-repository sudo uname timeout
+# apt's proxy setting: APT_PROXY when set, else only a per-host proxy the probe
+# must not read. a real apt-config with a proxy would change every probe target
+apt-config() {
+  echo "$*" >> "$HOME/apt-config.log"
+  echo 'Acquire::http::Proxy::mirror.example "DIRECT";'
+  [ -n "${APT_PROXY:-}" ] && echo "Acquire::http::Proxy \"${APT_PROXY}\";"
+  return 0
+}
+export -f dpkg-query apt-get apt-add-repository apt-config sudo uname timeout
 export SCA_INSTALL_ROOT="$HOME/root"
 # a proxy on the test host would change the probe target
 unset https_proxy HTTPS_PROXY http_proxy HTTP_PROXY
@@ -451,9 +459,9 @@ assert_file_exists "$HOME/probe.log" "an ipv6 default route is probed"
 # with no /etc/os-release, apt probes the ubuntu archive
 online_no_connect="sca install: could not connect to archive.ubuntu.com:80 \
 within 3 seconds, so packages can't be installed from the repositories. check \
-the firewall and the proxy settings (https_proxy, http_proxy). on an \
-air-gapped sca image, run 'sca install --air-gapped' instead. nothing was \
-installed."
+the firewall and the proxy settings (https_proxy, http_proxy, apt's \
+Acquire::http::Proxy, dnf.conf's proxy). on an air-gapped sca image, run 'sca \
+install --air-gapped' instead. nothing was installed."
 reset_home
 output="$(PROBE_FAIL=1 sca install 2>&1)"
 status=$?
@@ -530,6 +538,91 @@ grep -Eq 's3cr3tpw|proxyuser' "$HOME/probe.log" && fail "the proxy credentials a
 grep -q 'connecting to proxy.example:3128' "$HOME/.sca/log" \
   || fail "-d logs the probe: $(cat "$HOME/.sca/log")"
 grep -Eq 's3cr3tpw|proxyuser' "$HOME/.sca/log" && fail "the proxy credentials are not logged"
+
+# a proxy variable with an empty host is skipped, never "(the proxy in )": the
+# next one is probed, or the default when there is none
+reset_home
+http_proxy=http://:3128 HTTP_PROXY=proxy.example:8080 sca install -n > /dev/null 2>&1
+assert_eq "proxy.example/8080" "$(probed_target)" "an empty-host http_proxy is skipped"
+for proxy in 'http://:3128' ':3128' 'http://user@:8080'; do
+  reset_home
+  output="$(http_proxy="${proxy}" PROBE_FAIL=1 sca -d install -n 2>&1)"
+  assert_eq "archive.ubuntu.com/80" "$(probed_target)" "empty-host ${proxy} falls back to the default"
+  [[ "${output}" == *"could not connect to archive.ubuntu.com:80 within"* ]] \
+    || fail "empty-host ${proxy} names the default: ${output}"
+  grep -q 'skipping http_proxy: no host' "$HOME/.sca/log" \
+    || fail "-d logs the skipped ${proxy}: $(cat "$HOME/.sca/log")"
+done
+
+# apt's Acquire::http::Proxy is probed when no proxy variable is set, and its
+# user and password are never shown, even with -d. a variable beats it
+reset_home
+APT_PROXY=http://u:secret@aptproxy.example:3142/ sca install -n > /dev/null 2>&1
+assert_eq "aptproxy.example/3142" "$(probed_target)" "apt's proxy is probed"
+reset_home
+output="$(APT_PROXY=http://u:secret@aptproxy.example:3142/ PROBE_FAIL=1 sca -d install 2>&1)"
+[[ "${output}" == *"could not connect to aptproxy.example:3142 (the proxy in apt's Acquire::http::Proxy) within 3 seconds"* ]] \
+  || fail "failed apt proxy probe names apt's proxy: ${output}"
+[[ "${output}" != *secret* ]] || fail "apt's proxy credentials are not shown: ${output}"
+grep -q secret "$HOME/probe.log" "$HOME/.sca/log" \
+  && fail "apt's proxy credentials are not probed or logged"
+grep -q 'connecting to aptproxy.example:3142' "$HOME/.sca/log" \
+  || fail "-d logs the apt proxy probe: $(cat "$HOME/.sca/log")"
+for apt_proxy in DIRECT ''; do
+  reset_home
+  APT_PROXY="${apt_proxy}" sca install -n > /dev/null 2>&1
+  assert_eq "archive.ubuntu.com/80" "$(probed_target)" "apt proxy '${apt_proxy}' is no proxy"
+done
+reset_home
+APT_PROXY=http://aptproxy.example:3142 http_proxy=proxy.example:8080 \
+  sca install -n > /dev/null 2>&1
+assert_eq "proxy.example/8080" "$(probed_target)" "a proxy variable beats apt's proxy"
+
+# with no proxy, apt probes the host of its first http(s) deb source: one-line
+# sources.list, then sources.list.d/*.list and *.sources (deb822). deb-src,
+# comments, disabled stanzas and file: sources are skipped. apt's proxy beats it
+# apt_sources <file> <content> - writes an apt sources file in the fake root
+apt_sources() {
+  mkdir -p "$SCA_INSTALL_ROOT/etc/apt/sources.list.d"
+  printf '%b' "$2" > "$SCA_INSTALL_ROOT/etc/apt/$1"
+}
+ubuntu_sources='Types: deb\nURIs: http://mirror.lan:8080/ubuntu\nSuites: noble\nComponents: main\n'
+reset_home
+apt_sources sources.list.d/local.sources "${ubuntu_sources}"
+sca install -n > /dev/null 2>&1
+assert_eq "mirror.lan/8080" "$(probed_target)" "a deb822 mirror is probed"
+reset_home
+apt_sources sources.list.d/local.sources "${ubuntu_sources}"
+output="$(PROBE_FAIL=1 sca install -n 2>&1)"
+[[ "${output}" == *"could not connect to mirror.lan:8080 within 3 seconds"* ]] \
+  || fail "failed mirror probe names the mirror, not a proxy: ${output}"
+reset_home
+apt_sources sources.list '# comment\ndeb-src http://src.lan/ubuntu noble main\ndeb [arch=amd64 signed-by=/k.gpg] https://mirror.lan/ubuntu noble main\n'
+sca install -n > /dev/null 2>&1
+assert_eq "mirror.lan/443" "$(probed_target)" "a one-line deb source is probed"
+# ubuntu 24.04: a comment-only sources.list and ubuntu.sources
+reset_home
+apt_sources sources.list '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n'
+apt_sources sources.list.d/ubuntu.sources "# comment\n\n${ubuntu_sources}"
+sca install -n > /dev/null 2>&1
+assert_eq "mirror.lan/8080" "$(probed_target)" "ubuntu.sources is probed after a comment-only sources.list"
+reset_home
+apt_sources sources.list 'deb file:/media/cdrom noble main\ndeb [ trusted=yes ] cdrom:[Ubuntu]/ noble main\n'
+apt_sources sources.list.d/a.sources 'Types: deb\nURIs: http://disabled.lan/ubuntu\nEnabled: no\n\nTypes: deb-src\nURIs: http://src.lan/ubuntu\n'
+apt_sources sources.list.d/b.sources "${ubuntu_sources}"
+sca install -n > /dev/null 2>&1
+assert_eq "mirror.lan/8080" "$(probed_target)" "disabled, deb-src and file: sources are skipped"
+reset_home
+apt_sources sources.list 'deb file:/media/cdrom noble main\n'
+apt_sources sources.list.d/broken.sources 'URIs\n'
+output="$(sca install -n 2>&1)"
+assert_eq "archive.ubuntu.com/80" "$(probed_target)" "no usable source falls back to the default"
+[[ "${output}" != *awk* && "${output}" != *grep* && "${output}" != *"No such file"* ]] \
+  || fail "no usable source prints no errors: ${output}"
+reset_home
+apt_sources sources.list.d/local.sources "${ubuntu_sources}"
+APT_PROXY=http://aptproxy.example:3142 sca install -n > /dev/null 2>&1
+assert_eq "aptproxy.example/3142" "$(probed_target)" "apt's proxy beats the sources"
 
 # a proxy variable can't inject commands into the probe. the real timeout runs
 # the probe here; the bogus host fails to resolve, capped at 3 seconds
@@ -739,6 +832,37 @@ done
 grep -q "install -y datefudge\$" "$HOME/dnf.log" && fail "datefudge is not installed on dnf"
 assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin on dnf"
 assert_eq "mirrors.fedoraproject.org/443" "$(probed_target)" "dnf probes the fedora mirrors"
+[ ! -e "$HOME/apt-config.log" ] || fail "apt-config is not run on dnf"
+
+# dnf probes the proxy in the [main] section of /etc/dnf/dnf.conf. a proxy
+# variable beats it, _none_ is no proxy, and other sections are not read. apt
+# sources are not read on dnf
+# dnf_conf <content> - writes /etc/dnf/dnf.conf in the fake root
+dnf_conf() {
+  mkdir -p "$SCA_INSTALL_ROOT/etc/dnf"
+  printf '%b' "$1" > "$SCA_INSTALL_ROOT/etc/dnf/dnf.conf"
+}
+reset_home
+dnf_conf '[main]\ngpgcheck=1\nproxy = http://dnfproxy.example:3128\n'
+output="$(PROBE_FAIL=1 dnf_install -n 2>&1)"
+assert_eq "dnfproxy.example/3128" "$(probed_target)" "dnf.conf's proxy is probed"
+[[ "${output}" == *"could not connect to dnfproxy.example:3128 (the proxy in /etc/dnf/dnf.conf) within 3 seconds"* ]] \
+  || fail "failed dnf proxy probe names dnf.conf: ${output}"
+reset_home
+dnf_conf '[main]\nproxy=http://dnfproxy.example:3128\n'
+https_proxy=http://proxy.example:8080 dnf_install -n > /dev/null 2>&1
+assert_eq "proxy.example/8080" "$(probed_target)" "a proxy variable beats dnf.conf's proxy"
+for conf in '[main]\nproxy=_none_\n' '[other]\nproxy=http://dnfproxy.example:3128\n'; do
+  reset_home
+  dnf_conf "${conf}"
+  mkdir -p "$SCA_INSTALL_ROOT/etc/apt"
+  echo 'deb http://mirror.lan/ubuntu noble main' > "$SCA_INSTALL_ROOT/etc/apt/sources.list"
+  dnf_install -n > /dev/null 2>&1
+  assert_eq "mirrors.fedoraproject.org/443" "$(probed_target)" "dnf.conf ${conf} is no proxy"
+done
+reset_home
+dnf_install -n > /dev/null 2>&1
+[ ! -e "$HOME/apt-config.log" ] || fail "apt-config is not run on dnf"
 
 # --usb-stick-tools on dnf: the same skip line, nothing installed, exit 0
 reset_home
