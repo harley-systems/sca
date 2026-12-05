@@ -86,10 +86,12 @@ create_key() {
     error "create_key: could not create the private folder '$entity_private_folder'." 1
   local entity_key_file=$(eval echo \$${entity}_key_file)
   local entity_bits=$(eval echo \$${entity}_bits)
+  local key_backup=""
   # check if the key file exists
   if [ -f "$entity_key_file" ]; then
     if [ $force = true ]; then
-      mv "${entity_key_file}" "${entity_key_file}.$RANDOM.bak"
+      key_backup="${entity_key_file}.$RANDOM.bak"
+      mv "${entity_key_file}" "${key_backup}"
     else
       error "create_key: key file ${entity_key_file} for entity ${entity} already exist. "\
 "use with care --force to overwrite if that's what you really need." 1
@@ -153,8 +155,17 @@ create_key() {
   fi
   local openssl_command="$redirect_err $(common_key_algo_genkey_command "${entity_algo}" "${entity_key_file}" "${entity_bits}")"
   log_verbose "$openssl_command"
-  # generate the key for the entity
-  eval "$openssl_command"
+  # generate the key for the entity. openssl's output goes through
+  # $redirect_err only, never into the error message. a failed 2>> redirect
+  # (an unwritable log file) fails the eval without running openssl.
+  if ! eval "$openssl_command" || [ ! -s "${entity_key_file}" ]; then
+    rm -f "${entity_key_file}"
+    local kept=""
+    [ -n "${key_backup}" ] && kept=" the previous key is kept in ${key_backup}."
+    error "create_key: could not generate the ${entity_algo} key for '${entity}' in "\
+"${entity_key_file}: openssl failed or wrote no key; run with -d to log its output "\
+"to ${log_file}.${kept}" 1
+  fi
   create_key_convert_format "${entity_key_file}" "${format}"
 
   if [ $entity_use_security_key = true ]; then
