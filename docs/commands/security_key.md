@@ -451,8 +451,13 @@ openpgp_unblock_pin when the user PIN is blocked, fido2_init when no FIDO2
 PIN is set, or otp_chalresp setup when slot 2 is empty. An application that
 is disabled or not available on the key is reported as such.
 
-It asks for no PIN and changes nothing on the key. Without ykman, the extra
-sections are replaced by one line naming sca install --yubikey-support.
+It asks for no PIN and changes nothing on the key. Without ykman, only the
+PIV slots are shown, and one line names sca install --yubikey-support.
+Without the PIV tools (yubico-piv-tool, opensc-tool), or on a key that has no
+PIV interface the PIV tools can reach (a Security Key series key, or CCID
+turned off), the PIV section says why it was not read, the key is picked with
+ykman, and the other sections are still shown. It exits non-zero only when
+neither PC/SC nor ykman sees a key.
 ```
 
 **Syntax**
@@ -530,7 +535,29 @@ set up challenge-response in slot 2 with: sca security_key otp_chalresp setup --
 ```
 
 The PIV part comes first and is unchanged, so scripts that read it keep
-working. The sections after it read only what needs no PIN, with
+working.
+
+When PIV can't be read, the PIV section gives the reason in a
+`PIV: not read:` line instead of the slots, and the other sections follow as
+usual. This is the case without `yubico-piv-tool` or `opensc-tool` (an
+`sca install --fido2` or `--openpgp` setup), on a Security Key series key or a
+key with CCID turned off, which PC/SC doesn't list, or when the PIV
+application can't be reached:
+```
+YubiKey PIV Slot Information
+============================
+
+PIV: not read: yubico-piv-tool not found (install it with sca install --yubikey-support)
+
+YubiKey 38263298
+================
+...
+```
+The key is then picked with ykman, `--device SERIAL` included. A key without
+a serial, as some Security Key series keys are, is read when it is the only
+key attached: its section is headed `YubiKey (no serial)` and the commands
+suggested have no `--device`. The command exits 1 only when neither PC/SC
+nor `ykman list` sees a key. The sections after it read only what needs no PIN, with
 `ykman --device SERIAL info`, `openpgp info`, `fido info` and `otp info`;
 gpg is not used.
 

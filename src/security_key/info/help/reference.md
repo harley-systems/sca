@@ -55,7 +55,29 @@ set up challenge-response in slot 2 with: sca security_key otp_chalresp setup --
 ```
 
 The PIV part comes first and is unchanged, so scripts that read it keep
-working. The sections after it read only what needs no PIN, with
+working.
+
+When PIV can't be read, the PIV section gives the reason in a
+`PIV: not read:` line instead of the slots, and the other sections follow as
+usual. This is the case without `yubico-piv-tool` or `opensc-tool` (an
+`sca install --fido2` or `--openpgp` setup), on a Security Key series key or a
+key with CCID turned off, which PC/SC doesn't list, or when the PIV
+application can't be reached:
+```
+YubiKey PIV Slot Information
+============================
+
+PIV: not read: yubico-piv-tool not found (install it with sca install --yubikey-support)
+
+YubiKey 38263298
+================
+...
+```
+The key is then picked with ykman, `--device SERIAL` included. A key without
+a serial, as some Security Key series keys are, is read when it is the only
+key attached: its section is headed `YubiKey (no serial)` and the commands
+suggested have no `--device`. The command exits 1 only when neither PC/SC
+nor `ykman list` sees a key. The sections after it read only what needs no PIN, with
 `ykman --device SERIAL info`, `openpgp info`, `fido info` and `otp info`;
 gpg is not used.
 
