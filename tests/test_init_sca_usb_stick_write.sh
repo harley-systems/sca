@@ -226,6 +226,7 @@ for board in pc rock64; do
     fail "init ${board}: failed: ${output}"
   [[ "${output}" == *"sudo dd bs=4M if=${sca_image} of=/dev/sdX conv=fdatasync"* ]] || \
     fail "init ${board}: no dd hint: ${output}"
+  assert_eq 1 "$(grep -c "sudo dd bs=4M" <<< "${output}")" "init ${board}: the dd hint is not printed exactly once"
   [[ "${output}" == *"type "*" to write it"* ]] && fail "init ${board}: asked to write"
   assert_eq "the original content of stick" "$(cat "${dev}stick")" "init ${board}: stick changed"
 done
