@@ -9,8 +9,9 @@
 # a ykman shim first on PATH (a real file, so calls from subshells and
 # pipelines are caught) keeps each key's accounts in $HOME/device/SERIAL,
 # records every argv in $HOME/calls and the stdin of every accounts add in
-# $HOME/stdin. it matches a query as ykman does: an exact name first, else
-# every name containing it.
+# $HOME/stdin. like ykman 5, it stores and lists an account with a period
+# other than 30 s as PERIOD/[issuer:]name, and matches a query against that
+# ID as ykman does: an exact ID first, else every ID containing it.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -75,7 +76,8 @@ case "$1 $2 $3" in
     id="${issuer:+$issuer:}$name"
     period=30
     [[ "$opts" =~ -P\ ([0-9]+) ]] && period=${BASH_REMATCH[1]}
-    grep -vF -- "$id|" "$K/accounts" > "$K/accounts.new"
+    [ "$period" != 30 ] && id="$period/$id"
+    awk -F'|' -v id="$id" '$1 != id' "$K/accounts" > "$K/accounts.new"
     printf '%s|%s|%s|%s\n' "$id" "$secret" "$period" "$opts" >> "$K/accounts.new"
     mv "$K/accounts.new" "$K/accounts"
     ;;
@@ -211,7 +213,7 @@ file="$(secret_file uri "$uri")"
 output="$(sca -d security_key oath add --secret-file "$file" 2>&1)" || fail "add from a URI fails: $output"
 grep -qx -- "--device $serial oath accounts add -o TOTP -i New Corp -a SHA256 -d 8 -P 60 -f -- bob@example.com" "$HOME/calls" || \
   fail "URI add argv: $(grep ' add ' "$HOME/calls")"
-assert_eq "New Corp:bob@example.com" "$(accounts)" "the URI account"
+assert_eq "60/New Corp:bob@example.com" "$(accounts)" "the URI account, with its period"
 assert_not_leaked "$secret" "add from a URI" "$output"
 assert_not_leaked "$uri" "add from a URI" "$output"
 # the label's issuer without an issuer parameter; NAME and --issuer win
@@ -223,6 +225,40 @@ output="$(sca security_key oath add --secret-file "$file" --issuer Mine dave 2>&
 assert_eq "Mine:dave" "$(accounts | tail -n 1)" "NAME and --issuer override the URI"
 output="$(sca security_key oath add --secret-file "$file" --issuer '' erin 2>&1)" || fail "add with an empty --issuer fails: $output"
 assert_eq "erin" "$(accounts | tail -n 1)" "an empty --issuer drops the URI's"
+
+# --- an account with a period other than 30 s, stored as PERIOD/ID: a second
+# add is refused, code and delete take the name with or without the period
+reset_state
+file="$(secret_file uri60 "otpauth://totp/P:sixty?secret=$secret&period=60")"
+output="$(sca security_key oath add --secret-file "$file" 2>&1)" || fail "add with period 60 fails: $output"
+assert_eq "60/P:sixty" "$(accounts)" "the period 60 account"
+output="$(sca security_key oath add --secret-file "$file" 2>&1)" && fail "re-adding a period 60 account exits 0"
+[[ "$output" == *"already has the account '60/P:sixty'"*"-f"* ]] || fail "re-adding a period 60 account: $output"
+assert_eq 1 "$(add_calls)" "add calls after re-adding a period 60 account"
+output="$(sca security_key oath add -f --secret-file "$file" 2>&1)" || fail "add -f with period 60 fails: $output"
+assert_eq "60/P:sixty" "$(accounts)" "add -f replaces the period 60 account"
+output="$(sca security_key oath code P:sixty 2>&1)" || fail "code by the bare name fails: $output"
+[[ "$output" =~ ^P:sixty\ \ [0-9]{6}$ ]] || fail "code by the bare name: $output"
+grep -qx -- "--device $serial oath accounts code -s -- 60/P:sixty" "$HOME/calls" || \
+  fail "code does not hand ykman the stored ID: $(grep ' code ' "$HOME/calls")"
+output="$(sca security_key oath code 60/P:sixty 2>&1)" || fail "code by the stored ID fails: $output"
+# the same name with 30 s: the exact name wins; with two other periods: refused
+printf '%s\n' 'P:sixty|JBSWY3DPEHPK3PXP|30|' >> "$HOME/device/$serial/accounts"
+: > "$HOME/calls"
+output="$(sca security_key oath code P:sixty 2>&1)" || fail "code with a 30 s namesake fails: $output"
+grep -qx -- "--device $serial oath accounts code -s -- P:sixty" "$HOME/calls" || \
+  fail "the exact name does not win: $(grep ' code ' "$HOME/calls")"
+printf '%s\n' "90/Q:n|$secret|90|" "60/Q:n|$secret|60|" >> "$HOME/device/$serial/accounts"
+output="$(sca security_key oath code Q:n 2>&1)" && fail "a name with two periods exits 0"
+[[ "$output" == *"2 accounts named 'Q:n', with different periods: 90/Q:n 60/Q:n"* ]] || fail "a name with two periods: $output"
+output="$(sca security_key oath delete -f Q:n 2>&1)" && fail "delete of a name with two periods exits 0"
+assert_eq 4 "$(accounts | wc -l)" "accounts after the refused delete"
+output="$(sca security_key oath delete -f 90/Q:n 2>&1)" || fail "delete by the stored ID fails: $output"
+output="$(sca security_key oath delete -f Q:n 2>&1)" || fail "delete of the one Q:n left fails: $output"
+[[ "$output" == *"deleted the account '60/Q:n'"* ]] || fail "delete by the bare name: $output"
+grep -qx -- "--device $serial oath accounts delete -f -- 60/Q:n" "$HOME/calls" || \
+  fail "delete does not hand ykman the stored ID: $(grep delete "$HOME/calls")"
+assert_eq "60/P:sixty P:sixty" "$(accounts | tr '\n' ' ' | sed 's/ $//')" "accounts after the deletes"
 
 # --- refused input, never quoted: HOTP, bad base32, short, no secret, bad parameters
 reset_state
@@ -282,6 +318,13 @@ grep -q -- "^--device $serial oath accounts code -s -- Example:alice$" "$HOME/ca
 grep -q -- "^--device $backup oath accounts code -s -- Example:alice$" "$HOME/calls" || fail "the backup's code is not read"
 [[ "$output" == *"$serial"*"$backup"*"same code"* ]] || fail "add with a backup does not name both keys: $output"
 assert_not_leaked "$secret" "add with a backup" "$output"
+# a backup with a period other than 30 s: the codes are read by the stored ID
+reset_state
+printf '%s\n' "$serial" "$backup" > "$HOME/device/serials"
+output="$(sca security_key oath add --device "$serial" --backup-device "$backup" \
+  --secret-file "$(secret_file s "otpauth://totp/x?secret=$secret&period=60")" 2>&1)" || fail "add with a backup and period 60 fails: $output"
+assert_eq "60/x" "$(accounts "$backup")" "the period 60 account on the backup key"
+grep -q -- "^--device $backup oath accounts code -s -- 60/x$" "$HOME/calls" || fail "the backup's code is not read by the stored ID"
 # a mismatch, twice: an error naming both keys (period 1, so the retry is quick)
 reset_state
 printf '%s\n' "$serial" "$backup" > "$HOME/device/serials"

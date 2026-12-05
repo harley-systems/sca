@@ -1,8 +1,8 @@
 #!/bin/bash
 # sca security_key oath on the test key, with no touch: add the RFC 6238 test
 # secret from a file and check its code against one computed here, add a URI
-# with period=60 and digits=8 and check that too, check that a second add is
-# refused, that code and delete act on exactly the name given when another
+# with period=60 and digits=8 and check that too (the key stores it as
+# 60/ID), check that a second add of either is refused, that code and delete act on exactly the name given when another
 # name contains it, and that a password-protected key is refused without a
 # terminal. the secret must never be in sca's output or log. the OATH
 # application is reset before and after, whatever happens.
@@ -90,6 +90,12 @@ output="$(sca security_key oath add --device "${serial}" --secret-file /tmp/home
 echo "${output}"
 case "${output,,}" in *"${other,,}"*) fail "add from a URI printed the secret" ;; esac
 check_code sca-hwtest:uri "${other}" 8 60
+# the key stores it as 60/sca-hwtest:uri: a second add is refused all the same
+yk oath accounts list
+output="$(sca security_key oath add --device "${serial}" --secret-file /tmp/home/uri.txt </dev/null 2>&1)" \
+  && fail "a second add of the 60 s account without -f succeeded: ${output}"
+echo "${output}" | grep -q "already has the account '60/sca-hwtest:uri'" \
+  || fail "a second add of the 60 s account gave the wrong error: ${output}"
 
 # list shows them all
 output="$(sca security_key oath list --device "${serial}" </dev/null 2>&1)" || fail "list: ${output}"
@@ -111,6 +117,13 @@ accounts="$(yk oath accounts list)"
 printf '%s\n' "${accounts}" | grep -qx 'a:b' && fail "a:b is still on the key: ${accounts}"
 printf '%s\n' "${accounts}" | grep -qx 'a:bc' || fail "deleting a:b deleted a:bc: ${accounts}"
 output="$(sca security_key oath code --device "${serial}" a:b </dev/null 2>&1)" && fail "code for a deleted account succeeded: ${output}"
+# the 60 s account deleted by the name without its period
+output="$(sca security_key oath delete -f --device "${serial}" sca-hwtest:uri </dev/null 2>&1)" \
+  || fail "delete sca-hwtest:uri: ${output}"
+echo "${output}"
+accounts="$(yk oath accounts list)"
+printf '%s\n' "${accounts}" | grep -q 'sca-hwtest:uri' && fail "sca-hwtest:uri is still on the key: ${accounts}"
+printf '%s\n' "${accounts}" | grep -qx 'sca-hwtest:rfc6238' || fail "deleting sca-hwtest:uri deleted another: ${accounts}"
 
 # an OATH password: refused without a terminal, before anything is read
 yk oath access change -n sca-hwtest-password >/dev/null || fail "setting an OATH password"

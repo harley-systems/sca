@@ -4,6 +4,7 @@
 - `add` refuses an account that already exists on either key unless `-f` is given, and refuses a `[ISSUER:]NAME` longer than the 64 bytes a YubiKey allows
 - `list`: `ykman oath accounts list`; `code`: `ykman oath accounts code`, or one account's code; `delete`: `ykman oath accounts delete` after confirmation (`-f` without a terminal)
 - `code NAME` and `delete NAME` act only on an account named exactly `NAME`, even when another name contains it
+- An account with a period other than 30 s is stored and listed as `PERIOD/[ISSUER:]NAME` (e.g. `60/GitHub:alice`). `code` and `delete` take either form; `add` refuses an existing account by that stored name
 - The secret and the URI reach ykman on stdin only: never on a command line, in `~/.sca/log` (even with `-d`) or in the output. No mode needs `sca config`
 - An OATH password is left to ykman, which asks on the terminal; without a terminal sca refuses
 

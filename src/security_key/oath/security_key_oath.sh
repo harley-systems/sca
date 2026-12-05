@@ -15,6 +15,10 @@
 # ykman matches a NAME given to 'accounts code' and 'accounts delete' as a
 # substring, but takes an exact match first. sca checks with 'accounts list'
 # that NAME exists exactly before handing it over.
+#
+# the key stores an account with a period other than 30 s as PERIOD/ID
+# ('60/issuer:name'), and ykman lists and matches it so. sca resolves a NAME
+# to that stored ID, and hands ykman the stored ID.
 security_key_oath() {
   local mode="$1"
   case "$mode" in
@@ -162,6 +166,9 @@ security_key_oath_add() {
   security_key_oath_check_text "$command" "the issuer" "$issuer"
   local id="${issuer:+$issuer:}$name"
   security_key_oath_check_length "$command" "$id" "$period"
+  # the ID the key stores and ykman lists: PERIOD/ in front unless it is 30
+  local stored_id=$id
+  [ "$period" != 30 ] && stored_id="$period/$id"
   log_detailed "$command: account '$id' (algorithm=$algorithm, digits=$digits, "\
 "period=$period, touch=$touch)"
 
@@ -175,12 +182,12 @@ security_key_oath_add() {
   local key
   for key in "${keys[@]}"; do
     security_key_oath_check_password "$command" "$key"
-    if security_key_oath_exists "$command" "$key" "$id"; then
+    if security_key_oath_exists "$command" "$key" "$stored_id"; then
       if [ $force = true ]; then
-        log_detailed "$command: replacing '$id' on '$key' (-f)"
+        log_detailed "$command: replacing '$stored_id' on '$key' (-f)"
       else
         error "$command: $(security_key_oath_key_name "$key") already has the "\
-"account '$id', and nothing was added. replacing it with -f loses its secret on "\
+"account '$stored_id', and nothing was added. replacing it with -f loses its secret on "\
 "that key for good: rerun with -f only if this is the same account, or if you "\
 "no longer need the old one." 1
       fi
@@ -209,7 +216,7 @@ security_key_oath_add() {
   if [ -n "$backup_serial" ]; then
     [ $touch = true ] && \
       >&2 echo "comparing the two keys' codes: touch each key when it blinks."
-    security_key_oath_compare "$command" "$serial" "$backup_serial" "$id" "$period"
+    security_key_oath_compare "$command" "$serial" "$backup_serial" "$stored_id" "$period"
     cat <<EOF
 added the TOTP account '$id' to the YubiKey $serial and the backup YubiKey
 $backup_serial ($touch_text). both keys give the same code.
@@ -324,12 +331,12 @@ security_key_oath_code() {
       error "$command: 'ykman oath accounts code' failed on "\
 "$(security_key_oath_key_name "$serial") (see its message above)." 1
   else
-    security_key_oath_exists "$command" "$serial" "$name" || \
+    security_key_oath_resolve "$command" "$serial" "$name" || \
       error "$command: $(security_key_oath_key_name "$serial") has no account "\
 "named exactly '$name'. list them with sca security_key oath "\
 "list$(security_key_oath_device_arg "$serial")." 1
     local code
-    code=$(security_key_oath_read_code "$command" "$serial" "$name") || exit $?
+    code=$(security_key_oath_read_code "$command" "$serial" "$security_key_oath_id") || exit $?
     printf '%s  %s\n' "$name" "$code"
   fi
   log_detailed "$command: finished"
@@ -383,10 +390,11 @@ security_key_oath_delete() {
   local key_name
   key_name=$(security_key_oath_key_name "$serial")
   security_key_oath_check_password "$command" "$serial"
-  security_key_oath_exists "$command" "$serial" "$name" || \
+  security_key_oath_resolve "$command" "$serial" "$name" || \
     error "$command: $key_name has no account named exactly '$name'. list them "\
 "with sca security_key oath list$(security_key_oath_device_arg "$serial"). "\
 "nothing was deleted." 1
+  name=$security_key_oath_id
   {
     echo "the account '$name' on $key_name: once it is deleted, this key gives no"
     echo "more codes for it. a backup key that has it keeps working."
@@ -623,8 +631,9 @@ head -n 1)). check the ykman version (sca install --yubikey-support)." 1
 " asks for it itself, possibly more than once."
 }
 ################################################################################
-# sets security_key_oath_accounts to the accounts on a key, one [issuer:]name
-# per line, as 'ykman oath accounts list' prints them, or exits
+# sets security_key_oath_accounts to the accounts on a key, one stored ID,
+# [PERIOD/][issuer:]name, per line, as 'ykman oath accounts list' prints them,
+# or exits
 #
 # parameters
 #   command - the command name the messages start with
@@ -640,16 +649,48 @@ security_key_oath_read_accounts() {
   security_key_oath_accounts=$(printf '%s\n' "$security_key_oath_accounts" | tr -d '\r' | awk 'NF')
 }
 ################################################################################
-# returns 0 if a key has an account named exactly id
+# returns 0 if a key has an account whose stored ID is exactly id
 #
 # parameters
 #   command - the command name the messages start with
 #   serial  - the yubikey's serial, or empty for the only key
-#   id      - [issuer:]name
+#   id      - [PERIOD/][issuer:]name, as the key stores it
 security_key_oath_exists() {
   security_key_oath_read_accounts "$1" "$2"
   [ -n "$security_key_oath_accounts" ] && \
     printf '%s\n' "$security_key_oath_accounts" | grep -qxF -- "$3"
+}
+################################################################################
+# sets security_key_oath_id to the stored ID of the account a user names: the
+# name itself if the key lists it exactly, else the one PERIOD/name it lists.
+# returns 1 if there is none, and exits if there are several (the same name
+# with different periods): then the user names one as list shows it
+#
+# parameters
+#   command - the command name the messages start with
+#   serial  - the yubikey's serial, or empty for the only key
+#   name    - [PERIOD/][issuer:]name
+security_key_oath_resolve() {
+  local command="$1" serial="$2" name="$3"
+  security_key_oath_id=''
+  security_key_oath_read_accounts "$command" "$serial"
+  local account
+  local -a hits=()
+  while IFS= read -r account; do
+    if [ "$account" = "$name" ]; then
+      security_key_oath_id=$account
+      return 0
+    fi
+    [[ "$account" =~ ^[0-9]+/(.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$name" ] && \
+      hits+=("$account")
+  done <<< "$security_key_oath_accounts"
+  [ ${#hits[@]} -eq 0 ] && return 1
+  [ ${#hits[@]} -eq 1 ] || \
+    error "$command: $(security_key_oath_key_name "$serial") has ${#hits[@]} "\
+"accounts named '$name', with different periods: ${hits[*]}. give the one you "\
+"mean as sca security_key oath list shows it." 1
+  security_key_oath_id=${hits[0]}
+  log_detailed "$command: '$name' is stored as '$security_key_oath_id'"
 }
 ################################################################################
 # prints the current code of an account, named exactly, or exits
@@ -657,7 +698,7 @@ security_key_oath_exists() {
 # parameters
 #   command - the command name the messages start with
 #   serial  - the yubikey's serial, or empty for the only key
-#   id      - [issuer:]name, which exists on the key
+#   id      - [PERIOD/][issuer:]name as the key stores it, which exists on it
 security_key_oath_read_code() {
   local command="$1" serial="$2" id="$3"
   local -a ykman_device=()
@@ -708,7 +749,7 @@ security_key_oath_write() {
 #   command       - the command name the messages start with
 #   serial        - the primary key's serial
 #   backup_serial - the backup key's serial
-#   id            - [issuer:]name
+#   id            - [PERIOD/][issuer:]name, as the keys store it
 #   period        - the account's period, in seconds
 security_key_oath_compare() {
   local command="$1" serial="$2" backup_serial="$3" id="$4" period="$5"
