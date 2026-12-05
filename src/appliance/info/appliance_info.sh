@@ -87,8 +87,27 @@ appliance_info() {
       appliance_info_row "${probe_label:-boot}" "$appliance_probe_error"
     fi
   fi
+
+  appliance_info_row sca "commit ${sca_commit} (${sca_commit_date})"
+  local build_info=$(appliance_path /opt/sca/build-info)
+  if [ -f "$build_info" ]; then
+    appliance_info_row image "sca $(appliance_build_info "$build_info" sca_commit) ($(appliance_build_info "$build_info" sca_commit_date)), built $(appliance_build_info "$build_info" image_built)"
+  else
+    appliance_info_row image "no /opt/sca/build-info: not built by sca init sca_usb_stick, or built before it was recorded"
+  fi
   log_detailed "appliance_info: finished (platform:'$platform')"
   return 0
+}
+# print the value of a key in the build-info file sca init sca_usb_stick writes
+# into the image, or 'unknown'. the file is read, never sourced, so whatever it
+# holds is not run
+#
+# parameters
+#   file - the build-info file
+#   key  - e.g. sca_commit
+appliance_build_info() {
+  local value=$(grep -m 1 "^$2=" "$1" 2>/dev/null | cut -d = -f 2-)
+  echo "${value:-unknown}"
 }
 # print one row of info
 #

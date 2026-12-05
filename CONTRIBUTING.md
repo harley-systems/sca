@@ -211,9 +211,12 @@ sca <verb> <subcommand> <args>
 `make deploy` puts sca in `$(INSTALL_DIR)/sca` (default `~/bin/sca`) and its
 completion in `$(COMPLETION_DIR)/sca` (default
 `~/.local/share/bash-completion/completions/sca`). `sca install` puts them in
-`~/bin/sca` and `~/bin/sca_completion`. `sca init sca_usb_stick` ships
-`~/bin/sca` and generates the stick's completion from it, so either route
-works, but sca must be in `~/bin`.
+`~/bin/sca` and `~/bin/sca_completion`. `sca init sca_usb_stick` ships the
+sca you run it with (e.g. `build/sca.sh init sca_usb_stick` ships
+`build/sca.sh`, not `~/bin/sca`) and generates the stick's completion from it,
+so either route works. The build stamps sca with the commit it is built from
+(`sca_commit`, `-dirty` with uncommitted changes); the image records it in
+`/opt/sca/build-info`.
 
 ## Tests
 
