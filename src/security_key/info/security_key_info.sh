@@ -730,6 +730,7 @@ security_key_info_fido2() {
   esac
   echo "list the credentials with: sca security_key fido2_credentials list"\
 "$(security_key_info_device_arg "$serial") (asks for the FIDO2 PIN)"
+  security_key_fido2_login_summary "$serial"
 }
 ################################################################################
 # the OTP section: whether slots 1 and 2 are programmed

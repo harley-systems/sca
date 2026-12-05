@@ -25,6 +25,12 @@
 # no serial (a Security Key series key, read without --device), and with a
 # no_keys file ykman lists none. with a no_pcsc file opensc-tool lists no
 # reader.
+#
+# the sudo-with-a-touch line at the end of the FIDO2 section reads the
+# mapping file (~/.config/Yubico/u2f_keys), sca's records
+# (~/.sca/fido2_login/registered), and pam.d/sudo and pam_u2f.so under
+# SCA_FIDO2_LOGIN_ROOT, a fake root. pamu2fcfg and sudo are shims that log
+# to $HOME/device/pamu2fcfg.log and sudo.log, which must stay empty.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -116,6 +122,14 @@ esac
 exit 1
 EOF
 
+for tool in pamu2fcfg sudo; do
+  cat > "${shim_dir}/${tool}" <<EOF
+#!/bin/bash
+printf '%s\n' "\$(printf '%q ' ${tool} "\$@")" >> "\$HOME/device/${tool}.log"
+exit 1
+EOF
+done
+
 for tool in gpg gpgconf gpg-connect-agent; do
   cat > "${shim_dir}/${tool}" <<EOF
 #!/bin/bash
@@ -133,6 +147,8 @@ fi
 
 D="$HOME/device"
 serial=38263298
+root="$HOME/fido2-root"
+export SCA_FIDO2_LOGIN_ROOT="$root"
 fpr="0123 4567 89AB CDEF 0123  4567 89AB CDEF 0123 4567"
 
 # ykman 5 info, as ykman 5.6.1 prints it for the test key; $1 sets the USB
@@ -263,7 +279,7 @@ crt() {
 # a key with every application on, ykman 5.6, keys on the card, a FIDO2 PIN
 # and both OTP slots programmed
 reset_state() {
-  rm -rf "$D" "$HOME/.sca"
+  rm -rf "$D" "$HOME/.sca" "$root" "$HOME/.config/Yubico"
   mkdir -p "$D"
   echo "$serial" > "$D/serial"
   : > "$D/argv.log"
@@ -327,6 +343,8 @@ run_info() {
   bad="$(grep -vE "^ykman --reader .* info  < |^ykman --device ${serial} (info|openpgp info|fido info|otp info|piv info|piv keys info [0-9a-f]{2})  < /dev/null$|^ykman list (--serials )? < /dev/null$" "$D/argv.log")"
   [ -z "$bad" ] || fail "$label: ykman calls other than the read-only ones, or with stdin open: '$bad'"
   [ ! -s "$D/gpg.log" ] || fail "$label: gpg tools called: '$(cat "$D/gpg.log")'"
+  [ ! -s "$D/pamu2fcfg.log" ] || fail "$label: pamu2fcfg called: '$(cat "$D/pamu2fcfg.log")'"
+  [ ! -s "$D/sudo.log" ] || fail "$label: sudo called: '$(cat "$D/sudo.log")'"
   check_piv_calls "$label"
 }
 
@@ -615,6 +633,173 @@ has "fido blocked" "PIN: blocked."
 has "fido blocked" "sca security_key fido2_reset --device $serial"
 hasnt "fido blocked" "fido2_init"
 
+# --- sudo with a touch: one line at the end of the FIDO2 section
+user="$(id -un)"
+handle="khAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+handle2="khBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+touch_prefix="sudo with a touch:"
+see_status="see: sca security_key fido2_login status"
+install_first="install pam_u2f with: sca install --fido2, then"
+
+# the mapping file, with the user's handles given
+u2f_keys() {
+  mkdir -p "$HOME/.config/Yubico"
+  local line="$user" h
+  for h in "$@"; do line="$line:$h,pubkey,es256,+presence"; done
+  printf '%s\n' "$line" > "$HOME/.config/Yubico/u2f_keys"
+}
+
+# sca's record of a key: $1 the serial, $2 the handle
+u2f_record() {
+  mkdir -p "$HOME/.sca/fido2_login"
+  printf '%s %s %s\n' "$1" "$user" "${2:0:16}" >> "$HOME/.sca/fido2_login/registered"
+}
+
+# pam.d/sudo under the fake root: $1 block (sca's lines), other (a pam_u2f
+# line sca didn't add) or plain
+pam_sudo() {
+  mkdir -p "$root/etc/pam.d"
+  {
+    echo "#%PAM-1.0"
+    echo "# auth sufficient pam_u2f.so, commented out"
+    case "$1" in
+      block ) printf '%s\n%s\n' "# added by sca security_key fido2_login enable sudo" \
+        "auth       sufficient   pam_u2f.so cue" ;;
+      other ) echo "auth sufficient pam_u2f.so" ;;
+    esac
+    echo "@include common-auth"
+  } > "$root/etc/pam.d/sudo"
+}
+
+pam_module() {
+  mkdir -p "$root/usr/lib/x86_64-linux-gnu/security"
+  : > "$root/usr/lib/x86_64-linux-gnu/security/pam_u2f.so"
+}
+
+# the sudo-with-a-touch line of the output, after the credentials hint
+touch_line() {
+  printf '%s\n' "$output" | grep -A1 '^list the credentials with: ' | sed -n 2p
+}
+
+# runs info and checks the line: $1 the label, $2 the line expected. stderr
+# must be empty
+check_touch() {
+  local label="$1" expected="$2"
+  sca security_key info --device "$serial" 2>"$D/stderr" >/dev/null
+  assert_eq "" "$(cat "$D/stderr")" "$label: stderr"
+  : > "$D/argv.log"
+  run_info "$label" --device "$serial"
+  assert_eq "$expected" "$(touch_line)" "$label: line"
+  assert_eq 1 "$(printf '%s\n' "$output" | grep -c "^$touch_prefix")" "$label: lines"
+}
+
+# f: nothing set up, no pam_u2f: the install, then register. nothing created
+reset_state
+check_touch "touch off, no module" "$touch_prefix off. $install_first set it up with: sca security_key fido2_login register"
+[ -e "$HOME/.config/Yubico" ] && fail "touch off, no module: ~/.config/Yubico created"
+[ -e "$HOME/.sca/fido2_login" ] && fail "touch off, no module: ~/.sca/fido2_login created"
+assert_eq 1 "$(calls "fido info")" "touch off, no module: fido info calls"
+
+# g: the tools, nothing registered
+reset_state
+pam_module
+pam_sudo block
+check_touch "touch off" "$touch_prefix off. set it up with: sca security_key fido2_login register"
+
+# g: another key registered: --backup
+reset_state
+pam_module
+pam_sudo block
+u2f_keys "$handle2"
+u2f_record 12345678 "$handle2"
+check_touch "touch other serial" "$touch_prefix off. set it up with: sca security_key fido2_login register --backup"
+
+# g: a stale record (its handle is no longer in the mapping file)
+reset_state
+pam_module
+pam_sudo block
+u2f_keys "$handle2"
+u2f_record "$serial" "$handle"
+check_touch "touch stale record" "$touch_prefix off. set it up with: sca security_key fido2_login register --backup"
+
+# g: a record but no mapping file
+reset_state
+pam_module
+pam_sudo block
+u2f_record "$serial" "$handle"
+check_touch "touch no mapping file" "$touch_prefix off. set it up with: sca security_key fido2_login register"
+
+# c: registered and sca's block
+reset_state
+pam_module
+pam_sudo block
+u2f_keys "$handle2" "$handle"
+u2f_record 12345678 "$handle2"
+u2f_record "$serial" "$handle"
+check_touch "touch on" "$touch_prefix on for this key"
+
+# d: registered, a pam_u2f line sca didn't add
+reset_state
+pam_module
+pam_sudo other
+u2f_keys "$handle"
+u2f_record "$serial" "$handle"
+check_touch "touch other line" "$touch_prefix registered; sudo has a pam_u2f line sca didn't add. $see_status"
+
+# e: registered, no block
+reset_state
+pam_module
+pam_sudo plain
+u2f_keys "$handle"
+u2f_record "$serial" "$handle"
+check_touch "touch not on" "$touch_prefix registered, not on. turn it on with: sca security_key fido2_login enable sudo"
+
+# e: registered, no sudo PAM file
+reset_state
+pam_module
+u2f_keys "$handle"
+u2f_record "$serial" "$handle"
+check_touch "touch no pam file" "$touch_prefix registered, not on. turn it on with: sca security_key fido2_login enable sudo"
+
+# e: registered, no block, no module
+reset_state
+pam_sudo plain
+u2f_keys "$handle"
+u2f_record "$serial" "$handle"
+check_touch "touch not on, no module" "$touch_prefix registered, not on. $install_first turn it on with: sca security_key fido2_login enable sudo"
+
+# e: an unreadable PAM file counts as no block, and adds nothing to stderr
+if [ "$(id -u)" != 0 ]; then
+  reset_state
+  pam_module
+  pam_sudo block
+  chmod 000 "$root/etc/pam.d/sudo"
+  u2f_keys "$handle"
+  u2f_record "$serial" "$handle"
+  check_touch "touch unreadable pam file" "$touch_prefix registered, not on. turn it on with: sca security_key fido2_login enable sudo"
+  chmod 600 "$root/etc/pam.d/sudo"
+fi
+
+# a: the mapping file is a symlink: the warning, whatever else is set up
+reset_state
+pam_module
+pam_sudo block
+u2f_keys "$handle"
+u2f_record "$serial" "$handle"
+mv "$HOME/.config/Yubico/u2f_keys" "$HOME/u2f_keys"
+ln -s "$HOME/u2f_keys" "$HOME/.config/Yubico/u2f_keys"
+check_touch "touch symlink" "$touch_prefix warning: $HOME/.config/Yubico/u2f_keys is a symlink. $see_status"
+
+# no line when FIDO2 is disabled, or fido info fails
+reset_state
+info5 Enabled Disabled > "$D/info"
+run_info "touch fido disabled" --device "$serial"
+hasnt "touch fido disabled" "$touch_prefix"
+reset_state
+printf 'Error: No access to FIDO device\n' > "$D/fail_fido"
+run_info "touch fido fails" --device "$serial"
+hasnt "touch fido fails" "$touch_prefix"
+
 # --- FIDO2, ykman 4 wording
 reset_state
 info4 > "$D/info"
@@ -764,12 +949,18 @@ nopiv_path() {
   rm -rf "$dir"
   mkdir -p "$dir"
   for tool in bash cat getopt grep awk sed wc tr mkdir rm head cut sort dirname \
-      basename readlink date expr openssl yubico-piv-tool opensc-tool ykman; do
+      basename readlink date expr id openssl yubico-piv-tool opensc-tool ykman; do
     for skip in "$@"; do [ "$tool" = "$skip" ] && continue 2; done
     ln -s "$(command -v "$tool")" "$dir/$tool"
   done
   echo "$dir"
 }
+
+# f: the module but no pamu2fcfg on PATH
+reset_state
+pam_module
+path="$(nopiv_path)"
+PATH="$path" check_touch "touch off, no pamu2fcfg" "$touch_prefix off. $install_first set it up with: sca security_key fido2_login register"
 
 piv_tool_missing="yubico-piv-tool not found (install it with sca install --yubikey-support)"
 no_pcsc="no smart-card (PC/SC) interface lists this key: a Security Key series key has none; on a YubiKey 5, check that CCID is enabled and pcscd is running"
@@ -858,6 +1049,7 @@ has "no serial" "OTP is not available on this key."
 has "no serial" "PIN: not set. set one with: sca security_key fido2_init"$'\n'
 has "no serial" "list the credentials with: sca security_key fido2_credentials list (asks for the FIDO2 PIN)"
 hasnt "no serial" "--device "
+has "no serial" "sudo with a touch: sca can't tell for a key with no serial. see: sca security_key fido2_login status"
 assert_eq 0 "$(grep -c -- "--device" "$D/argv.log")" "no serial: ykman --device calls"
 assert_eq 1 "$(grep -c -- "^ykman fido info " "$D/argv.log")" "no serial: fido info calls"
 

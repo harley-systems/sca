@@ -278,6 +278,65 @@ security_key_fido2_login_status() {
   log_detailed "$command: finished"
 }
 ################################################################################
+# prints one line, for sca security_key info, saying whether sudo takes a
+# touch of a key. it only reads: no key, PIN, touch or sudo, and no stderr.
+#
+# parameters
+#   serial - the yubikey serial, or empty
+security_key_fido2_login_summary() {
+  local serial="$1"
+  local prefix="sudo with a touch:"
+  local see="see: sca security_key fido2_login status"
+  local install="install pam_u2f with: sca install --fido2, then"
+  local problem
+  problem=$(security_key_fido2_login_keys_file_problem 2>/dev/null)
+  if [ -n "$problem" ]; then
+    echo "$prefix warning: $problem. $see"
+    return 0
+  fi
+  if [ -z "$serial" ]; then
+    echo "$prefix sca can't tell for a key with no serial. $see"
+    return 0
+  fi
+  local user
+  user=$(id -un)
+  local handles
+  handles=$(security_key_fido2_login_handles \
+    "$(security_key_fido2_login_keys_file)" "$user" 2>/dev/null)
+  local registered=false
+  [ -n "$handles" ] && \
+    security_key_fido2_login_records "$user" "$handles" 2>/dev/null | \
+      awk -v s="$serial" '$1 == s { found = 1 } END { exit !found }' && \
+    registered=true
+  local module
+  module=$(security_key_fido2_login_module)
+  if [ $registered = true ]; then
+    local pam_file
+    pam_file=$(security_key_fido2_login_pam_file sudo)
+    if [ -f "$pam_file" ]; then
+      if security_key_fido2_login_has_block "$pam_file" 2>/dev/null; then
+        echo "$prefix on for this key"
+        return 0
+      fi
+      if [ -n "$(security_key_fido2_login_u2f_lines "$pam_file" 2>/dev/null)" ]; then
+        echo "$prefix registered; sudo has a pam_u2f line sca didn't add. $see"
+        return 0
+      fi
+    fi
+    local first=''
+    [ -z "$module" ] && first="$install "
+    echo "$prefix registered, not on. ${first}turn it on with: sca security_key fido2_login enable sudo"
+    return 0
+  fi
+  if [ -z "$module" ] || ! command -v pamu2fcfg >/dev/null 2>&1; then
+    echo "$prefix off. $install set it up with: sca security_key fido2_login register"
+    return 0
+  fi
+  local backup=''
+  [ -n "$handles" ] && backup=' --backup'
+  echo "$prefix off. set it up with: sca security_key fido2_login register$backup"
+}
+################################################################################
 # sca security_key fido2_login enable sudo
 security_key_fido2_login_enable() {
   local command="security_key_fido2_login enable"

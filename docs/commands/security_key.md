@@ -831,7 +831,9 @@ read with ykman:
                      slots hold a key with its fingerprint (ykman 5.6 and
                      later) and the touch policies
   FIDO2            - whether a PIN is set and its tries left. the passkeys
-                     are not listed: that needs the PIN
+                     are not listed: that needs the PIN. then whether sudo
+                     takes a touch of this key (fido2_login), read from
+                     this computer's files, with the step to set it up
   OTP              - whether slots 1 and 2 are programmed
 
 Each section names the sca command to run next where one applies, such as
@@ -924,6 +926,7 @@ FIDO2
 
 PIN: set, 8 tries left
 list the credentials with: sca security_key fido2_credentials list --device 38263298 (asks for the FIDO2 PIN)
+sudo with a touch: off. set it up with: sca security_key fido2_login register
 
 OTP
 ===
@@ -1000,7 +1003,14 @@ gpg is not used.
 - **FIDO2:** with no PIN set, it points to `sca security_key fido2_init`. A
   blocked PIN is recovered only by `sca security_key fido2_reset`, which
   deletes the passkeys. The credentials are not listed, because that needs the
-  PIN: it points to `sca security_key fido2_credentials list`.
+  PIN: it points to `sca security_key fido2_credentials list`. A last line,
+  `sudo with a touch:`, says whether sudo takes a touch of this key: `on for
+  this key`, `registered, not on` (with `sca security_key fido2_login enable
+  sudo`), or `off` (with `sca security_key fido2_login register`, and
+  `sca install --fido2` first when pam_u2f is missing). It reads only this
+  computer's files: no PIN, touch or sudo. When the mapping file is a symlink
+  or not yours, or the key has no serial, it points to
+  `sca security_key fido2_login status`.
 - **OTP:** an empty slot 2 points to `sca security_key otp_chalresp setup`.
 
 An application that is disabled is reported with the

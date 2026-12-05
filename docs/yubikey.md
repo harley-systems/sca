@@ -295,6 +295,10 @@ After the PIV slots, `sca security_key info` shows the rest of the key:
   keys are not listed, because that needs the PIN: run
   `sca security_key fido2_credentials list --device SERIAL`
   (see [Managing passkeys and resident keys](#managing-passkeys-and-resident-keys)).
+  A last line, `sudo with a touch:`, says whether sudo on this computer takes
+  a touch of this key (`on for this key`, `registered, not on` or `off`), with
+  the `sca security_key fido2_login` step to take next
+  (see [sudo with a touch](#sudo-with-a-touch)). It needs no PIN, touch or sudo.
 - **OTP:** whether slots 1 and 2 are programmed, with
   `sca security_key otp_chalresp setup` when slot 2 is empty.
 
