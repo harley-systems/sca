@@ -1,8 +1,12 @@
 #!/bin/bash
-# security_key info: after the PIV slots, which it prints as before, it shows
-# a section for the key and one each for OpenPGP, FIDO2 and OTP, read with
-# ykman info, openpgp info, fido info and otp info only, never anything that
-# takes a PIN; ykman 4, 5.0 to 5.5 and 5.6 layouts; the next-step hints; an
+# security_key info: the PIV section, with the PIN and PUK tries, the default
+# value warning, the blocked PIN and PUK hints, every slot with a key or a
+# certificate (a key-only slot, retired slots), its policies (firmware 5.3 and
+# later, none on 5.2), and the entities configured for it; PIV with no ykman,
+# or a piv info that fails. after it, a section for the key and one each for
+# OpenPGP, FIDO2 and OTP, read with ykman info, openpgp info, fido info and
+# otp info only, never anything that takes a PIN; ykman 4, 5.0 to 5.5 and 5.6
+# layouts; the next-step hints; an
 # application that is disabled, not available or can't be read; no ykman;
 # and PIV that can't be read (no PIV tools, no PC/SC key, status fails), where
 # the key is picked with ykman, a key without a serial included, and only no
@@ -11,9 +15,12 @@
 # ykman, yubico-piv-tool, opensc-tool and the gpg tools are executable shims
 # first on PATH, each logging its argv: ykman to $HOME/device/argv.log, with
 # where its stdin comes from, and gpg, gpgconf and gpg-connect-agent to
-# $HOME/device/gpg.log, which must stay empty. ykman prints the files in
-# $HOME/device: info, openpgp, fido and otp; a fail_<file> file makes that
-# call fail. ykman list and list --serials list the key, or the serials in
+# $HOME/device/gpg.log, which must stay empty; yubico-piv-tool to
+# $HOME/device/piv.log. ykman prints the files in $HOME/device: info, openpgp,
+# fido, otp, piv (piv info) and key-SLOT (piv keys info SLOT, "No key stored"
+# without one); a fail_<file> file makes that call fail. yubico-piv-tool
+# -a status lists a "Slot xx:" for each crt-xx file, with the PIN tries in
+# pin_tries, and -a read-certificate prints it. ykman list and list --serials list the key, or the serials in
 # $HOME/device/serials when there is one; with a no_serial file the key has
 # no serial (a Security Key series key, read without --device), and with a
 # no_keys file ykman lists none. with a no_pcsc file opensc-tool lists no
@@ -56,6 +63,13 @@ case "$*" in
   "openpgp info" ) f=openpgp ;;
   "fido info" ) f=fido ;;
   "otp info" ) f=otp ;;
+  "piv info" ) f=piv ;;
+  "piv keys info "[0-9a-f][0-9a-f] )
+    f=key-$4
+    if [ ! -f "$D/$f" ] && [ ! -f "$D/fail_$f" ]; then
+      echo "Error: No key stored in slot $(printf '%s' "$4" | tr 'a-f' 'A-F')." >&2
+      exit 1
+    fi ;;
   * ) echo "Error: unexpected ykman call" >&2; exit 2 ;;
 esac
 if [ -f "$D/fail_$f" ]; then
@@ -73,9 +87,11 @@ printf 'Nr.  Card  Features  Name\n'
 printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
 EOF
 
-# PIV: a certificate in slot 9c only
+# PIV: the certificates in the crt-SLOT files
 cat > "${shim_dir}/yubico-piv-tool" <<'EOF'
 #!/bin/bash
+D="$HOME/device"
+printf '%s\n' "$(printf '%q ' yubico-piv-tool "$@")" >> "$D/piv.log"
 action='' slot=''
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -85,9 +101,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$action" in
-  status ) echo "Version: 5.7.4"; exit 0 ;;
+  status )
+    printf 'Version:\t5.7.4\nSerial Number:\t%s\nCHUID:\tNo data available\nCCC:\tNo data available\n' "$(cat "$D/serial")"
+    for f in "$D"/crt-*; do
+      [ -f "$f" ] || continue
+      printf 'Slot %s:\t\n\tAlgorithm:\tECCP256\n\tSubject DN:\tCN=x\n' "${f##*/crt-}"
+    done
+    printf 'PIN tries left:\t%s\n' "$(cat "$D/pin_tries" 2>/dev/null || echo 3)"
+    exit 0 ;;
   read-certificate )
-    if [ "$slot" = 9c ]; then cat "$HOME/device/9c.pem"; exit 0; fi
+    if [ -f "$D/crt-$slot" ]; then cat "$D/crt-$slot"; exit 0; fi
     echo "Failed fetching certificate." >&2; exit 1 ;;
 esac
 exit 1
@@ -189,6 +212,54 @@ otp() {
   printf 'Slot 1: %s\nSlot 2: %s\n' "$1" "$2"
 }
 
+# ykman 5.6 piv info for firmware 5.7.4: $1 the PIN tries, $2 the PUK tries
+# ("3/3"), $3 the values still at their default ("pin puk mgmt", or ""), then
+# the slots it lists, each with a key or a certificate
+piv57() {
+  local pin="$1" puk="$2" defaults="$3"
+  shift 3
+  printf 'PIV version:              5.7.4\nPIN tries remaining:      %s\n' "$pin"
+  printf 'PUK tries remaining:      %s\nManagement key algorithm: AES192\n' "$puk"
+  [[ " $defaults " == *" pin "* ]] && echo "WARNING: Using default PIN!"
+  if [ "${puk%%/*}" = 0 ]; then
+    echo "PUK is blocked"
+  elif [[ " $defaults " == *" puk "* ]]; then
+    echo "WARNING: Using default PUK!"
+  fi
+  [[ " $defaults " == *" mgmt "* ]] && echo "WARNING: Using default Management key!"
+  printf 'CHUID: No data available\nCCC:   No data available\n'
+  local slot
+  for slot in "$@"; do
+    printf 'Slot %s (SLOT):\n  Private key type: ECCP256\n\n' "$(printf '%s' "$slot" | tr 'a-f' 'A-F')"
+  done
+}
+
+# ykman 5.6 piv info for firmware 5.2.7: no PUK tries, no default warnings,
+# and only the slots with a certificate; $1 the PIN tries, then the slots
+piv52() {
+  printf 'PIV version:              5.2.7\nPIN tries remaining:      %s\n' "$1"
+  printf 'Management key algorithm: TDES\nCHUID: No data available\nCCC:   No data available\n'
+  shift
+  local slot
+  for slot in "$@"; do
+    printf 'Slot %s (SLOT):\n  Private key type: EMPTY\n\n' "$(printf '%s' "$slot" | tr 'a-f' 'A-F')"
+  done
+}
+
+# ykman piv keys info: $1 the slot, $2 the algorithm, $3 the PIN policy, $4
+# the touch policy, as ykman names them
+keyinfo() {
+  printf 'Key slot:               %s (SLOT)\nAlgorithm:              %s\n' "$(printf '%s' "$1" | tr 'a-f' 'A-F')" "$2"
+  printf 'Origin:                 GENERATED\nPIN required for use:   %s\nTouch required for use: %s\n' "$3" "$4"
+}
+
+# a self-signed certificate for the slot, with the common name given
+crt() {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -keyout "$D/key.pem" -out "$D/crt-$1" -subj "/CN=$2" -days 30 2>/dev/null \
+    || fail "making the $1 certificate"
+}
+
 # a key with every application on, ykman 5.6, keys on the card, a FIDO2 PIN
 # and both OTP slots programmed
 reset_state() {
@@ -197,41 +268,66 @@ reset_state() {
   echo "$serial" > "$D/serial"
   : > "$D/argv.log"
   : > "$D/gpg.log"
+  : > "$D/piv.log"
   sca config create all >/dev/null 2>&1 || fail "config create all"
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-    -keyout "$D/9c.key" -out "$D/9c.pem" -subj "/CN=Test SubCA" -days 30 2>/dev/null \
-    || fail "making the 9c certificate"
+  crt 9c "Test SubCA"
+  piv57 3/3 3/3 "pin puk mgmt" 9c > "$D/piv"
+  keyinfo 9c ECCP256 ONCE NEVER > "$D/key-9c"
   info5 > "$D/info"
   openpgp56 3 0 3 sig dec aut > "$D/openpgp"
   fido5 "8 attempt(s) remaining" > "$D/fido"
   otp programmed programmed > "$D/otp"
 }
 
-# the PIV part, as security_key info printed it before the new sections
-piv_part() {
+# the subject, expiry and algorithm lines of the certificate in a slot, as
+# security_key info has always printed them
+cert_lines() {
   local expires
-  expires="$(openssl x509 -noout -enddate -in "$D/9c.pem" | sed 's/notAfter=//')"
-  printf 'YubiKey PIV Slot Information\n============================\n\n'
-  printf 'Slot 9c (Digital Signature):\n  Subject:   Test SubCA\n'
-  printf '  Expires:   %s\n  Algorithm: id-ecPublicKey\n\n' "$expires"
-  printf "Note: Use 'sca security_key verify <entity>' to test if private keys are present.\n"
+  expires="$(openssl x509 -noout -enddate -in "$D/crt-$1" | sed 's/notAfter=//')"
+  printf '  Subject:   %s\n  Expires:   %s\n  Algorithm: id-ecPublicKey' "$2" "$expires"
 }
 
-# every check that holds in each case: exit 0, the PIV part unchanged and
-# first, only the read-only ykman calls with stdin closed, no gpg tool
+piv_head=$'YubiKey PIV Slot Information\n============================\n\n'
+
+# the PIV part of the default key: factory PIN, PUK and management key, a
+# certificate and a key in 9c, which is the subca's slot
+piv_part() {
+  printf 'YubiKey PIV Slot Information\n============================\n\n'
+  printf 'PIN tries left: 3 of 3\nPUK tries left: 3 of 3\n'
+  printf 'the PIN, PUK and management key are still the factory defaults: set them with sca security_key init --device %s subca\n\n' "$serial"
+  printf 'Slot 9c (Digital Signature) - subca:\n%s\n' "$(cert_lines 9c "Test SubCA")"
+  printf '  Key:       present, ECCP256\n  Policies:  PIN once, touch never'
+}
+
+# the PIV calls that read and change nothing: ykman piv info and piv keys info
+# with --device and stdin closed, yubico-piv-tool -a status and
+# -a read-certificate with --reader. $1 names the case
+check_piv_calls() {
+  local bad
+  bad="$(grep -E "^ykman .*piv" "$D/argv.log" | \
+    grep -vE "^ykman --device ${serial} piv (info|keys info [0-9a-f]{2})  < /dev/null$")"
+  [ -z "$bad" ] || fail "$1: ykman piv calls other than the read-only ones: '$bad'"
+  bad="$(grep -vE "^yubico-piv-tool --reader .* -a (status|read-certificate -s [0-9a-f]{2}) $" "$D/piv.log")"
+  [ -z "$bad" ] || fail "$1: yubico-piv-tool calls other than the read-only ones: '$bad'"
+}
+
+# every check that holds in each case: exit 0, only the read-only ykman calls
+# with stdin closed, no gpg tool. with no piv_expected, the PIV part is the
+# default one, and first
 run_info() {
   local label="$1"
   shift
   output="$(sca security_key info "$@" 2>&1)"
   assert_eq 0 "$?" "$label: exit code"
   local piv
-  piv="$(piv_part)"
-  [ "${output:0:${#piv}}" = "$piv" ] || fail "$label: the PIV part changed: '$output'"
+  piv="${piv_expected:-$(piv_part)}"
+  [ "${output:0:${#piv}}" = "$piv" ] || fail "$label: the PIV part: expected '$piv', got '$output'"
   local bad
   # security_key_id reads the serial with ykman --reader READER info
-  bad="$(grep -vE "^ykman --reader .* info  < |^ykman --device ${serial} (info|openpgp info|fido info|otp info)  < /dev/null$|^ykman list (--serials )? < /dev/null$" "$D/argv.log")"
+  bad="$(grep -vE "^ykman --reader .* info  < |^ykman --device ${serial} (info|openpgp info|fido info|otp info|piv info|piv keys info [0-9a-f]{2})  < /dev/null$|^ykman list (--serials )? < /dev/null$" "$D/argv.log")"
   [ -z "$bad" ] || fail "$label: ykman calls other than the read-only ones, or with stdin open: '$bad'"
   [ ! -s "$D/gpg.log" ] || fail "$label: gpg tools called: '$(cat "$D/gpg.log")'"
+  check_piv_calls "$label"
 }
 
 # a slot line of the OpenPGP section
@@ -256,7 +352,7 @@ reset_state
 run_info "5.6" --device "$serial"
 headings="$(printf '%s\n' "$output" | awk 'prev != "" && /^=+$/ && length($0) == length(prev) { print prev } { prev = $0 }')"
 assert_eq "$(printf 'YubiKey PIV Slot Information\nYubiKey %s\nOpenPGP\nFIDO2\nOTP' "$serial")" "$headings" "5.6: headings"
-has "5.6" "present."$'\n\n'"YubiKey $serial"$'\n'"================"$'\n\n'"Model:    YubiKey 5 NFC"
+has "5.6" "touch never"$'\n\n'"YubiKey $serial"$'\n'"================"$'\n\n'"Model:    YubiKey 5 NFC"
 has "5.6" "Firmware: 5.7.4"
 has "5.6" "  OTP:          enabled"
 has "5.6" "  OpenPGP:      enabled"
@@ -286,6 +382,173 @@ reset_state
 run_info "no --device"
 has "no --device" "YubiKey $serial"
 has "no --device" "PIN: set, 8 tries left"
+
+# --- PIV: the read-only calls, one piv info and one piv keys info per slot
+assert_eq 1 "$(calls "piv info")" "piv: piv info calls"
+assert_eq 1 "$(calls "piv keys info 9c")" "piv: piv keys info 9c calls"
+assert_eq 1 "$(calls "piv keys info")" "piv: piv keys info calls"
+assert_eq 1 "$(grep -c -- "-a status" "$D/piv.log")" "piv: status calls"
+
+# --- PIV: tries left, values no longer the defaults: no hint
+reset_state
+piv57 2/3 3/3 "" 9c > "$D/piv"
+piv_expected="${piv_head}PIN tries left: 2 of 3
+PUK tries left: 3 of 3
+
+Slot 9c" run_info "piv tries" --device "$serial"
+hasnt "piv tries" "factory default"
+hasnt "piv tries" "unblock_pin"
+hasnt "piv tries" "security_key reset"
+
+# --- PIV: only the PIN is still the default
+reset_state
+piv57 3/3 3/3 "pin" 9c > "$D/piv"
+piv_expected="${piv_head}PIN tries left: 3 of 3
+PUK tries left: 3 of 3
+the PIN is still the factory default: set it with sca security_key init --device $serial subca
+
+Slot 9c" run_info "piv default pin" --device "$serial"
+hasnt "piv default pin" "PUK and"
+
+# --- PIV: the PUK and the management key are still the defaults
+reset_state
+piv57 3/3 3/3 "puk mgmt" 9c > "$D/piv"
+piv_expected="$piv_head" run_info "piv default puk" --device "$serial"
+has "piv default puk" "the PUK and management key are still the factory defaults: set them with sca security_key init --device $serial subca"
+
+# --- PIV: the PIN blocked, the PUK not: unblock_pin
+reset_state
+piv57 0/3 3/3 "" 9c > "$D/piv"
+piv_expected="${piv_head}PIN tries left: blocked
+PUK tries left: 3 of 3
+the PIN is blocked: unblock it with the PUK: sca security_key unblock_pin --device $serial subca
+
+Slot 9c" run_info "piv pin blocked" --device "$serial"
+hasnt "piv pin blocked" "security_key reset"
+
+# --- PIV: the PIN and the PUK blocked: reset
+reset_state
+piv57 0/3 0/3 "" 9c > "$D/piv"
+piv_expected="$piv_head" run_info "piv pin and puk blocked" --device "$serial"
+has "piv pin and puk blocked" "PIN tries left: blocked"$'\n'"PUK tries left: blocked"$'\n'
+has "piv pin and puk blocked" "the PIN and the PUK are blocked: only a PIV reset recovers the key, and it erases every PIV key and certificate on it: sca security_key reset --device $serial subca"
+hasnt "piv pin and puk blocked" "unblock_pin"
+
+# --- PIV: the PUK blocked alone: reset, should the PIN be blocked too
+reset_state
+piv57 3/3 0/3 "" 9c > "$D/piv"
+piv_expected="$piv_head" run_info "piv puk blocked" --device "$serial"
+has "piv puk blocked" "the PUK is blocked: if the PIN gets blocked too, only a PIV reset recovers the key, and it erases every PIV key and certificate on it: sca security_key reset --device $serial subca"
+hasnt "piv puk blocked" "unblock_pin"
+
+# --- PIV: a certificate in retired slot 83, the ca's, and a key without a
+# certificate in slot 95, with their policies; two entities: <entity>
+reset_state
+echo "export ca_pkcs11_id=06" >> "$HOME/.sca/config/sca.config"
+crt 83 "Test CA"
+piv57 3/3 3/3 "pin puk mgmt" 9c 83 95 > "$D/piv"
+keyinfo 83 RSA2048 ALWAYS CACHED > "$D/key-83"
+keyinfo 95 ECCP384 NEVER NEVER > "$D/key-95"
+piv_expected="${piv_head}PIN tries left: 3 of 3
+PUK tries left: 3 of 3
+the PIN, PUK and management key are still the factory defaults: set them with sca security_key init --device $serial <entity>
+
+Slot 9c (Digital Signature) - subca:
+$(cert_lines 9c "Test SubCA")
+  Key:       present, ECCP256
+  Policies:  PIN once, touch never
+
+Slot 83 (Retired Key 2) - ca:
+$(cert_lines 83 "Test CA")
+  Key:       present, RSA2048
+  Policies:  PIN always, touch cached
+
+Slot 95 (Retired Key 20):
+  Certificate: none
+  Key:       present, ECCP384
+  Policies:  PIN never, touch never
+
+YubiKey $serial" run_info "piv retired and key-only" --device "$serial"
+assert_eq 3 "$(calls "piv keys info")" "piv retired and key-only: piv keys info calls"
+
+# --- PIV: a certificate with no key; a slot ykman lists that piv keys info
+# can't read
+reset_state
+crt 9a "Test Auth"
+piv57 3/3 3/3 "" 9a 9c > "$D/piv"
+printf 'Error: Failed to read metadata\n' > "$D/fail_key-9c"
+piv_expected="$piv_head" run_info "piv no key" --device "$serial"
+has "piv no key" "Slot 9a (PIV Authentication):"$'\n'"$(cert_lines 9a "Test Auth")"$'\n'"  Key:       none"$'\n\n'
+has "piv no key" "  Key:       (could not read: Error: Failed to read metadata)"$'\n\n'"YubiKey"
+
+# --- PIV: two entities on one slot, and one configured for another key
+reset_state
+{
+  echo "export user_use_security_key=true"
+  echo "export user_pkcs11_id=02"
+  echo "export host_use_security_key=true"
+  echo "export host_security_key_id=1111111"
+  echo "export host_pkcs11_id=02"
+} >> "$HOME/.sca/config/sca.config"
+piv_expected="$piv_head" run_info "piv two entities" --device "$serial"
+has "piv two entities" "Slot 9c (Digital Signature) - subca, user:"
+has "piv two entities" "sca security_key init --device $serial <entity>"
+hasnt "piv two entities" "host"
+
+# --- PIV: nothing in the slots
+reset_state
+rm "$D/crt-9c" "$D/key-9c"
+piv57 3/3 3/3 "pin puk mgmt" > "$D/piv"
+piv_expected="${piv_head}PIN tries left: 3 of 3
+PUK tries left: 3 of 3
+the PIN, PUK and management key are still the factory defaults: set them with sca security_key init --device $serial <entity>
+
+No keys or certificates in the PIV slots.
+
+YubiKey $serial" run_info "piv empty" --device "$serial"
+assert_eq 0 "$(calls "piv keys info")" "piv empty: piv keys info calls"
+
+# --- PIV on firmware 5.2: no PUK tries, no policies, no piv keys info
+reset_state
+crt 82 "Test CA"
+piv52 3 9c 82 > "$D/piv"
+piv_expected="${piv_head}PIN tries left: 3
+PUK tries left: (not reported by this firmware)
+
+Slot 9c (Digital Signature) - subca:
+$(cert_lines 9c "Test SubCA")
+  Key:       (not reported by this firmware)
+  Policies:  (not reported by this firmware)
+
+Slot 82 (Retired Key 1) - ca:
+$(cert_lines 82 "Test CA")
+  Key:       (not reported by this firmware)
+  Policies:  (not reported by this firmware)
+
+YubiKey $serial" run_info "piv 5.2" --device "$serial"
+assert_eq 0 "$(calls "piv keys info")" "piv 5.2: piv keys info calls"
+
+# --- PIV on firmware 5.2, the PIN blocked: unblock_pin (the PUK isn't known)
+reset_state
+piv52 0 9c > "$D/piv"
+piv_expected="$piv_head" run_info "piv 5.2 pin blocked" --device "$serial"
+has "piv 5.2 pin blocked" "PIN tries left: blocked"
+has "piv 5.2 pin blocked" "sca security_key unblock_pin --device $serial subca"
+
+# --- PIV: piv info fails: said so, then what yubico-piv-tool reads
+reset_state
+printf 'Error: Failed to connect to the PIV application\n' > "$D/fail_piv"
+echo 2 > "$D/pin_tries"
+piv_expected="${piv_head}PIV details: could not read: Error: Failed to connect to the PIV application
+PIN tries left: 2
+
+Slot 9c (Digital Signature) - subca:
+$(cert_lines 9c "Test SubCA")
+
+YubiKey $serial" run_info "piv info fails" --device "$serial"
+assert_eq 0 "$(calls "piv keys info")" "piv info fails: piv keys info calls"
+hasnt "piv info fails" "need ykman"
+has "piv info fails" "PIN: set, 8 tries left"
 
 # --- ykman 5.6, no key on the card: empty slots and the openpgp_init hint
 reset_state
@@ -450,8 +713,10 @@ has "serial not a number" "the key's serial could not be read with ykman (got 'a
 hasnt "serial not a number" "OpenPGP"$'\n'"======="
 assert_eq 0 "$(grep -c -- "--device" "$D/argv.log")" "serial not a number: ykman --device calls"
 
-# --- no ykman: one line instead of the four sections, the PIV part as before
+# --- no ykman: the PIN tries and the certificates yubico-piv-tool reads, one
+# line naming what needs ykman, and one line instead of the four sections
 reset_state
+crt 83 "Test CA"
 noykman_path="$HOME/bin-noykman"
 mkdir -p "$noykman_path"
 for tool in bash cat getopt grep awk sed wc tr mkdir rm head cut sort dirname \
@@ -460,9 +725,15 @@ for tool in bash cat getopt grep awk sed wc tr mkdir rm head cut sort dirname \
 done
 output="$(PATH="$noykman_path" sca security_key info 2>&1)"
 assert_eq 0 "$?" "no ykman: exit code"
-assert_eq "$(piv_part)"$'\n\n'"ykman not found: install it with sca install --yubikey-support to see the key's OpenPGP, FIDO2 and OTP applications." \
-  "$output" "no ykman: output"
+expected="$(printf 'YubiKey PIV Slot Information\n============================\n\n'
+  printf 'PIN tries left: 3\n'
+  printf 'PUK tries, default warnings, key-only slots and policies need ykman: install it with sca install --yubikey-support\n\n'
+  printf 'Slot 9c (Digital Signature) - subca:\n%s\n\n' "$(cert_lines 9c "Test SubCA")"
+  printf 'Slot 83 (Retired Key 2):\n%s\n\n' "$(cert_lines 83 "Test CA")"
+  printf "ykman not found: install it with sca install --yubikey-support to see the key's OpenPGP, FIDO2 and OTP applications.")"
+assert_eq "$expected" "$output" "no ykman: output"
 assert_eq "" "$(cat "$D/argv.log")" "no ykman: ykman calls"
+check_piv_calls "no ykman"
 
 # every check that holds when PIV can't be read but ykman sees the key: exit
 # 0, nothing on stderr, the PIV heading with the reason and no Note line, then

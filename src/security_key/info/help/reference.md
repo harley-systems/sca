@@ -3,17 +3,27 @@
 YubiKey PIV Slot Information
 ============================
 
-Slot 9c (Digital Signature):
+PIN tries left: 3 of 3
+PUK tries left: 3 of 3
+
+Slot 9c (Digital Signature) - subca:
   Subject:   MyCompany SubCA - admin
   Expires:   Jan 21 19:16:13 2036 GMT
   Algorithm: rsaEncryption
+  Key:       present, RSA2048
+  Policies:  PIN once, touch always
 
-Slot 82 (Retired Key 1 (CA)):
+Slot 82 (Retired Key 1) - ca:
   Subject:   MyCompany CA
   Expires:   Jan 21 19:44:49 2036 GMT
   Algorithm: rsaEncryption
+  Key:       present, RSA4096
+  Policies:  PIN once, touch always
 
-Note: Use 'sca security_key verify <entity>' to test if private keys are present.
+Slot 95 (Retired Key 20):
+  Certificate: none
+  Key:       present, ECCP256
+  Policies:  PIN never, touch never
 
 YubiKey 38263298
 ================
@@ -54,8 +64,36 @@ Slot 2: empty
 set up challenge-response in slot 2 with: sca security_key otp_chalresp setup --device 38263298
 ```
 
-The PIV part comes first and is unchanged, so scripts that read it keep
-working.
+The PIV part comes first. It reads the key with `ykman --device SERIAL piv
+info` and `piv keys info SLOT`, and with `yubico-piv-tool -a status` and
+`-a read-certificate`, all of which need no PIN and spend no try.
+
+- **Tries and hints:** `PIN tries left:` and `PUK tries left:` show
+  `N of M`, or `blocked`. A PIN, PUK or management key still at its factory
+  default is named, with `sca security_key init`. A blocked PIN points to
+  `sca security_key unblock_pin`; a blocked PUK to `sca security_key reset`,
+  which erases every PIV key and certificate. The commands name the entity
+  when one entity is configured for the key's slots, else `<entity>`.
+- **Slots:** every slot of 9a, 9c, 9d, 9e and 82 to 95 that holds a key or a
+  certificate, `Slot 82 (Retired Key 1)` to `Slot 95 (Retired Key 20)` for
+  the retired ones. The header ends with ` - <entity>` for each sca entity
+  that uses a YubiKey, is configured for this key (or for none), and whose
+  `pkcs11_id` maps to the slot, such as `- ca, user`. A slot without a
+  certificate says `Certificate: none`; a key that is absent, `Key: none`.
+  An empty PIV application says `No keys or certificates in the PIV slots.`
+- **Policies:** from firmware 5.3 on, `Key:` and `Policies:` come from
+  `ykman piv keys info`. On older firmware, which doesn't report them, both
+  say `(not reported by this firmware)`, and the PUK tries too.
+- **Without ykman,** or when `ykman piv info` fails (a
+  `PIV details: could not read:` line says why), only the PIN tries and the
+  slots with a certificate are shown.
+
+The `Subject:`, `Expires:` and `Algorithm:` lines of a slot with a
+certificate keep their format, so scripts that read them keep working. What
+changed in the PIV part: the summary lines before the slots, the
+` - <entity>` suffix on a slot header, slot 82 named `Retired Key 1` (no
+longer `Retired Key 1 (CA)`), the `Key:` and `Policies:` lines, and the
+`Note: Use 'sca security_key verify <entity>'...` line, which is gone.
 
 When PIV can't be read, the PIV section gives the reason in a
 `PIV: not read:` line instead of the slots, and the other sections follow as

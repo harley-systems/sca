@@ -14,6 +14,7 @@ piv_reset.sh                # resets PIV when it ends
 piv_init_backup.sh          # resets PIV when it ends
 piv_change_pin.sh           # resets PIV when it ends
 piv_unblock_pin_backup.sh   # resets PIV when it ends
+piv_info.sh                 # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
 sign_device.sh
