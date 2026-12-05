@@ -44,12 +44,14 @@ timeout() {
   echo "$*" >> "$HOME/probe.log"
   [ -z "${PROBE_FAIL:-}" ]
 }
-# apt's proxy setting: APT_PROXY when set, else only a per-host proxy the probe
-# must not read. a real apt-config with a proxy would change every probe target
+# apt's proxy setting: APT_PROXY (under the key APT_PROXY_KEY) when set, else
+# only a per-host proxy the probe must not read. a real apt-config with a proxy
+# would change every probe target
 apt-config() {
   echo "$*" >> "$HOME/apt-config.log"
   echo 'Acquire::http::Proxy::mirror.example "DIRECT";'
-  [ -n "${APT_PROXY:-}" ] && echo "Acquire::http::Proxy \"${APT_PROXY}\";"
+  [ -n "${APT_PROXY:-}" ] \
+    && echo "${APT_PROXY_KEY:-Acquire::http::Proxy} \"${APT_PROXY}\";"
   return 0
 }
 export -f dpkg-query apt-get apt-add-repository apt-config sudo uname timeout
@@ -559,6 +561,12 @@ done
 reset_home
 APT_PROXY=http://u:secret@aptproxy.example:3142/ sca install -n > /dev/null 2>&1
 assert_eq "aptproxy.example/3142" "$(probed_target)" "apt's proxy is probed"
+for apt_proxy_key in Acquire::http::proxy ACQUIRE::HTTP::PROXY; do
+  reset_home
+  APT_PROXY_KEY="${apt_proxy_key}" APT_PROXY=http://aptproxy.example:3142 \
+    sca install -n > /dev/null 2>&1
+  assert_eq "aptproxy.example/3142" "$(probed_target)" "apt's proxy as ${apt_proxy_key} is probed"
+done
 reset_home
 output="$(APT_PROXY=http://u:secret@aptproxy.example:3142/ PROBE_FAIL=1 sca -d install 2>&1)"
 [[ "${output}" == *"could not connect to aptproxy.example:3142 (the proxy in apt's Acquire::http::Proxy) within 3 seconds"* ]] \

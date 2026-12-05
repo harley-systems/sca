@@ -320,8 +320,13 @@ install_probe_target() {
     return
   fi
   if [ "$package_manager" = apt ] && command -v apt-config > /dev/null; then
-    value="$(apt-config dump 2> /dev/null \
-      | sed -n 's/^Acquire::http::Proxy "\(.*\)";$/\1/p' | head -n 1)"
+    # apt's keys are case-insensitive and dump keeps the case they were written
+    # in (Acquire::http::proxy is common); per-host ::Proxy::<host> don't match
+    value="$(apt-config dump 2> /dev/null | awk '
+      tolower($1) == "acquire::http::proxy" {
+        sub(/^[^[:space:]]+[[:space:]]+/, ""); sub(/;[[:space:]]*$/, "")
+        gsub(/^"|"$/, ""); print; exit
+      }')"
     if [ -n "$value" ] && [ "$value" != DIRECT ]; then
       target="$(install_url_host_port "$value")"
       [ -n "$target" ] && { echo "${target} apt's Acquire::http::Proxy"; return; }
