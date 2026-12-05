@@ -199,6 +199,25 @@ appliance_root_medium() {
     * ) echo "mmc-$(printf '%s' "$appliance_root_mmc_type" | tr '[:upper:]' '[:lower:]')" ;;
   esac
 }
+# the root medium, when it is one of the profile's probe_skip_roots: on that
+# medium the platform's boot probe does not apply (a ROCK64 whose root is on
+# its eMMC boots U-Boot from the eMMC, and needs none in SPI). prints the
+# medium, or returns 1 so that the probe runs: when the profile lists none,
+# the root cannot be read, or its medium is not listed (mmc-unknown included)
+#
+# parameters
+#   platform - the platform name
+appliance_probe_skipped() {
+  local platform=$1
+  local skip_roots=$(appliance_profile_get "$platform" probe_skip_roots)
+  [ -z "$skip_roots" ] && return 1
+  appliance_gather_root || return 1
+  local medium=$(appliance_root_medium)
+  if [ -z "$medium" ] || [[ " ${skip_roots} " != *" ${medium} "* ]]; then
+    return 1
+  fi
+  echo "$medium"
+}
 # every rtc, one per line: "<rtcN> <name> hctosys=<0|1> time=<HH:MM:SS>".
 # time=unreadable when the rtc holds no valid time: rtc-ds1307 refuses to
 # read a DS3231 whose oscillator stopped (no cell, or never set) until the
