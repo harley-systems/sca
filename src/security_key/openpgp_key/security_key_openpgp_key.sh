@@ -1162,6 +1162,7 @@ security_key_openpgp_key_extend() {
   file="$backup_dir/public-$(date -u +%Y%m%dT%H%M%SZ).asc"
   [ -e "$file" ] && error "$command: '$file' already exists and is never "\
 "overwritten. nothing was changed. wait a second and retry." 1
+  security_key_openpgp_key_check_passphrase "$command" "$fingerprint" "${secret_opts[@]}"
 
   log_detailed "security_key_openpgp_key_extend: gpg --quick-set-expire $fingerprint $expire ${targets[*]}"
   gpg --batch "${secret_opts[@]}" --quick-set-expire "$fingerprint" "$expire" "${targets[@]}" || \
@@ -1361,6 +1362,7 @@ security_key_openpgp_key_rotate() {
 "nothing was changed." 1
     fi
   fi
+  security_key_openpgp_key_check_passphrase "$command" "$fingerprint" "${secret_opts[@]}"
 
   # 1: revoke. the keyring is read back, since a failure can come after save
   local revoked=() added=() written=() fpr
@@ -1993,6 +1995,28 @@ security_key_openpgp_key_read_secret() {
   [[ "$__content" == *$'\n'* ]] && error "security_key_openpgp_key: $3 '$2' "\
 "has more than one line. put only the secret in it." 1
   [ -z "$1" ] || printf -v "$1" '%s' "$__content"
+}
+################################################################################
+# checks that the secret of the master key can be unlocked, or exits, before
+# the keyring changes: gpg-agent must unlock a key to export it, and the
+# export goes to /dev/null. without it, rotate relies on gpg failing the first
+# revocation signature in --edit-key after a wrong passphrase, and a run on
+# GnuPG 2.2 was reported to go on and change the keyring (it couldn't be
+# reproduced with Debian 12's 2.2.40 or Ubuntu 22.04's 2.2.27). this holds on
+# every version. without --passphrase-file pinentry asks here, and gpg-agent's
+# cache answers the steps after it
+#
+# parameters
+#   command     - the command it is checked for, for the error message
+#   fingerprint - the master key
+#   gpg_opt...  - the options that give gpg the passphrase, or none
+security_key_openpgp_key_check_passphrase() {
+  local command="$1" fingerprint="$2"
+  shift 2
+  log_detailed "security_key_openpgp_key_check_passphrase: unlocking the master key of $fingerprint"
+  gpg --batch "$@" --armor --export-secret-keys "$fingerprint" >/dev/null || \
+    error "$command: gpg could not unlock the master key of $fingerprint (see "\
+"its message above; a wrong passphrase?). nothing was changed." 1
 }
 ################################################################################
 # checks a subkey expiry as gpg --quick-add-key and --quick-set-expire take
