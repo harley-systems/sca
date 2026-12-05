@@ -36,6 +36,20 @@ security_key_upload() {
     error "security_key_upload: invalid value supplied for entity. use sca "\
 "security_key upload -h for help." 1
 
+  # a pin or touch policy that yubico-piv-tool would refuse on import-key (a
+  # hand edit, or an older sca) is named before the key is waited for
+  if [ "$document" = key ] && \
+    [ "$(eval echo \$${entity}_security_key_type)" = yubikey ]; then
+    local policy_setting policy_value allowed
+    for policy_setting in yubikey_pin_policy yubikey_touch_policy; do
+      policy_value=$(eval echo \$${entity}_${policy_setting})
+      allowed=$(common_yubikey_policy_check "$policy_setting" "$policy_value") || \
+        error "security_key_upload: ${entity}_${policy_setting} is '${policy_value}' in "\
+"sca.config; allowed values are ${allowed}. fix it with: sca config set "\
+"${entity} ${policy_setting} <value>" 1
+    done
+  fi
+
   # the key is waited for once, and then named on every yubico-piv-tool call:
   # left to itself, yubico-piv-tool uses the first reader it finds, which with
   # more than one key attached need not be the one just waited for.

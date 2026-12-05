@@ -253,9 +253,12 @@ the command. An image already in ~/.sca/downloads/ under that name, from an
 earlier run or put there by hand, is used without any download. The packages
 are downloaded for arm64 from ports.ubuntu.com, and sca, its configuration and
 the packages are copied into the root file system of the image, which also
-gets the appliance settings of docs/air-gapped-appliance.md: the fake-hwclock
-units masked, the journal kept on disk, armbian-ramlog disabled and the RTC
-kept in UTC (/etc/adjtime), so the time zone is only a display setting. The sca image is written next to the
+gets the appliance settings of docs/air-gapped-appliance.md: the DS3231 rtc
+brought up as its platform profile says (I2C0 and the overlay that makes it
+rtc0, compiled here with dtc), the fake-hwclock units masked, the journal kept
+on disk, armbian-ramlog disabled and the RTC kept in UTC (/etc/adjtime), so the
+time zone is only a display setting. After the first boot, the clock must be
+set once and sca appliance verify must pass. The sca image is written next to the
 armbian image as <armbian image>.sca.img, so its name carries the armbian
 build it was made from, for example
 Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img.
@@ -316,8 +319,12 @@ image boots from a microSD card as written; booting it from a USB stick needs
 U-Boot in the board's SPI flash first, see
 [USB Boot on ARM](../usb-boot-on-arm.md). The image also gets the appliance
 settings of [the air-gapped appliance](../air-gapped-appliance.md):
+the DS3231 RTC brought up as the `rock64` platform profile says (I2C0 enabled,
+and the overlay that makes it `rtc0`, compiled on the build host with `dtc`),
 `fake-hwclock` masked, a persistent journal, `armbian-ramlog` disabled and the
 RTC kept in UTC.
+After the first boot, set the clock once and run `sudo sca appliance verify`:
+see [Required setup steps](../air-gapped-appliance.md#required-setup-steps-set-the-clock-once-then-verify).
 `--test-image` and `--include-apt-mirror` are not supported with it.
 
 ```bash

@@ -59,7 +59,7 @@ sca install --usb-stick-tools --yubikey-support
 - `opensc`, `pcscd`, `libccid` - Smart card support
 - `libengine-pkcs11-openssl`, `pkcs11-provider` - PKCS#11 OpenSSL engine and provider
 - `yubico-piv-tool`, `ykcs11`, `yubikey-manager`, `gnupg`, `scdaemon` - YubiKey tools (with `-y`), from the Ubuntu archive
-- `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils` - USB image creation and testing (with `-u`, x86_64 hosts only; skipped elsewhere)
+- `xorriso`, `squashfs-tools`, `apt-mirror`, `qemu-system-x86`, `qemu-utils`, `device-tree-compiler` - USB image creation and testing, and the RTC overlay of an ARM board's image (with `-u`, x86_64 hosts only; skipped elsewhere)
 
 On Fedora the same groups are `openssl openssh-clients`,
 `openssl-pkcs11 pcsc-lite pcsc-lite-ccid opensc pkcs11-provider`,

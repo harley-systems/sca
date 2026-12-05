@@ -19,8 +19,8 @@ comments. Values that are regular expressions are POSIX EREs (`grep -E`).
 | `irreversible` | info (init, later) | `yes` if the boot preparation cannot be undone (a Pi 3's OTP bit) |
 | `base_image`, `base_image_check` | info (init, later) | the OS image and how its authenticity is checked. `base_image_check` names only a check somebody has actually performed; otherwise it says `none` or marks the route `(unverified)` |
 | `boot_prep` | verify, info (init, later) | how the platform is made to boot from USB: `none` (boots USB out of the box; verify then shows the boot row as `n/a`), `uboot-spi`, `rpi-eeprom` or `rpi-otp` |
-| `rtc` | info (init, later) | the battery-backed clock: `builtin` (a PC's CMOS clock) or `i2c-ds3231` |
-| `rtc_method`, `i2c_bus` | info (init, later) | for `rtc=i2c-ds3231`: how the RTC is enabled, and the I2C bus of header pins 3/5 |
+| `rtc` | info, init sca_usb_stick | the battery-backed clock: `builtin` (a PC's CMOS clock) or `i2c-ds3231`. `sca init sca_usb_stick --board <platform>` brings up an `i2c-ds3231` in the image |
+| `rtc_method`, `i2c_bus` | info, init sca_usb_stick | for `rtc=i2c-ds3231`: how the RTC is enabled, and the I2C bus of header pins 3/5. The one method is `dt_overlay_aliases`: the build enables the bus's Armbian overlay (`i2c-0` → `overlays=i2c0`) and installs sca's overlay that makes the DS3231 `rtc0` (`user_overlays=ds3231`). The build fails on any other method, rather than ship an image without the bring-up |
 | `root_transports` | verify | space-separated `lsblk` TRAN values the root disk may have |
 | `rtc_name` | verify | ERE for `/sys/class/rtc/rtc0/name` |
 | `first_boot` | verify, info | `armbian` if the image has Armbian's first-login wizard: verify's `firstboot` row then fails while `/root/.not_logged_in_yet` is there or root's password is still the expired initial one. Leave it out, or `none`, on other images: the row is then `n/a` |

@@ -132,9 +132,18 @@ root_hash='$y$j9T$c2NhdGVzdHNhbHQ$9ZbqJ3Xz4yM0b6p1oQe8nVfS2tLdWcKuR7hAiGxE5s1'
 set_rtc_time() {
   echo $(($(cat "$stub_state/now_epoch") + $1)) > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc0/since_epoch"
 }
+# set_rtc RTC NAME HCTOSYS [TIME] - an rtc. TIME is what its time attribute
+# reads, 12:23:29 by default; 'unreadable' leaves it out, as the kernel fails
+# the read of a DS3231 that holds no valid time
 set_rtc() {
   echo "$2" > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/name"
   echo "$3" > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/hctosys"
+  rm -f "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/time"
+  [ "${4:-12:23:29}" = unreadable ] || echo "${4:-12:23:29}" > "${SCA_APPLIANCE_ROOT}/sys/class/rtc/$1/time"
+}
+# rtc_detail - the detail of the rtc row of the last verify output
+rtc_detail() {
+  grep '^  rtc ' "${HOME}/out"
 }
 
 # row LABEL - the status of a row of the last verify output
@@ -183,18 +192,48 @@ setup_rock64
 echo /dev/mmcblk1p1 > "$stub_state/root_source"
 expect_fail root
 
-# the PMIC holds rtc0, the DS3231 is ignored
+# the rtc row fails on an image built without the bring-up, naming the remedy
+# of each state, and lists every rtc where the overlay or the bus is the cause.
+# the PMIC holds rtc0, the DS3231 is ignored: the alias overlay is missing
 setup_rock64
 set_rtc rtc0 'rk808-rtc' 1
 set_rtc rtc1 'rtc-ds1307 0-0068' 0
 expect_fail rtc
-grep -q 'rtc1 rtc-ds1307 0-0068 hctosys=0' "${HOME}/out" \
+grep -q 'rtc1 rtc-ds1307 0-0068 hctosys=0 time=12:23:29' "${HOME}/out" \
   || fail "the rtc row does not list every rtc"
+[[ "$(rtc_detail)" == *"rtc-ds1307 is rtc1, not rtc0: the alias overlay is missing"* ]] \
+  || fail "rtc on rtc1: $(rtc_detail)"
 
-# the DS3231 is rtc0 but the time is not set from it
+# no DS3231 at all, the shipped image of #392: I2C0 off, or not wired
+setup_rock64
+rm -rf "${SCA_APPLIANCE_ROOT}/sys/class/rtc/rtc1"
+set_rtc rtc0 'rk808-rtc' 1
+expect_fail rtc
+[[ "$(rtc_detail)" == *"no rtc matches /^rtc-ds1307( |\$)/: no battery-backed rtc, check its I2C bus and wiring (rtc0 rk808-rtc hctosys=1 time=12:23:29)"* ]] \
+  || fail "no DS3231: $(rtc_detail)"
+
+# the DS3231 is rtc0 but never set: the oscillator-stop flag makes its time
+# unreadable, the kernel cannot set the time from it, and the remedy is the
+# one-time set, not the wiring
+setup_rock64
+set_rtc rtc0 'rtc-ds1307 0-0068' 0 unreadable
+expect_fail rtc
+[[ "$(rtc_detail)" == *"rtc-ds1307 (rtc0) holds no valid time: never set, or its cell is flat. set the clock once: sudo timedatectl set-time 'YYYY-MM-DD HH:MM:SS UTC', then reboot"* ]] \
+  || fail "never set: $(rtc_detail)"
+[[ "$(rtc_detail)" == *"I2C"* ]] && fail "never set reported as a missing rtc: $(rtc_detail)"
+# never set, and on rtc1: the one-time set comes first
+set_rtc rtc0 'rk808-rtc' 1
+set_rtc rtc1 'rtc-ds1307 0-0068' 0 unreadable
+expect_fail rtc
+[[ "$(rtc_detail)" == *"rtc-ds1307 (rtc1) holds no valid time"* ]] || fail "never set on rtc1: $(rtc_detail)"
+
+# the DS3231 is rtc0 and set, but the time is not set from it at this boot:
+# the state right after the one-time set
 setup_rock64
 set_rtc rtc0 'rtc-ds1307 0-0068' 0
 expect_fail rtc
+[[ "$(rtc_detail)" == *"rtc-ds1307 is rtc0, but the kernel did not set the time from it at this boot (hctosys=0): reboot"* ]] \
+  || fail "hctosys=0: $(rtc_detail)"
 
 # NTP quietly corrects the time
 setup_rock64
@@ -477,13 +516,14 @@ firstboot_na=1 expect_fail boot
 setup_rock64
 echo /dev/mmcblk1p1 > "$stub_state/root_source"
 set_rtc rtc0 'rk808-rtc' 1
-set_rtc rtc1 'rtc-ds1307 0-0068' 0
+set_rtc rtc1 'rtc-ds1307 0-0068' 0 unreadable
 echo enabled > "$stub_state/unit.fake-hwclock-load.service"
 if ! sca appliance info > "${HOME}/out" 2>&1; then
   fail "info exited non-zero"
 fi
 for expected in 'model     Pine64 Rock64' 'profile   rock64' 'irreversible: no' \
-    'rtc1 rtc-ds1307 0-0068 hctosys=0' 'root      /dev/mmcblk1p1 on mmcblk1, transport: none' \
+    'rtc0 rk808-rtc hctosys=1 time=12:23:29' 'rtc1 rtc-ds1307 0-0068 hctosys=0 time=unreadable' \
+    'root      /dev/mmcblk1p1 on mmcblk1, transport: none' \
     'NTP=no NTPSynchronized=no' 'fake-hwclock-load.service enabled' 'boot      2026.04' \
     'time      LocalRTC=no' "rtc0=$(cat "$stub_state/now_epoch")" \
     "system=$(cat "$stub_state/now_epoch")" "(sca's source date, " \
