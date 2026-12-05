@@ -21,6 +21,10 @@ Each check prints `PASS <check>` or `FAIL <check>`:
 6. `ykcs11` is installed (the `ykcs11_module` file exists)
 7. `ykman` runs, if it is installed (otherwise reported as `SKIP`)
 
+The air-gapped tests need `qemu-img`, `qemu-system-x86_64` and `mkfs.ext4`.
+When one is missing, `sca test` stops before the online checks and names
+`sca install --usb-stick-tools`, which installs them on an x86_64 Ubuntu host.
+
 The air-gapped tests:
 1. Rebuild the test USB image with `sca init sca_usb_stick --test-image`
 2. Boot it in QEMU with no network
