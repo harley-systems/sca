@@ -18,6 +18,6 @@ allowed values for the sign_by_entity (optional parameter) are:
 
   - ca            - for current certificate authority
   - subca         - for current sub-ordinate certificate authority
-  - user          - for current user
 
-default value for sign_by_entity is subca
+default value for sign_by_entity is ca when the entity is ca or subca, and
+subca otherwise

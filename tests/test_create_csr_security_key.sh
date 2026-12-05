@@ -2,11 +2,11 @@
 # create csr with a security key: the engine call must be a valid 'openssl req'
 # command line (-key, not -keyfile, which only 'openssl ca' has), must load the
 # configured ykcs11 module for a yubikey (opensc hides a piv key until its slot
-# holds a certificate, which a csr never has) and the opensc module for any
-# other token, and search this host's library folders when the configured
-# module is missing. when openssl fails sca must report
-# openssl's own stderr, redacted, rather than only "error while running the
-# openssl command". the key file path must report it too.
+# holds a certificate, which a csr never has) and name the key's token by its
+# serial, load the opensc module for any other token, and search this host's
+# library folders when the configured module is missing. when openssl fails
+# sca must report openssl's own stderr, redacted, rather than only "error
+# while running the openssl command". the key file path must report it too.
 #
 # no security key is used: the reader tools are stubbed as exported shell
 # functions, and openssl is stubbed to record and fail any call that uses the
@@ -94,7 +94,7 @@ recorded="$(cat "${openssl_log}" 2>/dev/null)"
 assert_eq req "$(sed -n 2p "${openssl_log}" 2>/dev/null)" "openssl subcommand"
 grep -qx -- "-keyfile" "${openssl_log}" && fail "openssl req was given -keyfile"
 grep -qx -- "-key" "${openssl_log}" || fail "openssl req was not given -key: ${recorded}"
-assert_eq "pkcs11:id=%05;type=private;pin-source=file:${pin_file}" \
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%05;type=private;pin-source=file:${pin_file}" \
   "$(grep -x -A1 -- "-key" "${openssl_log}" | tail -n 1)" "the -key argument"
 assert_eq "PKCS11_MODULE_PATH=${fake_module}" "$(head -n 1 "${openssl_log}")" \
   "the pkcs#11 module openssl was given for a yubikey"
@@ -130,14 +130,14 @@ echo 123456 > "${user_pin_file}"
 rm -f "${openssl_log}"
 run_sca create csr user
 assert_eq 1 "${status}" "exit status of create csr user when openssl fails"
-assert_eq "pkcs11:id=%01;type=private;pin-source=file:${user_pin_file}" \
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%01;type=private;pin-source=file:${user_pin_file}" \
   "$(grep -x -A1 -- "-key" "${openssl_log}" 2>/dev/null | tail -n 1)" "the -key argument with pin policy never"
 grep -q 123456 "${openssl_log}" 2>/dev/null && fail "pin policy never: the pin is on openssl's command line"
 # an empty pin file means no pin: no pin-source, so openssl prompts
 : > "${user_pin_file}"
 rm -f "${openssl_log}"
 run_sca create csr user
-assert_eq "pkcs11:id=%01;type=private" \
+assert_eq "pkcs11:token=YubiKey%20PIV%20%235414483;id=%01;type=private" \
   "$(grep -x -A1 -- "-key" "${openssl_log}" 2>/dev/null | tail -n 1)" "the -key argument with an empty pin file"
 sca config set user use_security_key false >/dev/null 2>&1 || fail "config set user use_security_key false"
 

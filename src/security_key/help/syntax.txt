@@ -6,6 +6,11 @@ sca [<sca_options>] security_key [<security_key_options>] <security_key_command>
 
 The security key command is one of the following:
 
+  change_pin - change the PIV pin to one you choose, and update the pin files
+  fido2_credentials - list the passkeys and resident SSH keys, or delete one
+  fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
+  fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+  fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
@@ -14,10 +19,12 @@ The security key command is one of the following:
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
+  openpgp_reset - reset the OpenPGP applet and start over (deletes its keys)
   openpgp_ssh - set up SSH with the OpenPGP authentication key and gpg-agent
   openpgp_unblock_pin - unblock the OpenPGP user PIN with the admin PIN or reset code
   otp_chalresp - set up, back up and test challenge-response in OTP slot 2
   piv_ssh   - set up SSH with an entity's PIV key, and print its SSH public key
+  reset     - reset the PIV application of a key and start over (destroys its PIV keys)
   unblock_pin - unblock a blocked pin with the stored puk, and update the pin file
   upload    - upload security document to security key
   verify    - test that an entity's private key on the security key can sign

@@ -18,8 +18,7 @@ SCA provides a simple interface to do PKI properly:
 sca config set service myapp
 sca create key service
 sca create csr service
-sca approve service    # Signs with YubiKey
-sca create crt service
+sca approve service    # Signs with YubiKey, writes the certificate
 ```
 
 ## Features
@@ -68,15 +67,19 @@ YubiKey paths you want; the flags can be combined:
 ```bash
 sca install -n              # dry run: list what is installed and what would be
 sca install                 # core and PKCS#11: openssl, openssh-client, opensc, pcscd, ...
-sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager)
+sca install -y              # --yubikey-support: PIV tools (yubico-piv-tool, ykcs11, yubikey-manager, gnupg, scdaemon)
+sca install -y --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -g              # --openpgp: gnupg, scdaemon, pcscd and yubikey-manager
 sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the YubiKey
 sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
+sca install -u              # --usb-stick-tools: xorriso, squashfs-tools, apt-mirror and qemu, to build the sca usb stick (x86_64 Ubuntu)
 ```
 
-`sca install` installs packages with apt, so it works on Ubuntu and Debian
-only. On other systems it stops and lists the packages it needs; install them
-by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
+`sca install` installs packages with apt on Ubuntu and Debian, and with dnf
+on Fedora (online only: `--air-gapped` and the USB stick tools are Ubuntu
+only; on Fedora it prints the command to enable `pcscd.socket` when that is
+not active). On other systems it stops and lists the packages it needs;
+install them by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
 [YubiKey Setup › Prerequisites](docs/yubikey.md#prerequisites)) and, if your
 system doesn't start it on demand, run `sudo systemctl enable --now pcscd`.
 
@@ -104,11 +107,17 @@ from it, so either route works, but sca must be in `~/bin`.
 | Git commit signing | `-g` | `sca security_key openpgp_git setup` | [GPG › Git signing](docs/gpg-yubikey.md#54-git-commit-and-tag-signing) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH through gpg-agent | `-g` | `sca security_key openpgp_ssh setup` | [OpenPGP SSH](docs/ssh-yubikey-options.md#openpgp-gpg-agent-ssh) | [`openpgp.sh`](tests/hw/openpgp.sh) |
 | SSH with FIDO2 (`-sk` keys) | `-k` | `sca security_key fido2_ssh create` | [FIDO2 SSH](docs/ssh-yubikey-options.md#fido2-ssh--sk-keys) | [`fido2_ssh_restore_sign.sh`](tests/hw/fido2_ssh_restore_sign.sh) (restore and sign) |
+| Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
 
-`sca install` supports Ubuntu and Debian. On other operating systems
+`sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems
 `sca install` isn't supported: install the packages from the
-[Packages](docs/ssh-yubikey-options.md#packages) table yourself. The hardware
+[Packages](docs/ssh-yubikey-options.md#packages) table yourself. sca itself
+needs bash 4.4 or newer and GNU (util-linux) getopt, and stops with a message
+saying so when it finds anything older. macOS is untested: its stock bash 3.2
+and BSD getopt are too old, so run
+`brew install bash gnu-getopt` and put `$(brew --prefix gnu-getopt)/bin`
+first in PATH. The hardware
 tests run on one YubiKey 5 with touch turned off; the guides' "Tested On"
 tables give the models, firmware and OS versions
 ([GPG](docs/gpg-yubikey.md#tested-on), [SSH](docs/ssh-yubikey-options.md#tested-on)).
@@ -118,34 +127,67 @@ tables give the models, firmware and OS versions
 ### 1. Initialize Your CA
 
 ```bash
-# Set your organization name
-sca config set ca mycompany
-sca config set domain .mycompany.com
+# Your organization: a short name (used in file names, and with the domain
+# suffix for the CA's DNS domain) and the name shown in certificates
+sca config set ca mycompany "My Company"
+# Domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
-# Create root CA (do this offline for security)
+# The root CA key goes on its own YubiKey, not the sub-CA's: keep it offline.
+# init sets a random PIN, PUK and management key, saved to
+# ~/.sca/keys/<ca>/private/ (back them up offline), and records this key's
+# serial as ca security_key_id, if none is set yet
+sca security_key init ca
+
+# Create the root CA key. create key also puts it on the YubiKey (slot 82), and
+# leaves a copy in ~/.sca/keys/<ca>/private/<ca>-ca-key.pem: back it up to your
+# offline storage (here a USB stick mounted at /mnt/secret) first, then delete
+# it (rm on macOS, which has no shred)
 sca create key ca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/private/<ca>-ca-key.pem
+
+# Create the self-signed root certificate. create crt also puts it on the
+# YubiKey: check it
+sca create csr ca
 sca create crt ca
+sca security_key verify ca
 ```
+
+For a root CA kept in a file on an offline machine instead, run
+`sca config set ca use_security_key false` before `sca create key ca`, and skip
+`security_key init ca`, the `shred` and `security_key verify ca`. The key file
+then *is* the root key: keep it on the offline storage. Either way, step 2's
+`sca approve subca` signs with the root CA, so its YubiKey (or its key file)
+must be at hand then.
 
 ### 2. Setup Sub-CA on YubiKey
 
 ```bash
 # Select the sub-CA first: init writes its credentials to this sub-CA's files
-sca config set subca admin
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
-# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
+# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
+# this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA
+# Create the sub-CA key. create key also puts it on the YubiKey, and leaves a
+# copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem: back it
+# up to your offline storage (here a USB stick mounted at /mnt/secret) first,
+# then delete it (rm on macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+
+# Create the request and sign it with the root CA. approve also puts the
+# certificate on the YubiKey; if it prints that it didn't, run the command it
+# names
 sca create csr subca
 sca approve subca
-sca create crt subca
 
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ### 3. Issue Certificates
@@ -158,11 +200,13 @@ sca config set service webapp
 sca create key service
 sca create csr service
 sca approve service    # Prompts for YubiKey PIN
-sca create crt service
 
 # Export for deployment
 sca export crt_pub_ssh service
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ## Commands
 
@@ -270,7 +314,7 @@ sca create crt_pub_ssh service
 # Make a resident FIDO2 key on the YubiKey (~/.ssh/id_ed25519_sk_rk_sca)
 sca security_key fido2_ssh create
 # Sign it with your CA as an OpenSSH certificate for the user
-sca config set user developer
+sca config set user developer "Dana Developer" Developer Dana D.D.
 sca create ssh_crt --pub ~/.ssh/id_ed25519_sk_rk_sca.pub user
 ```
 

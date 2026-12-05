@@ -1,0 +1,23 @@
+The security key fido2_credentials command lists the FIDO2 credentials stored
+on a YubiKey, the passkeys (WebAuthn logins on websites) and the resident SSH
+keys (sca security_key fido2_ssh create), or deletes one of them. It is the
+smaller step before 'sca security_key fido2_reset', which deletes them all. It
+needs no sca configuration.
+
+list prints each credential's ID, shortened to the shortest unique start (at
+least 8 characters), its relying party (a website, or ssh:NAME for an SSH key)
+and its user name, and how many more fit on the key when ykman says. For an
+ssh:NAME credential it names the ~/.ssh/id_*_sk_rk_NAME file when one exists,
+matched by name only.
+
+delete takes the start of a credential ID that matches exactly one credential.
+It shows that credential and asks before deleting it, unless -f is given;
+without a terminal, -f is required. For an SSH key, the ~/.ssh key file and
+the servers' authorized_keys lines stop working: remove them. sca deletes no
+file.
+
+Both ask for the FIDO2 PIN, or read it from --pin-file. Nothing is tried when
+no FIDO2 PIN is set, when it is blocked or when it has only one try left: 8
+wrong tries block FIDO2, and only 'sca security_key fido2_reset' unblocks it.
+The PIN is never put on a command line, in the log or in the output: ykman gets
+it on its stdin. Needs ykman 5 or newer.

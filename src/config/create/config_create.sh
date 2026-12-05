@@ -46,13 +46,13 @@ config_create() {
   # create sca_config if not present or recreate requested
   if [ ! -f "${config_file}" ]; then
     log_detailed "config_create: config file not found. creating '$config_file'."
-    echo "${sca_config_content}" > ${config_file}
+    echo "${sca_config_content}" > "${config_file}"
   else
     # otherwise use existing or recreate depending on recreate flag
     if [ $recreate = true ]; then
       log_detailed "config_create: backing up the existing config file '${config_file}' to '${config_file}.${random_number}.bak'."
       mv "${config_file}" "${config_file}.${random_number}.bak"
-      echo "${sca_config_content}" > ${config_file}
+      echo "${sca_config_content}" > "${config_file}"
     else
       log_detailed "config_create: found existing configuration file ${config_file}. will use it."
     fi

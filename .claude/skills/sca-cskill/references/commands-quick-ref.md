@@ -52,7 +52,7 @@ sca export csr <entity>          # Export CSR
 sca export p12 <entity>          # Export PKCS#12
 
 # Import
-sca import <entity>              # Import from external source
+sca import                       # Import every .tgz in ~/.sca/transfer/
 
 # Request (for remote signing)
 sca request <entity>             # Create signing request package
@@ -69,8 +69,9 @@ sca list configs                 # List config files
 sca security_key info            # Show all PIV slots
 sca security_key id              # Get serial number
 sca security_key init <entity>   # Initialize PIV (random PIN/PUK/mgmt key, saved to files)
-sca security_key upload <entity> crt # Upload certificate to YubiKey
+sca security_key change_pin [<entity>] # Change the PIV PIN (default entity user), update the PIN file
 sca security_key upload <entity> key # Upload private key to YubiKey
+sca security_key upload <entity> crt # Upload its certificate to YubiKey
 sca security_key get_crt <entity># Get cert from YubiKey
 sca security_key verify <entity> # Test signing with key
 sca security_key wait_for        # Wait for key insertion

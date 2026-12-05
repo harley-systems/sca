@@ -170,6 +170,13 @@ That's it! The macros will automatically generate the help and build rules for y
 - For a new top-level command, add a row to the Commands table in `README.md`
   and a line to `src/help/syntax.txt`. `make docs-check` fails, naming the
   command, while either is missing a command or lists one that doesn't exist
+- Don't follow `sca approve X` with `sca create crt X` (or `crt_pub_ssh`, `pub`,
+  `pub_ssh`) in an example: approve already writes the certificate, public key
+  and SSH public key. Nor follow `sca create key X` with
+  `sca security_key upload X key`: create key already uploads the key. Nor
+  give `sca import` an argument (it takes none) or run `sca export X` with X
+  other than `crt_pub_ssh`, `csr` or `p12`. `make docs-check` fails, naming
+  the line
 - Update the Claude Code skill at `.claude/skills/sca-cskill/SKILL.md` and its quick reference at `.claude/skills/sca-cskill/references/commands-quick-ref.md`
 - No separate step is needed to publish the skill: the
   [claude-skills](https://github.com/harley-systems/claude-skills) marketplace
@@ -311,7 +318,7 @@ A test exits 0 when it passes, 1 when it fails and 77 when it is skipped
 
 To see the test key's state (firmware, PIV slots, OpenPGP and FIDO2 PIN
 retries, FIDO2 credentials, OTP slots, `gpg --card-status`) and the test
-image's tool versions without writing a test, run the probe:
+image's OS and tool versions without writing a test, run the probe:
 
 ```bash
 yubikey-fixture run tests/hw/probe.sh "$(git rev-parse origin/main)" 4
@@ -443,6 +450,17 @@ They need the network:
 
 These are meant for a scheduled or manually started CI job on the self-hosted
 runner, not for every pull request.
+
+`make check` runs the software-key OpenPGP tests
+(`tests/test_security_key_openpgp_*.sh`) with whatever gpg is on `PATH`, and parts
+of them skip without one. `make check-gnupg` runs them under each GnuPG release
+sca supports: 2.2 (`debian:bookworm`) and 2.4 (`debian:trixie`), one
+unprivileged Docker container each, as a normal user. It needs Docker and the
+network (the images, and `gnupg make git` from apt every run); no
+`--privileged`, volumes or YubiKey. It prints `PASS`/`FAIL` per test and image
+with the GnuPG version, and fails if a test fails, skips for lack of gpg or
+gives no result. `make check-gnupg GNUPG_IMAGES=debian:bookworm` runs one image.
+Run it after changing an `openpgp_*` command.
 
 #### `make check-appliance`: the appliance image under QEMU
 

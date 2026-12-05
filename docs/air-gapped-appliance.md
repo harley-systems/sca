@@ -141,6 +141,10 @@ Whatever the clock, check the date before you sign anything:
 date -u
 ```
 
+sca refuses to sign when the clock is earlier than the signing CA's newest
+certificate or CRL, but a clock that is only a little behind can pass that
+check, so look at it every time.
+
 ### 2.5 Off, not asleep
 
 **Chosen: power off between sessions.**

@@ -96,13 +96,10 @@ sca create key service
 # 3. Create CSR
 sca create csr service
 
-# 4. Approve CSR (requires YubiKey PIN)
+# 4. Approve CSR (requires YubiKey PIN); writes the certificate
 sca approve service
 
-# 5. Create certificate
-sca create crt service
-
-# 6. Export bundle for deployment
+# 5. Export bundle for deployment
 sca export crt_pub_ssh service
 ```
 
@@ -113,28 +110,24 @@ sca export crt_pub_ssh service
 sca security_key init
 
 # 2. Configure sub-CA name
-sca config set subca newadmin
+sca config set subca newadmin "New Admin" Admin New N.A.
 
-# 3. Create sub-CA key and CSR
+# 3. Create sub-CA key and CSR. create key also puts the key on the YubiKey;
+#    back up the key file it leaves in ~/.sca/keys/<ca>/<subca>/private/
+#    offline, then delete it
 sca create key subca
 sca create csr subca
 
-# 4. Sign with root CA (offline)
+# 4. Sign with root CA (offline). approve also puts the certificate on the
+#    YubiKey when it is attached
 sca approve subca
-
-# 5. Create certificate
-sca create crt subca
-
-# 6. Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
 ```
 
 ### SSH Key on a YubiKey (FIDO2)
 
 ```bash
-# 1. Set a FIDO2 PIN once, if none is set yet (sca does not set it)
-ykman fido access change-pin
+# 1. Set a FIDO2 PIN once, if none is set yet (does nothing if one is set)
+sca security_key fido2_init
 
 # 2. Create a resident ed25519-sk (or ecdsa-sk) key: ~/.ssh/id_ed25519_sk_rk_sca
 sca security_key fido2_ssh create

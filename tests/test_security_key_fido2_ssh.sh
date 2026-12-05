@@ -69,6 +69,20 @@ keygen_called() {
   [ -s "$HOME/calls" ]
 }
 
+# --- fido2_ssh reads no CA setting, so it runs without a sca config
+reset_state
+output="$(sca security_key fido2_ssh create 2>&1)" \
+  || fail "create without a config exits non-zero: '$output'"
+[[ "$output" != *"doesn't"*"exist"* ]] || fail "create without a config is refused: '$output'"
+assert_file_exists "$HOME/.ssh/id_ed25519_sk_rk_sca" "resident key file without a config"
+reset_state
+echo 8.1 > "$HOME/device/openssh"
+output="$(sca security_key fido2_ssh create 2>&1)" \
+  && fail "create with OpenSSH 8.1 and no config exits 0"
+[[ "$output" == *"8.2"* ]] || fail "create without a config skips the OpenSSH check: '$output'"
+[[ "$output" != *"doesn't"*"exist"* ]] || fail "create without a config is refused: '$output'"
+[ ! -e "$HOME/.sca/config/sca.config" ] || fail "fido2_ssh create writes a sca config"
+
 sca config create all >/dev/null 2>&1 || fail "config create all"
 
 # --- the default create: resident, verify-required, application ssh:sca
@@ -158,7 +172,7 @@ for wording in "PIN is not set." "PIN: Not set"; do
   echo "$wording" > "$HOME/device/fido_info"
   stderr="$(sca security_key fido2_ssh create 2>&1 >/dev/null)"
   assert_eq 1 "$?" "no PIN ('$wording') exit code"
-  [[ "$stderr" == *"ykman fido access change-pin"* ]] || fail "no PIN: says how to set one: '$stderr'"
+  [[ "$stderr" == *"sca security_key fido2_init"* ]] || fail "no PIN: says how to set one: '$stderr'"
   keygen_called && fail "ssh-keygen ran without a PIN ('$wording')"
   assert_fails sca security_key fido2_ssh restore
 done

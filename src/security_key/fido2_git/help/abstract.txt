@@ -1,0 +1,26 @@
+The security key fido2_git command sets up Git to sign commits and tags with a
+FIDO2 SSH key (ed25519-sk or ecdsa-sk, as made by sca security_key fido2_ssh),
+and prints that key's public key for the Git host. It needs no sca
+configuration, and does not talk to the YubiKey: it reads the key's .pub file
+and the git config.
+
+The key is the one --key FILE names (the .pub file, or the key file next to
+it), or else the single ~/.ssh/id_*_sk*.pub. With none, or more than one, it
+stops and says to pass --key. A .pub that is not a FIDO2 SSH key is refused.
+
+setup checks that git is 2.34 or later and OpenSSH 8.2 or later, then sets
+gpg.format to ssh, user.signingkey to the absolute path of the .pub,
+commit.gpgsign and tag.gpgSign to true, and gpg.ssh.allowedSignersFile to
+~/.ssh/allowed_signers if it is not set yet, in the global git config (or, with
+--local, the current repository's). It appends "<email> <key>" to the allowed
+signers file, unless that line is there already. The email is --email, or else
+git's user.email. Settings that already have the right value are left alone. If
+any setting has another value, setup lists each one with the command that
+accepts the new value, and changes nothing.
+
+public_key prints the .pub line, to add on GitHub or GitLab as a Signing key,
+so signed commits show as verified.
+
+sca never asks for, reads or logs the FIDO2 PIN, and never runs ssh-keygen:
+git runs it for each signature, which needs a touch of the YubiKey (and the
+FIDO2 PIN for a verify-required key).

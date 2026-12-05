@@ -12,14 +12,18 @@
 #     optional. specified under option -s or --sign-by .
 #     if not set, default resolves to subca unless entity is 'subca'. in that
 #     case the default value for sign_by_entity parameter is 'ca'.
+#   device
+#     the serial of the security key the sign_by_entity's key is on, in place
+#     of the one configured for it. optional. specified under option --device .
 #
 approve() {
 
   # read the options
   local force=false
   local sign_by_entity
+  local device=''
   local OPTS
-  OPTS=$(getopt -o hfs: --long help,force,sign-by: -n 'approve' -- "$@") || error "failed parsing options. use sca approve -h for help." 1
+  OPTS=$(getopt -o hfs: --long help,force,sign-by:,device: -n 'approve' -- "$@") || error "failed parsing options. use sca approve -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -33,6 +37,10 @@ approve() {
         ;;
       -s | --sign-by)
         sign_by_entity=$2
+        shift;shift
+        ;;
+      --device )
+        device=$2
         shift;shift
         ;;
       -- )
@@ -62,7 +70,10 @@ approve() {
       error "invalid value '${sign_by_entity}' for --sign-by. supported values are 'ca' and 'subca'." 1
       ;;
   esac
-  log_detailed "approve: start (entity=${entity}, entity_id=${entity_id}, sign_by_entity=${sign_by_entity})"
+  # before the config is switched: create crt checks again, but exiting from
+  # there would leave the config switched to the other entity
+  [[ $entity == ca ]] || check_signing_clock "approve" "$sign_by_entity"
+  log_detailed "approve: start (entity=${entity}, entity_id=${entity_id}, sign_by_entity=${sign_by_entity}, device=${device})"
 
   # in case entity id and possibly other info was passed, we want to
   # save the current entity information and temporarily configure
@@ -80,6 +91,8 @@ approve() {
   esac
   local current_entity_id=$(get_current_entity_id $entity)
   local -a old_entity=()
+  # name this command in config set's errors
+  local config_set_command=approve
   if [[ ! -z $entity_id ]] && [[ "$entity_id" != "$current_entity_id" ]]; then
     log_detailed "approve: temporarily switching entity"
     mapfile -d '' -t old_entity < <(config_get_values "${entity}")
@@ -106,7 +119,9 @@ approve() {
 
   local use_force=''
   [ $force = true ] && use_force='--force'
-  create crt_pub_ssh $use_force $entity $sign_by_entity
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  create crt_pub_ssh $use_force "${device_option[@]}" $entity $sign_by_entity
   export_ crt_pub_ssh $entity
 
   # now we want to restore the original current entity info

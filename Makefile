@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-appliance integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-appliance check-gnupg integration docs docs-check
 
 all: sca
 
@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -335,7 +335,7 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
@@ -391,6 +391,12 @@ check-ubuntu-key: sca
 integration: sca
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/run.sh
 
+# check-gnupg: the software-key openpgp tests under GnuPG 2.2 and 2.4, one
+# unprivileged docker container per image (it builds sca there, not here).
+GNUPG_IMAGES ?= debian:bookworm debian:trixie
+check-gnupg:
+	GNUPG_IMAGES="$(GNUPG_IMAGES)" ./tests/integration/gnupg.sh
+
 # Live check, not part of 'check': fails when the pinned armbian image of an
 # armbian board (rock64, uefi-arm64) is gone, or the size or sha256 its
 # publisher records no longer matches the pin. Needs network, wget and jq; no
@@ -417,9 +423,14 @@ docs:
 # or adds files under docs/. Changes already staged with 'git add' count as
 # committed. Also fail when README.md's Commands table or the top-level help
 # (src/help/syntax.txt) is missing a command or lists one that doesn't exist.
-# See scripts/check-readme-commands.sh.
+# See scripts/check-readme-commands.sh. And fail when a doc runs
+# 'sca create crt X' (or crt_pub_ssh, pub, pub_ssh) after 'sca approve X', or
+# 'sca security_key upload X key' after 'sca create key X', or runs
+# 'sca import' with an argument or 'sca export X' with X not crt_pub_ssh, csr
+# or p12 (see scripts/check-docs-approve.sh).
 docs-check: docs
 	@./scripts/check-readme-commands.sh
+	@./scripts/check-docs-approve.sh
 	@git diff --exit-code -- docs/ || \
 		{ echo "docs are stale: run 'make docs' and commit the result" >&2; exit 1; }
 	@untracked=$$(git ls-files --others --exclude-standard -- docs/); \

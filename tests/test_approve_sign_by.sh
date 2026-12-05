@@ -47,7 +47,7 @@ step create key subca
 step create csr subca
 step approve subca
 # bob has a csr, so a bad --sign-by would have something to sign
-step request user bob
+step request user bob "Bob B" B Bob BB
 
 config="${HOME}/.sca/config/sca.config"
 bob_crt="${HOME}/.sca/keys/test/ops/users/bob/test-ops-bob-crt.pem"
@@ -90,7 +90,7 @@ assert_file_exists "${bob_crt}"
 assert_succeeds openssl verify -CAfile "${HOME}/.sca/keys/test/test-ca-crt.pem" \
   -untrusted "${HOME}/.sca/keys/test/ops/test-ops-subca-crt.pem" "${bob_crt}"
 assert_eq "${before_config}" "$(cat "${config}")" "sca.config after approve user bob"
-step request user carol
+step request user carol "Carol C" C Carol CC
 step approve user carol -s ca
 assert_succeeds openssl verify -CAfile "${HOME}/.sca/keys/test/test-ca-crt.pem" \
   "${HOME}/.sca/keys/test/ops/users/carol/test-ops-carol-crt.pem"

@@ -45,39 +45,67 @@ source <(sca completion bash)
 # Boot from live USB, mount secret storage
 sudo mount /dev/sdX1 /mnt/secret
 
-# Configure CA parameters
-sca config set ca mycompany
-sca config set domain .mycompany.com
+# Your organization: a short name (used in file names, and with the domain
+# suffix for the CA's DNS domain) and the name shown in certificates
+sca config set ca mycompany "My Company"
+# Domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
-# Create root CA
+# The root CA key goes on its own YubiKey, not the sub-CA's: keep it offline.
+# init sets a random PIN, PUK and management key, saved to
+# ~/.sca/keys/<ca>/private/ (back them up offline), and records this key's
+# serial as ca security_key_id, if none is set yet
+sca security_key init ca
+
+# Create the root CA key. create key also puts it on the YubiKey (slot 82), and
+# leaves a copy in ~/.sca/keys/<ca>/private/<ca>-ca-key.pem: back it up to your
+# offline storage (here a USB stick mounted at /mnt/secret) first, then delete
+# it (rm on macOS, which has no shred)
 sca create key ca
-sca create crt ca
-
-# Backup to second USB
 cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/private/<ca>-ca-key.pem
+
+# Create the self-signed root certificate. create crt also puts it on the
+# YubiKey: check it
+sca create csr ca
+sca create crt ca
+sca security_key verify ca
 ```
+
+For a root CA kept in a file on an offline machine instead, run
+`sca config set ca use_security_key false` before `sca create key ca`, and skip
+`security_key init ca`, the `shred` and `security_key verify ca`. The key file
+then *is* the root key: keep it on the offline storage. Either way, the next
+section's `sca approve subca` signs with the root CA, so its YubiKey (or its
+key file) must be at hand then.
 
 ### Create Sub-CA (on YubiKey)
 
 ```bash
 # Configure sub-CA (before init: init writes this sub-CA's credential files)
-sca config set subca admin1
+sca config set subca admin "Jane Doe" Doe Jane J.D.
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
-# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
+# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
+# this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA key and certificate
+# Create the sub-CA key. create key also puts it on the YubiKey, and leaves a
+# copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem: back it
+# up to your offline storage (here a USB stick mounted at /mnt/secret) first,
+# then delete it (rm on macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
+
+# Create the request and sign it with the root CA (requires root CA access).
+# approve also puts the certificate on the YubiKey; if it prints that it
+# didn't, run the command it names
 sca create csr subca
-
-# Sign with root CA (requires root CA access)
 sca approve subca
-sca create crt subca
 
-# Upload to YubiKey
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key put the key in the YubiKey, and approve its certificate: check it
+sca security_key verify subca
 ```
 
 ---
@@ -106,20 +134,25 @@ Insert YubiKey and approve:
 
 ```bash
 sca approve service
-sca create crt service
 ```
 
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
+
 ### 4. Export for Deployment
+
+`approve` already exported the bundle. To export it again:
 
 ```bash
 sca export crt_pub_ssh service
 ```
 
-This creates a tarball containing:
-- `*-crt.pem` - Certificate
-- `*-key.pem` - Private key
-- `*-pub.pem` - Public key
-- `*-pub_ssh.pub` - SSH public key format
+This writes `~/.sca/transfer/<ca>-<subca>-<service>-crt.pem.tgz`, which holds
+the certificate (`*-crt.pem`), public key (`*-pub.pem`) and SSH public key
+(`*-pub.ssh`) of the service, its sub-CA and its root CA. It does not hold the
+service's private key: copy that from
+`~/.sca/keys/<ca>/<subca>/services/<service>/private/<ca>-<subca>-<service>-key.pem`
+yourself, over a secure channel.
 
 ---
 
@@ -132,13 +165,12 @@ For StrongSwan IPSec authentication.
 ```bash
 # Configure for VPN client
 sca config set service vpn-client
-sca config set user mobile1
+sca config set user mobile1 "Mobile One" One Mobile M.O.
 
 # Create client certificate
 sca create key user
 sca create csr user
 sca approve user
-sca create crt user
 
 # Export for client device
 sca export crt_pub_ssh user
@@ -153,7 +185,6 @@ sca config set host router
 sca create key host
 sca create csr host
 sca approve host
-sca create crt host
 ```
 
 ### Deploy to Router
@@ -178,16 +209,15 @@ ansible-playbook -i development.yml configure-router.yml --tags install_ipsec
 For SSH access, email signing, or client authentication.
 
 ```bash
-sca config set user newuser
+sca config set user newuser "New User" User New N.U.
 
 sca create key user
 sca create csr user
 sca approve user
-sca create crt user
-
-# Create SSH public key
-sca create pub_ssh user
 ```
+
+`approve` signs the CSR, writes the certificate, public key and SSH public key,
+and exports the bundle.
 
 ---
 
@@ -209,7 +239,7 @@ name and `<user>` the user name, as set with `sca config set`.
 the normal user flow is enough:
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 
 sca create key user
 sca create csr user
@@ -357,7 +387,7 @@ The same slot and key also work for SSH: see
 On the user's machine, with their YubiKey attached:
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 sca config set user use_security_key true
 sca config set user security_key_id 12345678   # the serial from 'sca security_key id'
 # pkcs11_id 01 (slot 9a) and security_key_type yubikey are the user defaults
@@ -396,12 +426,20 @@ delete it.
 
 ### 3. Approve and Upload the Certificate
 
-The sub-CA holder approves the request. On their machine, the user is configured
-without a security key (the default):
+The sub-CA holder approves the request:
 
 ```bash
 # the sub-CA holder, with alice's CSR in place
 sca approve user
+```
+
+The holder doesn't need to change how the user is configured on their machine.
+When it has `user use_security_key true`, the user's YubiKey isn't attached
+there, so `approve` signs the certificate without waiting for that key or
+uploading to it, and says so:
+
+```
+note: user's security key (serial 12345678) is not attached, so the certificate was not uploaded. on the machine with that key, run: sca security_key upload user crt
 ```
 
 The user puts the certificate they get back at
@@ -420,8 +458,8 @@ the certificate is in slot 9a. to use its key through PKCS#11:
 ```
 
 When the sub-CA holder and the user are one person on one machine, `sca approve
-user` uploads the certificate itself (the user's YubiKey must be attached) and
-prints the same lines.
+user` uploads the certificate itself and prints the same lines, as long as the
+user's YubiKey is attached and `user security_key_id` names it.
 
 The module is the one for this host. Where it is usually found:
 
@@ -494,12 +532,11 @@ Before a certificate expires:
 # Check expiry
 sca display crt service | grep -A2 "Validity"
 
-# Create new CSR with existing key
-sca create csr service
+# Create new CSR with existing key (the old CSR is backed up)
+sca create csr --force service
 
-# Sign new certificate
-sca approve service
-sca create crt service
+# Sign new certificate (the old certificate is backed up)
+sca approve --force service
 
 # Deploy updated certificate
 sca export crt_pub_ssh service
@@ -534,43 +571,77 @@ scp ~/.sca/keys/<ca>/<subca>/<subca>-crl.pem root@router:/etc/ipsec.d/crls/
 
 ## Add New Administrator
 
-Create a new sub-CA for another person.
+Create a new sub-CA for another person. The new admin's machine and the
+offline root swap the request and the certificate on a transfer USB stick (here
+mounted at `/mnt/transfer`), as `.tgz` archives in `~/.sca/transfer/`. Both
+must use the same `ca` name and organisation (`sca config set ca <ca>
+"<organisation>"`): the name is part of the archive paths, and the root signs
+only requests from its own organisation. The root needs no `config set subca`:
+`sca approve subca <subca>` picks the sub-CA for that one command. The root's
+side is the same as in [Sign Sub-CA Certificate](air-gapped-operations.md#sign-sub-ca-certificate).
 
 ### Prepare New YubiKey
 
 ```bash
 # On new admin's machine
-sca config set subca newadmin
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
 
 # Initialize YubiKey: random PIN, PUK and management key, saved to
-# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
+# ~/.sca/keys/<ca>/<subca>/private/ (back them up offline). It also records
+# this key's serial as subca security_key_id, if none is set yet
 sca security_key init subca
 
-# Create sub-CA request
+# Create sub-CA request. create key also puts the key on the YubiKey, and
+# leaves a copy in ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem:
+# back it up to the new admin's offline storage first, then delete it (rm on
+# macOS, which has no shred)
 sca create key subca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/<subca>/private/<ca>-<subca>-subca-key.pem
 sca create csr subca
 
-# Export CSR for signing
+# Export the CSR for signing: writes
+# ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz. Copy it to the transfer USB
 sca export csr subca
+cp ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz /mnt/transfer/
 ```
 
 ### Sign Sub-CA (Root CA Required)
 
 ```bash
-# On machine with root CA access
-sca import csr subca newadmin-csr.tar.gz
-sca approve subca
-sca create crt subca
-sca export crt_pub_ssh subca
+# On the offline root, with the transfer USB mounted. import unpacks every
+# .tgz in ~/.sca/transfer/ into ~/.sca/keys/, and moves the archives to
+# ~/.sca/transfer/imported/
+mkdir -p ~/.sca/transfer
+cp /mnt/transfer/*.tgz ~/.sca/transfer/
+sca import
+
+# Review the request, then sign it. approve prints a note that the
+# certificate was not uploaded: that's expected, the new admin's YubiKey isn't
+# here. It writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz, with the
+# sub-CA certificate and the root CA certificate
+sca display csr subca <subca>
+sca approve subca <subca>
+
+# Copy that archive only: ~/.sca/transfer/ also holds a <ca>/ folder and
+# imported/
+cp ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz /mnt/transfer/
 ```
 
 ### Complete Setup
 
 ```bash
-# On new admin's machine
-sca import crt subca signed-subca.tar.gz
+# On new admin's machine, with the transfer USB mounted. import puts
+# ~/.sca/keys/<ca>/<ca>-ca-crt.pem and
+# ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem in place, and moves the
+# archives (the request's too) to ~/.sca/transfer/imported/
+cp /mnt/transfer/<ca>-<subca>-subca-crt.pem.tgz ~/.sca/transfer/
+sca import
+
+# create key already put the key in the YubiKey, but approve ran where it
+# isn't attached, so only the certificate goes up, here. Then check it
 sca security_key upload subca crt
-sca security_key upload subca key
+sca security_key verify subca
 ```
 
 ---
@@ -649,8 +720,8 @@ sca security_key id
 # List certificates on YubiKey
 pkcs11-tool --list-objects
 
-# Reset YubiKey PIV (WARNING: destroys all data)
-yubico-piv-tool -a reset
+# Reset YubiKey PIV and start over (WARNING: destroys every PIV key on it)
+sca security_key reset subca
 ```
 
 ### View Certificate Details
