@@ -70,9 +70,9 @@ back to `old-releases.ubuntu.com`) and checked against the published
 
 The built image (`.sca.iso`, or `.sca.img` for rock64) is cached in
 `~/.sca/downloads/` too, with a `.options` file next to it. It is reused only
-when it was built with the same options **and the same installed sca
-(`~/bin/sca`)**, recorded by its sha256. After `make deploy` or an upgrade, the
-old image is refused with "... was not built with the requested options" and
+when it was built with the same options **and by the same sca (the one you
+run `sca init sca_usb_stick` with)**, recorded by its sha256. After sca changes
+(a new `make`, `make deploy` or an upgrade), the old image is refused with "... was not built with the requested options" and
 the `rm -f` command that removes it, so the stick always carries the current
 sca. Each build starts from an empty `~/.sca/live_filesystem/`, so files kept
 by `-s`, a `-t` build or a failed run never reach the image.
@@ -368,6 +368,7 @@ On the live USB, sca files are located at:
 | Path | Contents |
 |------|----------|
 | `/opt/sca/bin/sca` | The sca executable |
+| `/opt/sca/build-info` | What the image embeds: `sca_commit`, `sca_commit_date`, `sca_sha256`, `image_built` (shown by `sca appliance info`) |
 | `/opt/sca/packages/` | Pre-downloaded .deb packages |
 | `/opt/sca/apt-mirror/` | Mirrored apt repositories (if included) |
 | `/etc/ssl/sca/` | Default sca configuration, copied from the build machine's `~/.sca/config/` (`*.config`, `*.conventions`, `*.ini`; no backups) |

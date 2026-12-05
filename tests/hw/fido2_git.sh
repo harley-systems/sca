@@ -8,8 +8,9 @@
 # it restores the key as fido2_ssh_restore_sign.sh does, and skips (exit 77)
 # exactly where that test skips: without ssh-keygen or OpenSSH 8.2 in the test
 # image, without a FIDO2 PIN or enough PIN retries, or without the ssh:sca-hwtest
-# credential, which only the one-time step in CONTRIBUTING.md ("YubiKey tests
-# through the fixture broker") can make, because it takes a touch. it never
+# credential, which only the optional step in CONTRIBUTING.md ("Optional: a
+# FIDO2 SSH credential for the FIDO2 tests") can make, because it takes a
+# touch; without it the skip is the expected result. it never
 # creates, deletes or resets FIDO2 credentials and never changes the FIDO2 PIN.
 #
 #   yubikey-fixture run tests/hw/fido2_git.sh "$(git rev-parse HEAD)" 4
@@ -38,7 +39,7 @@ version="$(printf '%s\n' "${openssh}" | sed -n 's/^OpenSSH_\([0-9][0-9]*\.[0-9][
 # that spends the last retries
 fido_info="$(yk fido info 2>&1)" || fail "ykman fido info: ${fido_info}"
 ! printf '%s\n' "${fido_info}" | grep -qiE 'PIN.*not set' || \
-  skip "no FIDO2 PIN is set: run the one-time step in CONTRIBUTING.md"
+  skip "no FIDO2 PIN is set (optional setup, see CONTRIBUTING.md#optional-a-fido2-ssh-credential-for-the-fido2-tests)"
 retries() {
   yk fido info 2>/dev/null | sed -n 's/.*PIN.*[^0-9]\([0-9][0-9]*\) attempt.*/\1/p' | head -n 1
 }
@@ -86,7 +87,8 @@ check_retries
 [ ${rc} -eq 0 ] || fail "ykman fido credentials list exited ${rc}: ${creds}"
 printf '%s\n' "${creds}" | awk -v rp="ssh:${application}" \
   '{ for (i = 1; i <= NF; i++) if ($i == rp) found = 1 } END { exit !found }' || \
-  skip "no ssh:${application} credential on the test key: run the one-time step in CONTRIBUTING.md"
+  skip "no ssh:${application} credential on the test key (optional; creating one needs a touch," \
+    "see CONTRIBUTING.md#touch-is-never-tested)"
 
 # --- restore, and a copy of the key with the user-presence flag cleared
 echo "== sca security_key fido2_ssh restore"

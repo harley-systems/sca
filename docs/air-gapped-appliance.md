@@ -616,6 +616,13 @@ sca appliance info             # the raw values behind every row, always exits 0
 
 Neither command changes anything on the appliance or needs an sca
 configuration.
+
+`sca appliance info` also shows which sca the appliance runs (`sca`: its
+commit and commit date) and which sca its image was built with (`image`, from
+`/opt/sca/build-info`, written by `sca init sca_usb_stick`). They match on an
+appliance that runs the sca it was built with. The build itself fails if the
+sca it ships cannot run `sca appliance verify`, and an ARM board's image always
+has the YubiKey tools (`ykman`, `yubico-piv-tool`), as if built with `-y`.
 Root, or the `systemd-journal` group, is needed only to read the kernel log.
 Without it, the `power cut` row fails and says how to fix it; it never passes
 silently.

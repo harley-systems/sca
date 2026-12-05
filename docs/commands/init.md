@@ -143,7 +143,7 @@ already available.
 **Syntax**
 
 ```text
-sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [<ubuntu_version_id>]
+sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [--write <device>] [<ubuntu_version_id>]
 
 init_options:
 
@@ -173,7 +173,9 @@ sca_usb_stick_options:
   -y, --yubikey-support         - optional flag bundles the yubikey tools in
                                   the image and installs them along with sca:
                                   ykcs11, yubico-piv-tool, yubikey-manager
-                                  (ykman), gnupg and scdaemon.
+                                  (ykman), gnupg and scdaemon. always on for
+                                  a board other than pc: the appliance keeps
+                                  its ca keys on a yubikey.
   -x, --exclude-pkcs11-support  - optional flag if specified excludes bundling of pkcs11
                                   support in the generated sca usb image:
                                   pcscd, libccid, opensc, opensc-pkcs11,
@@ -197,6 +199,23 @@ sca_usb_stick_options:
                                   supported with it.
                                   any other board fails, listing the supported
                                   ones.
+  -w, --write <device>          - optional, write the image to <device> once
+                                  it is built, and check it by reading it
+                                  back. <device> is the whole disk of a usb
+                                  stick, or of a microSD card or eMMC module
+                                  in a usb reader, for example the one
+                                  lsblk -do NAME,TRAN,RM,SIZE,MODEL -e 7 lists
+                                  with TRAN=usb or RM=1. sca never picks the
+                                  device. it refuses, before building, a
+                                  partition, a disk of the running system
+                                  (/, /boot, /home, swap, ...), a disk neither
+                                  removable nor on usb and a disk with
+                                  something mounted, printing the umount to
+                                  run; and a disk smaller than the image. it
+                                  then shows the disk's model, size, serial
+                                  and contents and writes only once you type
+                                  the disk's name. without --write, sca prints
+                                  the dd command to run instead.
   -n, --no-cache                - optional flag.
                                   default value is false.
                                   switches off all caching. suitable for one
@@ -253,12 +272,24 @@ yubico-piv-tool and ykcs11 2.7, yubikey-manager 5.8, and GnuPG with scdaemon
 2.4, all from the Ubuntu 26.04 archive. See
 [Tools on the stick](../air-gapped-operations.md#tools-on-the-stick).
 
-**The sca on the stick:** the stick ships `~/bin/sca` and generates its bash
-completion from it, so it works after either `make deploy` (default
-`INSTALL_DIR`) or `sca install`. If `~/bin/sca` is missing, the command fails
-before downloading anything. `make deploy` writes the host's completion to
-`$(COMPLETION_DIR)/sca` (default `~/.local/share/bash-completion/completions/sca`),
-`sca install` to `~/bin/sca_completion`; neither file is used by the stick.
+**The sca on the stick:** the stick ships the sca you run the command with,
+byte for byte, wherever it lives (`~/bin/sca`, `build/sca.sh`, another install),
+and generates its bash completion from it. `~/bin/sca` is not read, so an older
+copy there never reaches the image. The build fails if the copy on the stick
+differs from the running sca, or cannot run `sca appliance verify`. If the
+running sca is not a readable file (e.g. `bash <(curl ...)`), the command fails
+before downloading anything. The host's own completion (`make deploy`'s
+`$(COMPLETION_DIR)/sca`, `sca install`'s `~/bin/sca_completion`) is not used by
+the stick.
+
+**What the image records:** `/opt/sca/build-info` on the image holds the
+shipped sca's commit (`sca_commit`, with `-dirty` if the tree had uncommitted
+changes) and commit date, its sha256 and when the image was built
+(`image_built`, UTC). `sca appliance info` shows it on the running appliance.
+
+**YubiKey tools on ARM boards:** `-y` is always on for a board other than `pc`:
+the appliance keeps its CA keys on a YubiKey, and without `ykman` it cannot
+bring up its own sub-CA.
 
 **Reusing a built image:** an existing image is reused only if its
 `<image>.options` file matches the `-y`, `-i` and `-x` options requested;
@@ -300,6 +331,22 @@ sca init sca_usb_stick --yubikey-support --board rock64
 
 # Write it to a microSD card (replace sdX with your card's device)
 sudo dd bs=4M if=~/.sca/downloads/Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img of=/dev/sdX conv=fdatasync
+```
+
+**Writing the image with sca:** `--write <device>` writes the image once it is
+built and reads it back to check it, instead of printing the `dd` command. It
+writes a USB stick, or a microSD card or eMMC module in a USB reader; the image
+is the same for all three. sca never picks the device, and refuses a
+partition, a disk of the running system, a disk neither removable nor on USB,
+a mounted disk (printing the `umount` to run) and a disk smaller than the
+image. It shows the disk's model, size, serial and contents and writes only
+once you type the disk's device name. A ROCK64 boots an eMMC module before
+microSD, see [Boot from an eMMC module](../usb-boot-on-arm.md#8-boot-from-an-emmc-module).
+
+```bash
+# Build the ROCK64 image and write it to an eMMC module in a USB reader
+# (replace sdX with the module's device)
+sca init sca_usb_stick --board rock64 --write /dev/sdX
 ```
 
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.
