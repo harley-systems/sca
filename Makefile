@@ -351,13 +351,12 @@ UBUNTU_VERSION_ID := 26.04-resolute
 # the date of the source sca is built from, in seconds since the epoch: a
 # correct clock cannot be earlier. substituted for @@@SOURCE EPOCH@@@ in the
 # code only, never the help, so the generated docs do not change with it.
-# without git, the newest mtime of the sources: still a true floor, and the
-# same for every build of one tree, as SCA_COMMIT below needs. 0 (no floor) if
-# even that is unknown.
-SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || \
-	{ e=$$(find Makefile src -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -1); \
-	echo $${e%%.*}; } | grep -x '[0-9][0-9]*' || echo 0)
-
+# 0 outside a git checkout, where the source date is unknown: asserting no
+# floor is safer than asserting a wrong one. the build time would also be a
+# true floor, but not a reproducible one, and two builds of one tree must give
+# the same sca (tests/test_sca_commit.sh) because a cached sca image is keyed
+# on its sha256.
+SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 # the commit sca is built from and its commit date, substituted for
 # @@@SCA COMMIT@@@ and @@@SCA COMMIT DATE@@@. the commit date, not the time of
 # the build, so building one commit twice gives the same sca (and the same
