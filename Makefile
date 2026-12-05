@@ -395,7 +395,7 @@ check-hw:
 	./tests/hw/run-all.sh
 
 # Integration tests, not part of 'check': they need the network and, for
-# 'integration', privileged docker and ~15 GB. See CONTRIBUTING.md (Tests).
+# 'integration', privileged docker and ~20 GB. See CONTRIBUTING.md (Tests).
 # check-ubuntu-key: the live ubuntu SHA256SUMS is still signed by the pinned key.
 check-ubuntu-key: sca
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) bash tests/integration/ubuntu_signing_key.sh
