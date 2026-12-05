@@ -9,18 +9,22 @@
 ```text
 The sca install command help
 
-The install command is used for installation of sca prerequisites.
-There are two installation modes - offline and online.
-When in online mode - while connected to internet, the installation are
-performed against internet latest versions.
-When in offline mode - while working in secure air-gap scenario the
-installations are done against the locally present package downloads
-available on sca USB stick.
+The install command installs sca and the packages it needs on this machine.
+With no options, online, it copies sca to ~/bin/sca, writes the completion to
+~/bin/sca_completion (it is not added to ~/.bashrc: run . ~/bin/sca_completion),
+adds ~/bin to PATH in ~/.bashrc when it is not on PATH yet, creates the config
+in ~/.sca/config/, and installs the core packages (openssl, openssh-client) and
+the PKCS#11 packages (skip them with -x).
 
-Also, note that prerequisites related to sca USB stick iso creation are only
-installed when in online mode as sca USB stick iso needs to download images and
-packages over internet. Therefore they are not installed when installing 
-offline.
+Each YubiKey path needs its own option:
+  -y  PIV: CA / sub-CA signing, SSH with PIV and an SSH CA
+  -g  GPG signing and encryption, Git signing, SSH through gpg-agent
+  -k  FIDO2: SSH with -sk keys, Git signing with FIDO2
+Challenge-response (OTP) needs only ykman, which all three install.
+
+Online installs use apt (Ubuntu, Debian) or dnf (Fedora). --air-gapped installs
+from a booted sca usb stick (Ubuntu only) and creates no config. --dry-run shows
+what would be installed or changed, and changes nothing.
 ```
 
 **Syntax**
@@ -36,14 +40,18 @@ install_options:
                                   when /opt/sca/bin/sca or /opt/sca/packages/
                                   is missing, and warns when the host can
                                   reach the network
-  -f, --force                   - overwrite any existing installations of sca
-  -y, --yubikey-support         - includes apt-mirror of the yubikey tools in
-                                  the image and installs the tools (PIV:
-                                  yubico-piv-tool, ykcs11, yubikey-manager,
-                                  gnupg, scdaemon) along with sca
-                                  installation. prints the scdaemon.conf
+  -f, --force                   - overwrite an existing ~/bin/sca. online it
+                                  also recreates the config files in
+                                  ~/.sca/config/ with the defaults, keeping
+                                  the old ones as <file>.<random>.bak
+  -y, --yubikey-support         - installs the PIV tools on this host
+                                  (yubico-piv-tool, ykcs11, yubikey-manager,
+                                  gnupg, scdaemon). prints the scdaemon.conf
                                   lines that let scdaemon share the yubikey
                                   with the PIV tools, when they are missing.
+                                  with --air-gapped it installs nothing more:
+                                  the stick carries the packages that
+                                  sca init sca_usb_stick -y put on it.
   -g, --openpgp                 - installs the OpenPGP ssh packages (gnupg,
                                   scdaemon, pcscd) and yubikey-manager
   -k, --fido2                   - installs the FIDO2 ssh packages
@@ -57,8 +65,14 @@ install_options:
                                   present are left alone. without it,
                                   sca install --yubikey-support only prints
                                   the lines.
-  -x, --exclude-pkcs11-support  - if specified excludes bundling of pkcs11
-                                  support in the generated sca usb image
+  -x, --exclude-pkcs11-support  - online, skips installing the PKCS#11
+                                  packages on this host (pcscd, libccid,
+                                  opensc, opensc-pkcs11,
+                                  libengine-pkcs11-openssl, pkcs11-provider).
+                                  with --air-gapped it changes nothing: the
+                                  stick carries the packages that
+                                  sca init sca_usb_stick put on it, and its
+                                  -x leaves these out.
   -u, --usb-stick-tools         - installs the usb stick builder tools
                                   (xorriso, squashfs-tools, apt-mirror,
                                   qemu-system-x86, qemu-utils), needed by
@@ -71,7 +85,9 @@ install_options:
 
   online installs use apt (Ubuntu, Debian) or dnf (Fedora). --air-gapped and
   --usb-stick-tools are Ubuntu only. the package names above are the
-  Debian ones; on Fedora their Fedora equivalents are installed.
+  Debian ones; on Fedora their Fedora equivalents are installed. with
+  --air-gapped, -g and -k install nothing: they check that their packages
+  are on this host and report the missing ones.
 ```
 
 Online installs support apt (Ubuntu, Debian) and dnf (Fedora). With
