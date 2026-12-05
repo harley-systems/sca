@@ -48,6 +48,41 @@ config_set_check_key_algo() {
 }
 
 ################################################################################
+# refuse a yubikey pin or touch policy that yubico-piv-tool would refuse when
+# the key is uploaded, before anything is exported or saved
+#
+# parameters
+#   entity - the entity being set
+#   key    - the setting name (without the entity prefix)
+#   value  - the new value
+#
+config_set_check_yubikey_policy() {
+  local entity="$1"
+  local key="$2"
+  local value="$3"
+  case "$key" in
+    yubikey_pin_policy )
+      case "$value" in
+        never|once|always ) ;;
+        * )
+          error "unsupported yubikey pin policy '${value}' for ${entity}. allowed values are "\
+"'never', 'once' and 'always'." 1
+        ;;
+      esac
+    ;;
+    yubikey_touch_policy )
+      case "$value" in
+        never|always|cached ) ;;
+        * )
+          error "unsupported yubikey touch policy '${value}' for ${entity}. allowed values are "\
+"'never', 'always' and 'cached'." 1
+        ;;
+      esac
+    ;;
+  esac
+}
+
+################################################################################
 # set a configuration setting value
 #
 # parameters
@@ -215,6 +250,7 @@ config_set_ca() {
     local key="$1"
     local value="$2"
     config_set_check_key_algo ca "$key" "$value"
+    config_set_check_yubikey_policy ca "$key" "$value"
     if [ "$key" = "name" ] || [ "$key" = "caps_name" ] || [ "$key" = "domain" ]; then
       # These are global settings without ca_ prefix
       export "$key"="$value"
@@ -245,6 +281,7 @@ config_set_subca() {
     local key="$1"
     local value="$2"
     config_set_check_key_algo subca "$key" "$value"
+    config_set_check_yubikey_policy subca "$key" "$value"
     if [ "$key" = "subca" ]; then
       export subca="$value"
       config_set_persist "subca" "$value"
@@ -273,6 +310,7 @@ config_set_user() {
     local key="$1"
     local value="$2"
     config_set_check_key_algo user "$key" "$value"
+    config_set_check_yubikey_policy user "$key" "$value"
     if [ "$key" = "user" ]; then
       export user="$value"
       config_set_persist "user" "$value"
@@ -301,6 +339,7 @@ config_set_host() {
     local key="$1"
     local value="$2"
     config_set_check_key_algo host "$key" "$value"
+    config_set_check_yubikey_policy host "$key" "$value"
     if [ "$key" = "host" ]; then
       export host="$value"
       config_set_persist "host" "$value"
@@ -331,6 +370,7 @@ config_set_service() {
     local key="$1"
     local value="$2"
     config_set_check_key_algo service "$key" "$value"
+    config_set_check_yubikey_policy service "$key" "$value"
     if [ "$key" = "service" ]; then
       export service="$value"
       config_set_persist "service" "$value"
