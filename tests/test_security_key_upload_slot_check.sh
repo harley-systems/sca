@@ -231,6 +231,50 @@ run_sca security_key upload user crt
 assert_eq 0 "${status}" "upload crt, unreadable export: exit status (${err})"
 assert_eq 1 "$(grep -c "^warning: could not check" <<<"${err}")" "upload crt, unreadable export: the warning"
 
+# --- a saved pin or touch policy yubico-piv-tool would refuse (#402): config
+# set refuses it, so it is written by hand. upload key stops before the key is
+# waited for: nothing at all runs on the key
+sca_config="${HOME}/.sca/config/sca.config"
+cp "${sca_config}" "${sca_config}.orig"
+rm -f "${slot_pub}" "${slot_crt}"
+for bad in "pin sometimes 'never', 'once' and 'always'" \
+  "touch allways 'never', 'always' and 'cached'" "touch '' 'never', 'always' and 'cached'"; do
+  read -r policy value allowed <<<"${bad}"
+  [ "${value}" = "''" ] && value=''
+  sed -i "s/^export user_yubikey_${policy}_policy_default=.*/export user_yubikey_${policy}_policy_default=${value}/" "${sca_config}"
+  grep -qx "export user_yubikey_${policy}_policy_default=${value}" "${sca_config}" || \
+    fail "setup: user_yubikey_${policy}_policy '${value}' not saved"
+  name="upload key, ${policy} policy '${value}'"
+  run_sca security_key upload user key
+  assert_eq 1 "${status}" "${name}: exit status"
+  assert_contains "${err}" "security_key_upload: user_yubikey_${policy}_policy is '${value}' in sca.config; allowed values are ${allowed}. fix it with: sca config set user yubikey_${policy}_policy <value>" \
+    "${name}: the error"
+  [ -s "${piv_log}" ] && fail "${name}: the key was used: $(cat "${piv_log}")"
+  [ -e "${slot_pub}" ] && fail "${name}: a key was imported"
+  cp "${sca_config}.orig" "${sca_config}"
+done
+
+# --- both invalid: the pin policy is named first
+sed -i -e "s/^export user_yubikey_pin_policy_default=.*/export user_yubikey_pin_policy_default=sometimes/" \
+  -e "s/^export user_yubikey_touch_policy_default=.*/export user_yubikey_touch_policy_default=allways/" "${sca_config}"
+run_sca security_key upload user key
+assert_eq 1 "${status}" "upload key, both policies bad: exit status"
+assert_contains "${err}" "user_yubikey_pin_policy is 'sometimes'" "upload key, both policies bad: the error"
+
+# --- a bad policy doesn't stop a certificate upload, which doesn't use it
+openssl pkey -in "${user_key}" -pubout > "${slot_pub}" 2>/dev/null
+run_sca security_key upload user crt
+assert_eq 0 "${status}" "upload crt, bad policies: exit status (${err})"
+grep -q -- "-a import-certificate" "${piv_log}" 2>/dev/null || fail "upload crt, bad policies: not imported"
+cp "${sca_config}.orig" "${sca_config}"
+
+# --- valid policies again: the key goes in as before, with them on import-key
+rm -f "${slot_pub}" "${slot_crt}"
+run_sca security_key upload user key
+assert_eq 0 "${status}" "upload key, valid policies: exit status (${err})"
+grep -q -- "--pin-policy=never --touch-policy=always -a import-key" "${piv_log}" 2>/dev/null || \
+  fail "upload key, valid policies: import-key argv: $(cat "${piv_log}")"
+
 # --- ykman never gets a pin or the management key
 grep -q "${mgm_key}" "${piv_log}" 2>/dev/null && fail "the management key is on a command line"
 
