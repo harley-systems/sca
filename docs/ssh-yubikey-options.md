@@ -60,10 +60,10 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 |------|---------------|--------|------------------|
 | All | `yubikey-manager` | `yubikey-manager` | `brew install ykman` |
 | PIV | `pcscd opensc` (or `ykcs11`) | `pcsc-lite opensc` | `brew install opensc` (or `yubico-piv-tool` for `libykcs11`) |
-| OpenPGP | `gnupg scdaemon` (+ `pcscd` if you use `disable-ccid`) | `gnupg2 pcsc-lite` | `brew install gnupg pinentry-mac` |
+| OpenPGP | `gnupg scdaemon` (+ `pcscd` if you use `disable-ccid`) | `gnupg2 gnupg2-scdaemon pcsc-lite` | `brew install gnupg pinentry-mac` |
 | FIDO2 | `openssh-client` ≥ 8.2 and `libfido2-1` | `openssh-clients libfido2` | `brew install openssh` |
 
-On Ubuntu/Debian, `sca install` installs these: `--yubikey-support` for PIV,
+On Ubuntu/Debian and Fedora, `sca install` installs these: `--yubikey-support` for PIV,
 `--openpgp` for OpenPGP and `--fido2` for FIDO2 (it warns if OpenSSH is older
 than 8.2). Each of them also installs `yubikey-manager`, and they can be
 combined. See [`sca install`](commands/install.md).

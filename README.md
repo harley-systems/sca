@@ -74,9 +74,11 @@ sca install -g --configure-scdaemon   # also lets scdaemon and pcscd share the Y
 sca install -k              # --fido2: openssh-client, libfido2-1 and yubikey-manager
 ```
 
-`sca install` installs packages with apt, so it works on Ubuntu and Debian
-only. On other systems it stops and lists the packages it needs; install them
-by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
+`sca install` installs packages with apt on Ubuntu and Debian, and with dnf
+on Fedora (online only: `--air-gapped` and the USB stick tools are Ubuntu
+only; on Fedora it prints the command to enable `pcscd.socket` when that is
+not active). On other systems it stops and lists the packages it needs;
+install them by hand (see [Packages](docs/ssh-yubikey-options.md#packages) and
 [YubiKey Setup › Prerequisites](docs/yubikey.md#prerequisites)) and, if your
 system doesn't start it on demand, run `sudo systemctl enable --now pcscd`.
 
@@ -107,7 +109,7 @@ from it, so either route works, but sca must be in `~/bin`.
 | Git commit signing with FIDO2 | `-k` | `sca security_key fido2_git setup` | [FIDO2 SSH › Git signing](docs/ssh-yubikey-options.md#4-git-commit-signing) | [`fido2_git.sh`](tests/hw/fido2_git.sh) |
 | Challenge-response (OTP slot 2) | `-y` (it needs only `ykman`, which `-g` and `-k` also install) | `sca security_key otp_chalresp setup` | [Challenge-response](docs/yubikey.md#challenge-response) | [`otp_chalresp.sh`](tests/hw/otp_chalresp.sh) |
 
-`sca install` supports Ubuntu and Debian. On other operating systems
+`sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems
 `sca install` isn't supported: install the packages from the
 [Packages](docs/ssh-yubikey-options.md#packages) table yourself. The hardware
 tests run on one YubiKey 5 with touch turned off; the guides' "Tested On"

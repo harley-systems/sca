@@ -477,13 +477,14 @@ output="$(dpkg-query() {
   || fail "an installed package is not reported missing offline: ${output}"
 
 # no apt-get / dpkg-query: fail before touching ~/bin, listing the packages.
-# PATH is a folder linking every tool except those two.
+# PATH is a folder linking every tool except those two, and dnf and rpm, which
+# a runner may have.
 reset_home
 no_apt_bin="$(mktemp -d "${TMPDIR:-/tmp}/sca-test-bin.XXXXXX")" || exit 2
 test_cleanup+=("${no_apt_bin}")
 for dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
   for tool in "${dir}"/*; do
-    case "${tool##*/}" in apt-get | dpkg-query ) continue ;; esac
+    case "${tool##*/}" in apt-get | dpkg-query | dnf | rpm ) continue ;; esac
     [ -e "${no_apt_bin}/${tool##*/}" ] || ln -s "${tool}" "${no_apt_bin}/${tool##*/}"
   done
 done
@@ -505,6 +506,113 @@ output="$(unset -f apt-get dpkg-query; FAKE_ARCH=aarch64 PATH="${no_apt_bin}" sc
 [[ "${output}" == *"datefudge"* ]] || fail "core packages are listed on aarch64: ${output}"
 for package in ${iso_image_tools}; do
   [[ "${output}" != *" ${package}"* ]] || fail "${package} is not listed on aarch64: ${output}"
+done
+
+# a dnf host: no apt-get, and dnf, rpm and systemctl stubbed like apt above.
+# rpm -q reports installed the names in RPM_INSTALLED, dnf records what it was
+# asked to install and fails for names in DNF_FAIL, and pcscd.socket is active
+# when PCSCD_ACTIVE is set
+rpm() {
+  [ "$1" = -q ] && [ "$2" = --quiet ] || return 1
+  [[ " ${RPM_INSTALLED:-} " == *" $3 "* ]]
+}
+dnf() {
+  echo "$*" >> "$HOME/dnf.log"
+  local arg
+  for arg in "$@"; do
+    [[ " ${DNF_FAIL:-} " == *" ${arg} "* ]] && return 1
+  done
+  return 0
+}
+systemctl() {
+  echo "$*" >> "$HOME/systemctl.log"
+  [ "$*" = 'is-active --quiet pcscd.socket' ] && [ -n "${PCSCD_ACTIVE:-}" ]
+}
+export -f rpm dnf systemctl
+dnf_install() {
+  (unset -f apt-get dpkg-query; PATH="${no_apt_bin}" sca install "$@")
+}
+
+# -y -g -k install the fedora names, skip what rpm reports installed, and never
+# use apt-get. the usb stick builder tools are skipped, even on x86_64
+reset_home
+output="$(RPM_INSTALLED="openssl gnupg2" FAKE_ARCH=x86_64 dnf_install -y -g -k 2>&1)" \
+  || fail "install -y -g -k on dnf: ${output}"
+for package in openssh-clients datefudge openssl-pkcs11 pcsc-lite pcsc-lite-ccid \
+    opensc pkcs11-provider yubico-piv-tool yubikey-manager gnupg2-scdaemon libfido2; do
+  grep -q "^install -y ${package}\$" "$HOME/dnf.log" 2>/dev/null \
+    || fail "${package} is installed with dnf: $(cat "$HOME/dnf.log" 2>/dev/null)"
+done
+for package in openssl gnupg2; do
+  grep -q "^install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package}, already installed, is not installed again"
+  [[ "${output}" == *"  ${package}: already installed, skipping"* ]] \
+    || fail "${package} is listed as skipped: ${output}"
+done
+[[ "${output}" == *"  libfido2: not installed, installing (sudo dnf install -y libfido2)"* ]] \
+  || fail "the dnf command is named: ${output}"
+[ ! -e "$HOME/apt-get.log" ] || fail "apt-get is not run on dnf"
+for package in ${iso_image_tools}; do
+  grep -q "install -y ${package}\$" "$HOME/dnf.log" \
+    && fail "${package} is not installed on dnf"
+done
+[[ "${output}" == *"skipping the usb stick builder tools: the sca usb stick is built on Ubuntu."* ]] \
+  || fail "the builder tools skip line on dnf: ${output}"
+assert_file_exists "$HOME/bin/sca" "sca copied to ~/bin on dnf"
+
+# pcscd.socket: the enable command is printed when inactive, never run, and
+# not printed when active or when neither pkcs11 nor openpgp is installed
+pcscd_hint="run 'sudo systemctl enable --now pcscd.socket' so the smart card tools can reach the yubikey."
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "pcscd hint when inactive: ${output}"
+grep -q enable "$HOME/systemctl.log" "$HOME/sudo.log" 2>/dev/null \
+  && fail "systemctl enable is never run"
+reset_home
+output="$(PCSCD_ACTIVE=1 dnf_install -y 2>&1)" || fail "install -y on dnf: ${output}"
+[[ "${output}" != *"pcscd.socket"* ]] || fail "no pcscd hint when active: ${output}"
+reset_home
+output="$(dnf_install -x -k 2>&1)" || fail "install -x -k on dnf: ${output}"
+[[ "${output}" != *"pcscd.socket"* ]] || fail "no pcscd hint without pkcs11 or openpgp: ${output}"
+reset_home
+output="$(dnf_install -x -g 2>&1)" || fail "install -x -g on dnf: ${output}"
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "pcscd hint with --openpgp: ${output}"
+
+# -n: the would-install lines name dnf, and nothing is run or written
+reset_home
+output="$(dnf_install -n -y -g -k 2>&1)"
+status=$?
+assert_eq 0 "${status}" "dry run on dnf exits 0: ${output}"
+[[ "${output}" == *"  libfido2: not installed, would install (sudo dnf install -y libfido2)"* ]] \
+  || fail "dry run on dnf lists the missing package: ${output}"
+[[ "${output}" == *"${pcscd_hint}"* ]] || fail "dry run prints the pcscd hint: ${output}"
+[ ! -e "$HOME/sudo.log" ] || fail "dry run on dnf runs no sudo: $(cat "$HOME/sudo.log")"
+[ ! -e "$HOME/dnf.log" ] || fail "dry run on dnf runs no dnf: $(cat "$HOME/dnf.log")"
+[ ! -e "$HOME/bin" ] || fail "dry run on dnf does not touch ~/bin"
+
+# a failing dnf install is reported with its retry command, the rest are tried
+reset_home
+output="$(DNF_FAIL=libfido2 dnf_install -k 2>&1)"
+status=$?
+[ "${status}" -ne 0 ] || fail "install on dnf exits non-zero when a package fails"
+[[ "${output}" == *"libfido2 - retry with: sudo dnf install -y libfido2"* ]] \
+  || fail "the dnf failure names the retry command: ${output}"
+grep -q '^install -y yubikey-manager$' "$HOME/dnf.log" 2>/dev/null \
+  || fail "packages after the failed one are still attempted on dnf"
+
+# --air-gapped on dnf: one clear error, with or without -n, before ~/bin
+air_gapped_dnf="sca install: --air-gapped installs the .deb files of an sca \
+image and needs apt-get. this host has dnf; run sca install without \
+--air-gapped. nothing was installed."
+for dry_run in '' -n; do
+  reset_home
+  sca_image
+  touch "$SCA_INSTALL_ROOT/opt/sca/packages/openssl.deb"
+  output="$(dnf_install --air-gapped ${dry_run} 2>&1)"
+  status=$?
+  [ "${status}" -ne 0 ] || fail "install --air-gapped ${dry_run} on dnf exits non-zero"
+  [[ "${output}" == *"${air_gapped_dnf}"* ]] \
+    || fail "install --air-gapped ${dry_run} on dnf names the reason: ${output}"
+  [ ! -e "$HOME/bin" ] || fail "install --air-gapped ${dry_run} on dnf does not touch ~/bin"
+  [ ! -e "$HOME/sudo.log" ] || fail "install --air-gapped ${dry_run} on dnf runs no sudo"
 done
 
 test_done
