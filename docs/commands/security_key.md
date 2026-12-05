@@ -25,6 +25,7 @@ security_key_options:
 
 The security key command is one of the following:
 
+  change_pin - change the PIV pin to one you choose, and update the pin files
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
   fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
@@ -60,7 +61,7 @@ security key related commands.
 Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, `openpgp_git` and `openpgp_key create` accepts `--device SERIAL`, the YubiKey's hardware serial as printed by `sca security_key id` (or `ykman list --serials`). The serial is passed on to the tools: `yubico-piv-tool` is pointed at that key's reader, and `pkcs11-tool` at its `YubiKey PIV #<serial>` token.
 
 - `info` and `verify`: with one key attached, `--device` is optional and nothing changes. With more than one attached and no `--device`, the command prints the attached serials and exits non-zero rather than pick one.
-- `get_crt`, `init`, `reset`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
+- `change_pin`, `get_crt`, `init`, `reset`, `unblock_pin`, `upload` and `wait_for`: these wait for the entity's configured key (`<entity>_security_key_id`). `--device` waits for the named key instead, which is how a second (backup) key of the same entity is reached. If no key is configured and more than one is attached, they refuse in the same way.
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
@@ -82,6 +83,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 **Subcommands**
 
+- [change_pin](#sca-security_key-change_pin) - change the PIV pin to one you choose, and update the pin files
 - [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
 - [fido2_reset](#sca-security_key-fido2_reset) - reset the FIDO2 application and start over (deletes its passkeys)
@@ -103,6 +105,82 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [upload](#sca-security_key-upload) - upload security document to security key
 - [verify](#sca-security_key-verify) - test that an entity's private key on the security key can sign
 - [wait_for](#sca-security_key-wait_for) - awaits for specific security key connection
+
+---
+
+## sca security_key change_pin
+
+```text
+The security key change_pin command help
+
+The security key change_pin command changes the PIV pin of a YubiKey to one
+you choose, and keeps sca's pin files in step with the key.
+
+The current pin is read from the entity's pin file, or asked for on the
+terminal when there is none. The new pin is asked for twice on the terminal,
+or read from --new-pin-file. It must be 6 to 8 printable characters with no
+spaces, and is checked before the key is touched.
+
+The pin tries left are read first: with one or none left nothing is tried, and
+the command points to unblock_pin. The current pin is tried once only; if the
+key refuses it, every pin file is left as it was. Once the key has taken the
+new pin, it is written to the pin file (mode 0600).
+
+The pin belongs to the key, not to the entity: other entities configured with
+the same security_key_id whose pin file held the old pin get the new pin too.
+Pin files with another value are left alone and named in a warning.
+
+With --no-pin-file the entity's pin file is removed instead, so the pin is
+typed each time it is needed. This is refused for ca and subca, which sign
+with the pin from their file.
+
+--device changes the pin of a second (backup) key of the same entity, and the
+entity's pin file then holds that key's pin: set the same new pin on both
+keys.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] change_pin [<change_pin_options>] [<entity>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+change_pin_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the security key with this serial instead of the
+                        one configured for the entity. needed to reach a
+                        second (backup) key of the same entity.
+  --new-pin-file FILE - read the new pin from FILE (one line) rather than
+                        asking for it on the terminal. the file is only
+                        read: remove it afterwards.
+  --no-pin-file       - remove the entity's pin file rather than writing the
+                        new pin to it, so the pin is typed each time it is
+                        needed. refused for ca and subca.
+
+The entity is one of ca, subca, user, host or service, and defaults to user.
+```
+
+**What it does:**
+- Changes the PIV PIN of the entity's YubiKey (default entity: `user`) with `yubico-piv-tool -a change-pin`, the PINs on stdin, never on a command line
+- The current PIN comes from `<prefix>yubikey-pin.txt`, or is asked for on the terminal when there is no PIN file
+- The new PIN is typed twice, or read from `--new-pin-file FILE`. It must be 6 to 8 printable ASCII characters with no spaces, and differ from the current one; it is checked before the key is touched
+- The PIN tries left are read first. With one or none left nothing is tried, and it points to [`sca security_key unblock_pin`](#sca-security_key-unblock_pin)
+- The current PIN is tried once only. If the key refuses it, every PIN file is left as it was and the tries left are given
+- Once the key has taken the new PIN, it is written to the PIN file (mode 0600). Other entities configured with the same `security_key_id` whose PIN file held the old PIN get the new PIN too; PIN files with another value are left alone and named in a warning
+- `--no-pin-file`: remove the entity's PIN file instead, so the PIN is typed each time `approve`, `create crt`, `security_key verify` or `piv_ssh setup --agent` needs it. Refused for `ca` and `subca`
+- `--device SERIAL`: change the PIN of a second (backup) key of the entity. The entity's PIN file then holds that key's PIN, so set the same new PIN on both keys
+
+**Example:**
+```bash
+sca security_key change_pin                    # the user's PIN, typed twice
+sca security_key change_pin subca              # the sub-CA's key; its PIN file is updated
+sca security_key change_pin --new-pin-file new-pin.txt subca && rm new-pin.txt
+sca security_key change_pin --no-pin-file user # type the user PIN each time from now on
+```
 
 ---
 
