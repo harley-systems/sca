@@ -6,14 +6,18 @@ install_options:
                                   when /opt/sca/bin/sca or /opt/sca/packages/
                                   is missing, and warns when the host can
                                   reach the network
-  -f, --force                   - overwrite any existing installations of sca
-  -y, --yubikey-support         - includes apt-mirror of the yubikey tools in
-                                  the image and installs the tools (PIV:
-                                  yubico-piv-tool, ykcs11, yubikey-manager,
-                                  gnupg, scdaemon) along with sca
-                                  installation. prints the scdaemon.conf
+  -f, --force                   - overwrite an existing ~/bin/sca. online it
+                                  also recreates the config files in
+                                  ~/.sca/config/ with the defaults, keeping
+                                  the old ones as <file>.<random>.bak
+  -y, --yubikey-support         - installs the PIV tools on this host
+                                  (yubico-piv-tool, ykcs11, yubikey-manager,
+                                  gnupg, scdaemon). prints the scdaemon.conf
                                   lines that let scdaemon share the yubikey
                                   with the PIV tools, when they are missing.
+                                  with --air-gapped it installs nothing more:
+                                  the stick carries the packages that
+                                  sca init sca_usb_stick -y put on it.
   -g, --openpgp                 - installs the OpenPGP ssh packages (gnupg,
                                   scdaemon, pcscd) and yubikey-manager
   -k, --fido2                   - installs the FIDO2 ssh packages
@@ -27,8 +31,14 @@ install_options:
                                   present are left alone. without it,
                                   sca install --yubikey-support only prints
                                   the lines.
-  -x, --exclude-pkcs11-support  - if specified excludes bundling of pkcs11
-                                  support in the generated sca usb image
+  -x, --exclude-pkcs11-support  - online, skips installing the PKCS#11
+                                  packages on this host (pcscd, libccid,
+                                  opensc, opensc-pkcs11,
+                                  libengine-pkcs11-openssl, pkcs11-provider).
+                                  with --air-gapped it changes nothing: the
+                                  stick carries the packages that
+                                  sca init sca_usb_stick put on it, and its
+                                  -x leaves these out.
   -u, --usb-stick-tools         - installs the usb stick builder tools
                                   (xorriso, squashfs-tools, apt-mirror,
                                   qemu-system-x86, qemu-utils), needed by
@@ -41,4 +51,6 @@ install_options:
 
   online installs use apt (Ubuntu, Debian) or dnf (Fedora). --air-gapped and
   --usb-stick-tools are Ubuntu only. the package names above are the
-  Debian ones; on Fedora their Fedora equivalents are installed.
+  Debian ones; on Fedora their Fedora equivalents are installed. with
+  --air-gapped, -g and -k install nothing: they check that their packages
+  are on this host and report the missing ones.
