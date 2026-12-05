@@ -155,13 +155,12 @@ tr 'a-f' 'b-g' < "${fixture}" > "${server}/image"
 expect_error "the downloaded ${image} is not the pinned rock64 image: its sha256 is ${bad_sha256}, not ${fixture_sha256}. it was removed." download
 assert_no_image "downloaded wrong sha256"
 
-# a failed download names the url, the pinned file, its size and sha256, why
+# a failed download names the url, the pinned file, its size and sha256, that
 # no other image is used, and how to build offline
 reset
 output="$(wget_fails=true download 2>&1)" && fail "failed download: succeeded"
 for expected in "could not download ${image_url}." \
-    "armbian publishes no signed image of the rock64 and no longer mirrors it" \
-    "the pinned ${image_name} (size ${fixture_size}, sha256 ${fixture_sha256})" \
+    "sca uses only the image pinned for the rock64, ${image_name} (size ${fixture_size}, sha256 ${fixture_sha256})" \
     "put that file into ${downloads} by hand"; do
   [[ "${output}" == *"${expected}"* ]] || fail "failed download: lacks '${expected}', got: ${output}"
 done

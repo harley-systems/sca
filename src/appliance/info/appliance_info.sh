@@ -47,6 +47,9 @@ appliance_info() {
   appliance_info_row model "${model:-unknown}"
   if [ -n "$platform" ]; then
     appliance_info_row profile "$platform ($(appliance_profile_get "$platform" name))"
+    if [ "$(appliance_profile_get "$platform" test_platform)" = yes ]; then
+      appliance_info_row "" "test_platform: yes - a QEMU test platform, not a board"
+    fi
     local key
     for key in verified arch irreversible base_image base_image_check \
         boot_prep rtc rtc_method i2c_bus root_transports; do

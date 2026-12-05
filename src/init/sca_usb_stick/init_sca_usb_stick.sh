@@ -38,7 +38,9 @@
 #
 # that is the image for --board pc, the default. for an arm board, such as
 # --board rock64, the image is the armbian disk image of the board instead, see
-# build_armbian_image. it gets the same /opt/sca, /etc/profile.d/sca.sh and
+# build_armbian_image. --board uefi-arm64 builds it the same way from armbian's
+# generic arm64 uefi image: a test image for qemu (make check-appliance), never
+# written to a disk. it gets the same /opt/sca, /etc/profile.d/sca.sh and
 # packages, built for the board's architecture, copied into its root file
 # system.
 
@@ -110,7 +112,7 @@ init_sca_usb_stick() {
   # use ubuntu version id specified below for the offline environment on sca usb
   # stick
   local ubuntu_version_id=${1:-$sca_ubuntu_version_id}
-  check_sca_usb_stick_board "$board" $test_image $include_apt_mirror
+  check_sca_usb_stick_board "$board" $test_image $include_apt_mirror "$write_device"
   check_ubuntu_version_id "$ubuntu_version_id" "init sca_usb_stick"
   check_build_host_ubuntu_version "init sca_usb_stick"
   check_iso_image_tools $include_apt_mirror $board
@@ -324,16 +326,18 @@ reuse_sca_image() {
 ################################################################################
 # the boards the sca usb stick image is built for. pc is the ubuntu desktop iso
 # image for an x86 pc. each other board is an armbian disk image for that
-# board, described by its row in get_sca_usb_stick_board_field.
+# board, described by its row in get_sca_usb_stick_board_field. uefi-arm64 is
+# not a board but qemu's arm64 virt machine: a test platform only.
 get_sca_usb_stick_boards() {
-  echo "pc rock64"
+  echo "pc rock64 uefi-arm64"
 }
 ################################################################################
 # prints a field of an arm board's row in the board table. adding a board means
 # adding its row here and its name to get_sca_usb_stick_boards.
 #
-#   image_release  - the armbian release (a github release tag) the pinned
-#                    image of the board for an ubuntu release comes from
+#   image_release  - the armbian release (a github release tag, or the armbian
+#                    version) the pinned image of the board for an ubuntu
+#                    release comes from
 #   image_file     - the pinned armbian image (a .img.xz), the only one used
 #   image_size     - its size in bytes
 #   image_sha256   - its sha256
@@ -342,10 +346,13 @@ get_sca_usb_stick_boards() {
 #   arch           - the debian architecture of the packages the board needs
 #   root_partition - the number of the partition holding the root file system
 #   boot_medium    - the medium the board boots the image from as written
+#   test_only      - yes for a test platform, whose image is booted in qemu by
+#                    make check-appliance and never written to a disk
 #
 # the image fields exist only for the ubuntu releases with a pinned image.
 # moving to another image is a reviewed change of the pin, of
-# src/appliance/platforms/rock64.conf and of docs/usb-boot-on-arm.md.
+# src/appliance/platforms/<board>.conf and, for rock64, of
+# docs/usb-boot-on-arm.md.
 #
 # parameters
 #   board               - the board, for example rock64
@@ -372,6 +379,27 @@ get_sca_usb_stick_board_field() {
     rock64:root_partition:* ) echo "1" ;;
     # the rk3328 boot rom reads spi, emmc and microsd, never usb (docs/usb-boot-on-arm.md)
     rock64:boot_medium:* ) echo "microSD card" ;;
+    # armbian's generic arm64 uefi image, which qemu-system-aarch64 -M virt
+    # boots through QEMU_EFI.fd, for make check-appliance. armbian publishes
+    # no community nightly of it, so it is the stable release on
+    # dl.armbian.com, of the same ubuntu release and kernel line as the
+    # rock64's. fetched and checked by the developer on 2026-12-04 (#284):
+    # sha256 equal to the .sha published next to it, xz stream intact, and
+    # its detached .asc signature good (gpgv) by the armbian key
+    # DF00 FAF1 C577 104B 50BF 1D00 93D6 889F 9F0E 78D5. sca checks only the
+    # size and sha256 pinned here. see make check-armbian-image
+    uefi-arm64:image_release:resolute ) echo "26.11.3" ;;
+    uefi-arm64:image_file:resolute ) echo "Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz" ;;
+    uefi-arm64:image_size:resolute ) echo "1038794780" ;;
+    uefi-arm64:image_sha256:resolute ) echo "c7e9016364262aba116a25d729cd3ded0ed9a7cf919d40d0c53a8e7b7ef472e1" ;;
+    # the archive folder: a release stays there when a newer one replaces it
+    # at the top of dl.armbian.com/uefi-arm64/
+    uefi-arm64:image_url:resolute ) echo "https://dl.armbian.com/uefi-arm64/archive/$(get_sca_usb_stick_board_field ${board} image_file ${ubuntu_version_name})" ;;
+    uefi-arm64:arch:* ) echo "arm64" ;;
+    # partition 1 is the efi system partition
+    uefi-arm64:root_partition:* ) echo "2" ;;
+    uefi-arm64:boot_medium:* ) echo "virtual usb disk in qemu" ;;
+    uefi-arm64:test_only:* ) echo "yes" ;;
   esac
 }
 ################################################################################
@@ -381,10 +409,12 @@ get_sca_usb_stick_board_field() {
 #   board               - the --board value
 #   test_image          - whether --test-image is set
 #   include_apt_mirror  - whether --include-apt-mirror is set
+#   write_device        - the --write device, empty for none
 check_sca_usb_stick_board() {
   local board=$1
   local test_image=$2
   local include_apt_mirror=$3
+  local write_device=$4
 
   if [[ " $(get_sca_usb_stick_boards) " != *" ${board} "* ]]; then
     error "init sca_usb_stick: unknown board '${board}'. the supported boards are: $(get_sca_usb_stick_boards)." 1
@@ -395,6 +425,10 @@ check_sca_usb_stick_board() {
   fi
   if [ "$include_apt_mirror" = true ]; then
     error "init sca_usb_stick: --include-apt-mirror is not supported with --board ${board}: the ubuntu $(get_sca_usb_stick_board_field ${board} arch) archive does not fit in the root file system of the ${board} image. build it without --include-apt-mirror; the packages sca needs are bundled regardless." 1
+  fi
+  # a test image boots no board, so it is refused before the long build
+  if [ -n "$write_device" ] && [ "$(get_sca_usb_stick_board_field ${board} test_only)" = yes ]; then
+    error "init sca_usb_stick: --write is not supported with --board ${board}: it is a qemu test image for make check-appliance, never written to a disk." 1
   fi
 }
 ################################################################################
@@ -759,7 +793,7 @@ download_armbian_image() {
   >&2 echo "downloading ${image_url}. this may take a while..."
   if ! wget --append-output ${log_file} -O "${downloaded_file}.part" "${image_url}"; then
     rm -f "${downloaded_file}.part"
-    error "could not download ${image_url}. armbian publishes no signed image of the ${board} and no longer mirrors it, so sca uses only the pinned ${file} (size $(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name}), sha256 $(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})). to build offline, put that file into ${downloads_folder} by hand." 1
+    error "could not download ${image_url}. sca uses only the image pinned for the ${board}, ${file} (size $(get_sca_usb_stick_board_field ${board} image_size ${ubuntu_version_name}), sha256 $(get_sca_usb_stick_board_field ${board} image_sha256 ${ubuntu_version_name})). to build offline, put that file into ${downloads_folder} by hand." 1
   fi
   check_armbian_image "${downloaded_file}.part" ${board} ${ubuntu_version_name} true || exit 1
   mv "${downloaded_file}.part" "${downloaded_file}"
@@ -830,7 +864,7 @@ build_armbian_image() {
   mkdir -p ${image_sca_folder}
   cp ${image_mount_folder}var/lib/dpkg/status ${live_dpkg_status_file}
   local copied=$?
-  detach_armbian_image ${image_mount_folder} ${loop_device}
+  detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
   if [ $copied != 0 ]; then
     rm -f ${new_image_file}.part
     error "could not read the dpkg status of ${original_image}." 1
@@ -858,7 +892,7 @@ build_armbian_image() {
     { rm -f ${new_image_file}.part; exit 1; }
   copy_into_armbian_image $live_filesystem_folder $image_mount_folder
   copied=$?
-  detach_armbian_image ${image_mount_folder} ${loop_device}
+  detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
   if [ $copied != 0 ]; then
     rm -f ${new_image_file}.part
     error "could not add sca to ${new_image_file}. the image was removed." 1
@@ -901,15 +935,26 @@ attach_armbian_image() {
     sleep 0.5
     tries=$((tries+1))
   done
+  make_loop_partition_node ${root_device}
   mkdir -p ${image_mount_folder}
   if ! sudo mount -t ext4 ${root_device} ${image_mount_folder}; then
+    # why, before detaching drops the partition
+    local reason="sudo mount -t ext4 failed, see above"
+    if [ -b ${root_device} ]; then
+      :
+    elif [ -e "$(loop_partition_sys_dev ${root_device})" ]; then
+      reason="its device node is missing although the kernel has the partition: no udev made it, and sudo mknod from /sys/class/block/$(basename ${root_device})/dev failed, see above"
+    else
+      reason="the kernel found no partition ${root_partition} on ${loop_device}, so it has no device node: the image does not have the expected partition table"
+    fi
     sudo losetup -d ${loop_device}
+    remove_loop_partition_node ${root_device}
     rmdir ${image_mount_folder} 2> /dev/null
-    error "could not mount ${root_device}, partition ${root_partition} of ${image_file}, at ${image_mount_folder} (sudo mount -t ext4 failed, see above)." 1
+    error "could not mount ${root_device}, partition ${root_partition} of ${image_file}, at ${image_mount_folder} (${reason})." 1
   fi
   if ! [ -f ${image_mount_folder}etc/armbian-release ] || \
       ! [ -f ${image_mount_folder}var/lib/dpkg/status ]; then
-    detach_armbian_image ${image_mount_folder} ${loop_device}
+    detach_armbian_image ${image_mount_folder} ${loop_device} ${root_partition}
     error "$(basename ${image_file}) does not have the expected layout: an armbian root file system, with etc/armbian-release and var/lib/dpkg/status, on partition ${root_partition}." 1
   fi
   echo ${loop_device}
@@ -917,15 +962,69 @@ attach_armbian_image() {
 }
 ################################################################################
 # unmounts the root file system of a disk image and detaches its loop device
+#
+# parameters
+#   image_mount_folder  - where the root file system is mounted
+#   loop_device         - the loop device the image is attached to
+#   root_partition      - the number of the root file system partition
 detach_armbian_image() {
   local image_mount_folder=$1
   local loop_device=$2
+  local root_partition=$3
 
-  log_detailed "detach_armbian_image: start (image_mount_folder=${image_mount_folder}, loop_device=${loop_device})"
+  log_detailed "detach_armbian_image: start (image_mount_folder=${image_mount_folder}, loop_device=${loop_device}, root_partition=${root_partition})"
   sudo umount ${image_mount_folder}
   sudo losetup -d ${loop_device}
+  remove_loop_partition_node ${loop_device}p${root_partition}
   rmdir ${image_mount_folder}
   log_detailed "detach_armbian_image: finish"
+}
+################################################################################
+# prints the sysfs file holding the major:minor of a partition of a loop
+# device, e.g. /sys/class/block/loop7p2/dev for /dev/loop7p2. SCA_SYSFS_ROOT,
+# empty but in the tests, is the folder /sys is found in
+loop_partition_sys_dev() {
+  printf '%s/sys/class/block/%s/dev' "${SCA_SYSFS_ROOT}" "$(basename $1)"
+}
+################################################################################
+# makes the device node of a partition of a loop device when the kernel has the
+# partition but nothing made its node. udev makes it on a regular host, but a
+# privileged container (make integration, make check-appliance) has its own
+# /dev without udev, where losetup --partscan leaves /dev/loopNpM missing. the
+# node is made from the major:minor the kernel lists in sysfs, replacing a
+# stale node left with other numbers. nothing is done when there is no such
+# partition, the mount then fails and says so
+#
+# parameters
+#   root_device  - the partition device, e.g. /dev/loop7p2
+make_loop_partition_node() {
+  local root_device=$1
+  local sys_dev=$(loop_partition_sys_dev ${root_device})
+
+  [ -r "${sys_dev}" ] || return 0
+  local wanted=$(cat "${sys_dev}")
+  if [ -b ${root_device} ]; then
+    local major minor
+    read -r major minor <<< "$(stat -c '%t %T' ${root_device})"
+    [ "$((16#${major})):$((16#${minor}))" = "${wanted}" ] && return 0
+  fi
+  log_detailed "make_loop_partition_node: making ${root_device} (${wanted}), no udev made it"
+  sudo rm -f ${root_device}
+  sudo mknod ${root_device} b ${wanted%:*} ${wanted#*:}
+}
+################################################################################
+# removes the device node of a partition of a detached loop device when the
+# kernel no longer has the partition: one make_loop_partition_node made, which
+# no udev removes. a node of a partition still there is left alone
+#
+# parameters
+#   root_device  - the partition device, e.g. /dev/loop7p2
+remove_loop_partition_node() {
+  local root_device=$1
+
+  [ -e ${root_device} ] || return 0
+  [ -e "$(loop_partition_sys_dev ${root_device})" ] && return 0
+  sudo rm -f ${root_device}
 }
 ################################################################################
 # prints the apt-get options that resolve and download the packages for an arm
@@ -1290,6 +1389,12 @@ print_sca_disk_image_help() {
 
   # never print a concrete device: a pasted command would overwrite whatever
   # disk happens to have that name on the user's machine
+  if [ "$board" != pc ] && [ "$(get_sca_usb_stick_board_field "${board}" test_only)" = yes ]; then
+    echo "this is a test image for qemu, booted by 'make check-appliance' (set"
+    echo "APPLIANCE_IMAGE=${new_iso_image_file} to use it). it is never a deployment"
+    echo "target: do not write it to a disk. a pass in qemu does not verify any board."
+    return
+  fi
   if [ "$board" = pc ]; then
     echo "to write the image to a usb stick, insert the stick and identify its device"
     echo "(BE CAREFUL - wrong device = data loss). a usb stick usually shows TRAN=usb, RM=1:"

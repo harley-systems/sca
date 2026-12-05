@@ -42,3 +42,11 @@ kept in UTC (/etc/adjtime), so the time zone is only a display setting. The sca 
 armbian image as <armbian image>.sca.img, so its name carries the armbian
 build it was made from, for example
 Armbian_community_26.11.0-trunk.137_Rock64_resolute_current_6.18.64_minimal.sca.img.
+
+With --board uefi-arm64, the image is built the same way from the armbian
+minimal image for arm64 uefi machines pinned in sca,
+Armbian_26.11.3_Uefi-arm64_resolute_current_6.18.65_minimal.img.xz, from
+https://dl.armbian.com/uefi-arm64/archive/, its size and sha256 checked on
+every run. It is a test image for qemu-system-aarch64 -M virt, which
+'make check-appliance' boots to check the appliance settings without a board.
+It is never a deployment target: no write instructions are printed for it.

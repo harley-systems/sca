@@ -16,6 +16,7 @@ comments. Values that are regular expressions are POSIX EREs (`grep -E`).
 | `compatible` | verify, info | ERE matched against each entry of `/proc/device-tree/compatible`, to detect the platform. Leave it out on a platform with no device tree (x86) |
 | `arch` | verify, info | `amd64` or `arm64`. A profile without `compatible` is detected when its `arch` is the machine's (`uname -m`) and no other such profile has the same `arch` |
 | `verified` | verify, info | what was verified on hardware, when and where it is recorded; `no` for a proposal (verify then says so first) |
+| `test_platform` | verify, info | `yes` for a platform that only exists to test the image, such as `uefi-arm64` (QEMU, `make check-appliance`): verify then says first that a pass verifies no board, instead of calling it a proposal |
 | `irreversible` | info (init, later) | `yes` if the boot preparation cannot be undone (a Pi 3's OTP bit) |
 | `base_image`, `base_image_check` | info (init, later) | the OS image and how its authenticity is checked. `base_image_check` names only a check somebody has actually performed; otherwise it says `none` or marks the route `(unverified)` |
 | `boot_prep` | verify, info (init, later) | how the platform is made to boot from USB: `none` (boots USB out of the box; verify then shows the boot row as `n/a`), `uboot-spi`, `rpi-eeprom` or `rpi-otp` |

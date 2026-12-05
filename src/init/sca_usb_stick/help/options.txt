@@ -46,6 +46,11 @@ sca_usb_stick_options:
                                   boot it from a usb stick, see
                                   docs/usb-boot-on-arm.md. -t and -i are not
                                   supported with it.
+                                  uefi-arm64: a test image, never written to a
+                                  disk. armbian's generic arm64 uefi image with
+                                  the same sca layer, which qemu boots for
+                                  make check-appliance. -t and -i are not
+                                  supported with it.
                                   any other board fails, listing the supported
                                   ones.
   -w, --write <device>          - optional, write the image to <device> once

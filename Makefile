@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-gnupg integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-appliance check-gnupg integration docs docs-check
 
 all: sca
 
@@ -421,11 +421,21 @@ GNUPG_IMAGES ?= debian:bookworm debian:trixie
 check-gnupg:
 	GNUPG_IMAGES="$(GNUPG_IMAGES)" ./tests/integration/gnupg.sh
 
-# Live check, not part of 'check': fails when the pinned armbian image of the
-# rock64 is gone from its github release, or its size or sha256 digest there
-# no longer matches the pin. Needs network, wget and jq; no image download.
+# Live check, not part of 'check': fails when the pinned armbian image of an
+# armbian board (rock64, uefi-arm64) is gone, or the size or sha256 its
+# publisher records no longer matches the pin. Needs network, wget and jq; no
+# image download.
 check-armbian-image: sca
-	./tests/integration/armbian_rock64_image.sh
+	./tests/integration/armbian_image.sh
+
+# check-appliance: boot the uefi-arm64 appliance image under qemu and check
+# it (first-login wizard, network wait, rtc in utc, sca appliance verify),
+# with no board attached. Not part of 'check': it needs qemu-system-arm,
+# qemu-efi-aarch64, privileged docker and the network, and under emulation a
+# run takes minutes. A pass verifies no ROCK64. See CONTRIBUTING.md
+# (Integration tests).
+check-appliance: sca
+	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) ./tests/integration/appliance_qemu.sh
 
 # Generate the command reference (docs/commands.md, docs/commands/*.md) from
 # the help files. See scripts/build-docs.sh.

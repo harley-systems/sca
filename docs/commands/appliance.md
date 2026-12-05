@@ -16,7 +16,7 @@ quietly move that clock.
 
 What differs between platforms is kept in a platform profile, so the same
 commands work on every supported platform. The known platforms are:
-raspberrypi rock64 x86.
+raspberrypi rock64 uefi-arm64 x86.
 Neither command needs an sca configuration, and neither changes anything.
 ```
 
@@ -87,7 +87,7 @@ info_options:
 
   -h, --help                - print this help
   --platform PLATFORM       - use the profile of this platform rather than
-                              detecting it. one of: raspberrypi rock64 x86
+                              detecting it. one of: raspberrypi rock64 uefi-arm64 x86
 ```
 
 ---
@@ -128,7 +128,9 @@ kernel log: run verify with sudo, or as a member of the systemd-journal group.
 
 The platform is detected from the device tree or, on a platform without one
 (x86), from the machine's architecture; --platform names it instead. A profile
-that is a proposal, not verified on hardware, is reported as such first.
+that is a proposal, not verified on hardware, is reported as such first, and so
+is a test platform (uefi-arm64, the QEMU machine of make check-appliance),
+where a pass verifies no board.
 ```
 
 **Syntax**
@@ -144,7 +146,7 @@ verify_options:
 
   -h, --help                - print this help
   --platform PLATFORM       - use the profile of this platform rather than
-                              detecting it. one of: raspberrypi rock64 x86
+                              detecting it. one of: raspberrypi rock64 uefi-arm64 x86
 ```
 
 ```bash

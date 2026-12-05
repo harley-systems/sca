@@ -60,7 +60,7 @@ _sca_init_sca_usb_stick_complete() {
         # the value of --board: the boards of get_sca_usb_stick_boards
         ubuntu_version_id_index=$((ubuntu_version_id_index+1))
         if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
-          suggestions=($(compgen -W "pc rock64" -- "$current_word"))
+          suggestions=($(compgen -W "pc rock64 uefi-arm64" -- "$current_word"))
           COMPREPLY=("${suggestions[@]}")
           return
         fi
