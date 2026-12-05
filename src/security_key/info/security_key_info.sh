@@ -390,7 +390,7 @@ security_key_info_fido2() {
       echo "PIN: set, $security_key_fido2_pin_retries tries left" ;;
     blocked )
       echo "PIN: blocked. only a FIDO2 reset recovers it, and it deletes every "\
-"passkey and resident SSH key on the key: ykman --device $serial fido reset" ;;
+"passkey and resident SSH key on the key: sca security_key fido2_reset --device $serial" ;;
     power_cycle )
       echo "PIN: blocked until the key is unplugged: unplug it and plug it back in" ;;
     * )

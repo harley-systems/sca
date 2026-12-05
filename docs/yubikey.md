@@ -484,10 +484,13 @@ ykman fido credentials delete QUERY    # QUERY: part of the RP ID, user name or 
 **Reset.** A blocked FIDO2 PIN, or a forgotten one, only comes back with a reset of the FIDO2 application:
 
 ```bash
-ykman fido reset
+sca security_key fido2_reset --device 12345678   # type the serial to confirm, then re-plug and touch the key
+sca security_key fido2_init --device 12345678    # a new FIDO2 PIN
 ```
 
-It deletes everything FIDO2 on the key: every passkey, every resident and non-resident `-sk` SSH key it made (their `~/.ssh` files stop working), and the PIN. Websites and servers that know those keys must be set up again. It touches nothing else: the PIV keys and certificates, the OpenPGP keys and the OTP slots stay. The YubiKey accepts a reset only within a few seconds of being plugged in, and it must be confirmed with a touch.
+It deletes everything FIDO2 on the key: every passkey, every resident and non-resident `-sk` SSH key it made (their `~/.ssh` files stop working), and the PIN. Websites and servers that know those keys must be set up again. It touches nothing else: the PIV keys and certificates, the OpenPGP keys and the OTP slots stay. The YubiKey accepts a reset only within a few seconds of being plugged in, and it must be confirmed with a touch: `fido2_reset` shows what is on the key and the `~/.ssh` key files that may stop working, asks for the serial, then hands over to ykman, which asks for the re-plug and the touch. ykman resets FIDO2 only with one YubiKey connected, so unplug the others first.
+
+By hand, with only that key plugged in: `ykman --device 12345678 fido reset`.
 
 ## Troubleshooting
 

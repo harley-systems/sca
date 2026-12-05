@@ -276,12 +276,12 @@ output="$(sca security_key openpgp_unblock_pin --reset-code-file "$HOME/pins/wro
   fail "a wrong reset code message: $output"
 assert_eq "" "$(cat "$D/order")" "a wrong reset code: changes"
 
-# --- the admin PIN or reset code at 0: refused, pointing to the reset section
+# --- the admin PIN or reset code at 0: refused, naming openpgp_reset
 reset_state
 echo "0 5 0" > "$D/$serial/retries"
 output="$(sca security_key openpgp_unblock_pin "${admin_args[@]}" < /dev/null 2>&1)" && \
   fail "a blocked admin PIN exits 0"
-[[ "$output" == *"admin PIN is blocked"*"--reset-code"*"Reset the OpenPGP applet"*"nothing was changed"* ]] || \
+[[ "$output" == *"admin PIN is blocked"*"--reset-code"*"reset the OpenPGP applet with 'sca security_key openpgp_reset --device $serial'"*"nothing was changed"* ]] || \
   fail "a blocked admin PIN message: $output"
 assert_untouched "a blocked admin PIN"
 echo "0 0 0" > "$D/$serial/retries"
@@ -291,7 +291,7 @@ output="$(sca security_key openpgp_unblock_pin "${admin_args[@]}" < /dev/null 2>
 echo "0 0 5" > "$D/$serial/retries"
 output="$(sca security_key openpgp_unblock_pin "${reset_args[@]}" < /dev/null 2>&1)" && \
   fail "a blocked reset code exits 0"
-[[ "$output" == *"no reset code is set, or it is blocked"*"use the admin PIN instead"*"Reset the OpenPGP applet"*"nothing was changed"* ]] || \
+[[ "$output" == *"no reset code is set, or it is blocked"*"use the admin PIN instead"*"reset the OpenPGP applet with 'sca security_key openpgp_reset --device $serial'"*"nothing was changed"* ]] || \
   fail "a blocked reset code message: $output"
 assert_untouched "a blocked reset code"
 assert_eq "0 0 5" "$(card retries)" "a blocked reset code: counters"

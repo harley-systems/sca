@@ -10,8 +10,8 @@ user PIN is typed twice.
 It reads the PIN retry counters first. If the user PIN isn't blocked, or the
 admin PIN has one try left, it asks before going on; without a terminal to ask,
 it stops unless --yes is given. If the admin PIN or reset code has no tries
-left, it stops: see Reset the OpenPGP applet in docs/gpg-yubikey.md. It prints
-the retry counters at the end.
+left, it stops and names sca security_key openpgp_reset, which resets the
+OpenPGP applet and deletes its keys. It prints the retry counters at the end.
 
 No PIN is ever put on a command line, in the log or in a file: gpg gets them on
 its stdin. sca does not store the PINs.

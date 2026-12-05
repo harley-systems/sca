@@ -69,8 +69,9 @@ gpg is not used.
   deletes the OpenPGP keys. Whether the admin PIN is still the default is not
   shown: ykman doesn't report it.
 - **FIDO2:** with no PIN set, it points to `sca security_key fido2_init`. A
-  blocked PIN is recovered only by `ykman fido reset`, which deletes the
-  passkeys. The credentials are not listed, because that needs the PIN.
+  blocked PIN is recovered only by `sca security_key fido2_reset`, which
+  deletes the passkeys. The credentials are not listed, because that needs the
+  PIN.
 - **OTP:** an empty slot 2 points to `sca security_key otp_chalresp setup`.
 
 An application that is disabled is reported with the

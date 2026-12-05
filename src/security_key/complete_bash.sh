@@ -9,7 +9,7 @@ _sca_security_key_complete() {
     subcommand_index=$((subcommand_index+1))
   done
   if [ -z "${COMP_WORDS[$subcommand_index]}" ]; then
-    suggestions=($(compgen -W "fido2_git fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+    suggestions=($(compgen -W "fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
   else
     case "${COMP_WORDS[$subcommand_index]}" in
       fido2_git )
@@ -17,6 +17,9 @@ _sca_security_key_complete() {
       ;;
       fido2_init )
         _sca_security_key_fido2_init_complete $subcommand_index
+      ;;
+      fido2_reset )
+        _sca_security_key_fido2_reset_complete $subcommand_index
       ;;
       fido2_ssh )
         _sca_security_key_fido2_ssh_complete $subcommand_index
@@ -73,7 +76,7 @@ _sca_security_key_complete() {
         _sca_security_key_wait_for_complete $subcommand_index
       ;;
       *)
-        suggestions=($(compgen -W "fido2_git fido2_init fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
+        suggestions=($(compgen -W "fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for" -- "$current_word"))
       ;;
     esac
   fi
@@ -124,6 +127,17 @@ _sca_security_key_fido2_init_complete() {
     ;;
     * )
       suggestions=($(compgen -W "-h --help --device --change --new-pin-file --current-pin-file" -- "$current_word"))
+    ;;
+  esac
+}
+_sca_security_key_fido2_reset_complete() {
+  local previous_word=${COMP_WORDS[$((COMP_CWORD-1))]}
+  case "$previous_word" in
+    --device )
+      _sca_security_key_device_complete
+    ;;
+    * )
+      suggestions=($(compgen -W "-h --help -y --yes --device" -- "$current_word"))
     ;;
   esac
 }

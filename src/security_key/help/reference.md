@@ -7,6 +7,7 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
+- `fido2_reset`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `ykman fido reset` works only with one YubiKey connected, so it stops when another is attached.
 - `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.

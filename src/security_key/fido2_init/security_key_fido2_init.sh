@@ -8,8 +8,8 @@
 # sca asks for a new PIN twice itself. sca does not store the FIDO2 PIN.
 #
 # a wrong current PIN costs one of 8 tries, and a blocked FIDO2 PIN only comes
-# back with ykman fido reset, which deletes every passkey: every PIN is checked,
-# and the retry counter read, before ykman is given one.
+# back with sca security_key fido2_reset, which deletes every passkey: every
+# PIN is checked, and the retry counter read, before ykman is given one.
 security_key_fido2_init() {
   local command=security_key_fido2_init
   local device=''
@@ -131,8 +131,8 @@ security_key_fido2_init() {
     echo "the FIDO2 PIN of $key_name is set."
   fi
   echo "sca does not store the FIDO2 PIN: remember it. 8 wrong tries in a row block"
-  echo "FIDO2, and only 'ykman fido reset' unblocks it, which deletes every passkey"
-  echo "and resident SSH key on the key."
+  echo "FIDO2, and only 'sca security_key fido2_reset' unblocks it, which deletes"
+  echo "every passkey and resident SSH key on the key."
   log_detailed "$command: finished (serial=$serial)"
 }
 ################################################################################
@@ -143,20 +143,23 @@ security_key_fido2_init() {
 # Security Key series keys, which are FIDO-only, often have no serial.
 #
 # parameters
-#   device - the serial asked for with --device, or empty
+#   device  - the serial asked for with --device, or empty
+#   command - the command name the messages start with, security_key_fido2_init
+#             if not given
 security_key_fido2_init_select_device() {
   local device="$1"
+  local command="${2:-security_key_fido2_init}"
   if [ -z "$device" ] && [ -z "$(ykman list --serials 2>/dev/null | awk 'NF')" ]; then
     local devices
     devices=$(ykman list 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
     log_detailed "security_key_fido2_init_select_device: no serials, devices=$devices"
     [ "$devices" -eq 1 ] && return 0
     [ "$devices" -gt 1 ] && \
-      error "security_key_fido2_init: $devices YubiKeys without a serial are "\
+      error "$command: $devices YubiKeys without a serial are "\
 "plugged in, and none can be chosen with --device. leave exactly one plugged "\
 "in." 1
   fi
-  security_key_openpgp_select_device security_key_fido2_init "$device"
+  security_key_openpgp_select_device "$command" "$device"
 }
 ################################################################################
 # runs 'ykman fido info' and parses it into
@@ -242,8 +245,8 @@ security_key_fido2_init_check_tries() {
     error "security_key_fido2_init: the FIDO2 PIN of $key_name has 1 try left: "\
 "one more wrong try would block FIDO2, so no PIN was tried. nothing was "\
 "changed. if you know the PIN, change it with 'ykman fido access change-pin', "\
-"which resets the counter; otherwise only 'ykman fido reset' clears it, and "\
-"that deletes every passkey and resident SSH key on the key." 1
+"which resets the counter; otherwise only 'sca security_key fido2_reset' "\
+"clears it, and that deletes every passkey and resident SSH key on the key." 1
   fi
 }
 ################################################################################
@@ -253,9 +256,9 @@ security_key_fido2_init_check_tries() {
 #   key_name - "the YubiKey SERIAL", for the message
 security_key_fido2_init_blocked() {
   error "security_key_fido2_init: the FIDO2 PIN of $1 is blocked (no tries "\
-"left). only 'ykman fido reset' clears it, which deletes every passkey and "\
-"resident SSH key on the key, and must be confirmed with a touch within "\
-"seconds of plugging the key in. nothing was changed." 1
+"left). only 'sca security_key fido2_reset' clears it, which deletes every "\
+"passkey and resident SSH key on the key, and must be confirmed with a touch "\
+"within seconds of plugging the key in. nothing was changed." 1
 }
 ################################################################################
 # exits unless a FIDO2 PIN is one line of at least min characters, counted in

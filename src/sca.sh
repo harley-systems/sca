@@ -166,7 +166,8 @@ sca_needs_no_config() {
   if [ -z "$1" ] || [ -z "$2" ] || [ "$2" = create ]; then return 0; fi
   case "$1 $2" in
     # these use gpg, git, ykman or ssh-keygen, and no CA settings
-    "security_key fido2_git"|"security_key fido2_init"|"security_key fido2_ssh"|\
+    "security_key fido2_git"|"security_key fido2_init"|"security_key fido2_reset"|\
+    "security_key fido2_ssh"|\
     "security_key openpgp_ssh"|\
     "security_key openpgp_git"|"security_key openpgp_key"|\
     "security_key openpgp_init"|"security_key openpgp_reset"|\
