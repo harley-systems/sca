@@ -1,0 +1,19 @@
+setup_options:
+
+  -h, --help          - print this help
+  --key FILE          - the FIDO2 SSH key: its .pub file, or the key file next
+                        to it. default: the single ~/.ssh/id_*_sk*.pub
+  --email EMAIL       - the email of the allowed signers line. default: git
+                        config user.email
+  --local             - set up the current repository only (git config
+                        --local), rather than every repository (git config
+                        --global, the default)
+  --no-tags           - sign commits only: leave tag.gpgSign alone
+  -n, --dry-run       - print what would change, and change nothing
+
+public_key_options:
+
+  -h, --help          - print this help
+  --key FILE          - the FIDO2 SSH key, as for setup
+  -o, --output FILE   - write the public key to FILE rather than stdout. an
+                        existing FILE is never overwritten

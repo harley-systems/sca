@@ -82,3 +82,90 @@ sign() {
   yk piv certificates generate -m "${mgmt_key}" -P "${pin}" -s CN=fixture-sign-test 9c /tmp/pub.pem \
     && yk piv certificates export 9c /tmp/cert.pem
 }
+
+# sk_flags KEY [COPY] - for a FIDO2 private key file (openssh-key-v1,
+# unencrypted), print its application and its flags byte. with COPY, and the
+# user-presence flag set, also write a copy of KEY with that flag cleared, which
+# signs without a touch. ssh-keygen -K writes every restored key with the flag
+# set (sk-usbhid.c: "flags = 0x01; /* XXX handle options? */"), and nothing in
+# these tests can touch the key.
+sk_flags() {
+  python3 - "$@" <<'PY'
+import base64
+import os
+import sys
+
+def text(data, pos):
+    n = int.from_bytes(data[pos:pos + 4], "big")
+    return data[pos + 4:pos + 4 + n], pos + 4 + n
+
+pem = open(sys.argv[1]).read().split("-----")[2]
+data = base64.b64decode("".join(pem.split()))
+magic = b"openssh-key-v1\0"
+if not data.startswith(magic):
+    sys.exit("not an openssh-key-v1 private key")
+pos = len(magic)
+cipher, pos = text(data, pos)
+if cipher != b"none":
+    sys.exit("the private key is encrypted (cipher %s)" % cipher.decode())
+_, pos = text(data, pos)                      # kdfname
+_, pos = text(data, pos)                      # kdfoptions
+if int.from_bytes(data[pos:pos + 4], "big") != 1:
+    sys.exit("expected one key")
+pos += 4
+_, pos = text(data, pos)                      # the public key
+end = pos + 4 + int.from_bytes(data[pos:pos + 4], "big")
+pos += 4 + 8                                  # the private section, after check1 and check2
+keytype, pos = text(data, pos)
+if keytype == b"sk-ssh-ed25519@openssh.com":
+    _, pos = text(data, pos)                  # the ed25519 public key
+elif keytype == b"sk-ecdsa-sha2-nistp256@openssh.com":
+    _, pos = text(data, pos)                  # the curve
+    _, pos = text(data, pos)                  # the ecdsa public point
+else:
+    sys.exit("not a FIDO2 key: %s" % keytype.decode(errors="replace"))
+application, pos = text(data, pos)
+if pos >= end:
+    sys.exit("the private section ends before the flags")
+flags = data[pos]
+print("%s 0x%02x" % (application.decode(errors="replace"), flags))
+if len(sys.argv) > 2 and flags & 0x01:
+    copy = bytearray(data)
+    copy[pos] = flags & ~0x01
+    body = base64.b64encode(bytes(copy)).decode()
+    out = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+    out += "".join(body[i:i + 70] + "\n" for i in range(0, len(body), 70))
+    out += "-----END OPENSSH PRIVATE KEY-----\n"
+    fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(out)
+PY
+}
+
+# sig_flags SIG - print the type and the flags byte of an sk signature (an
+# SSHSIG file): the blob's last string is the signature, which is its type,
+# the signature itself, then the flags (uint8) and the counter (uint32).
+sig_flags() {
+  python3 - "$@" <<'PY'
+import base64
+import sys
+
+def text(data, pos):
+    n = int.from_bytes(data[pos:pos + 4], "big")
+    return data[pos + 4:pos + 4 + n], pos + 4 + n
+
+pem = open(sys.argv[1]).read().split("-----")[2]
+data = base64.b64decode("".join(pem.split()))
+if not data.startswith(b"SSHSIG"):
+    sys.exit("not an SSHSIG signature")
+pos = 6 + 4                                   # the magic and the version
+for _ in range(4):                            # the public key, namespace, reserved, hash
+    _, pos = text(data, pos)
+sig, _ = text(data, pos)
+sigtype, pos = text(sig, 0)
+_, pos = text(sig, pos)                       # the signature itself
+if pos + 5 != len(sig):
+    sys.exit("%s is not a FIDO2 signature" % sigtype.decode(errors="replace"))
+print("%s 0x%02x" % (sigtype.decode(errors="replace"), sig[pos]))
+PY
+}
