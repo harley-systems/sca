@@ -143,7 +143,7 @@ already available.
 **Syntax**
 
 ```text
-sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [<ubuntu_version_id>]
+sca [<sca_options>] init [<init_options>] sca_usb_stick <sca_usb_stick_options> [--board <board>] [--write <device>] [<ubuntu_version_id>]
 
 init_options:
 
@@ -202,6 +202,23 @@ sca_usb_stick_options:
                                   supported with it.
                                   any other board fails, listing the supported
                                   ones.
+  -w, --write <device>          - optional, write the image to <device> once
+                                  it is built, and check it by reading it
+                                  back. <device> is the whole disk of a usb
+                                  stick, or of a microSD card or eMMC module
+                                  in a usb reader, for example the one
+                                  lsblk -do NAME,TRAN,RM,SIZE,MODEL -e 7 lists
+                                  with TRAN=usb or RM=1. sca never picks the
+                                  device. it refuses, before building, a
+                                  partition, a disk of the running system
+                                  (/, /boot, /home, swap, ...), a disk neither
+                                  removable nor on usb and a disk with
+                                  something mounted, printing the umount to
+                                  run; and a disk smaller than the image. it
+                                  then shows the disk's model, size, serial
+                                  and contents and writes only once you type
+                                  the disk's name. without --write, sca prints
+                                  the dd command to run instead.
   -n, --no-cache                - optional flag.
                                   default value is false.
                                   switches off all caching. suitable for one
@@ -315,5 +332,21 @@ sha256 pinned in sca). It is not a board: `make check-appliance` boots it in
 `qemu-system-aarch64 -M virt` to check the appliance settings without hardware,
 and it is never written to a disk. A pass in QEMU does not verify a ROCK64;
 see CONTRIBUTING.md (Integration tests).
+
+**Writing the image with sca:** `--write <device>` writes the image once it is
+built and reads it back to check it, instead of printing the `dd` command. It
+writes a USB stick, or a microSD card or eMMC module in a USB reader; the image
+is the same for all three. sca never picks the device, and refuses a
+partition, a disk of the running system, a disk neither removable nor on USB,
+a mounted disk (printing the `umount` to run) and a disk smaller than the
+image. It shows the disk's model, size, serial and contents and writes only
+once you type the disk's device name. A ROCK64 boots an eMMC module before
+microSD, see [Boot from an eMMC module](../usb-boot-on-arm.md#8-boot-from-an-emmc-module).
+
+```bash
+# Build the ROCK64 image and write it to an eMMC module in a USB reader
+# (replace sdX with the module's device)
+sca init sca_usb_stick --board rock64 --write /dev/sdX
+```
 
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.

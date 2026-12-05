@@ -51,7 +51,7 @@ _sca_init_sca_usb_stick_complete() {
 
   while [[ ${COMP_WORDS[$ubuntu_version_id_index]} == -* ]]; do
     if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
-      suggestions=($(compgen -W "-h -s -t -i -x -y -o -n -b --help --skip-cleanup --test-image --include-apt-mirror --exclude-pkcs11-support --yubikey-support --no-cache-iso --no-cache --board" -- "$current_word"))
+      suggestions=($(compgen -W "-h -s -t -i -x -y -o -n -b -w --help --skip-cleanup --test-image --include-apt-mirror --exclude-pkcs11-support --yubikey-support --no-cache-iso --no-cache --board --write" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
@@ -62,6 +62,14 @@ _sca_init_sca_usb_stick_complete() {
         if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
           suggestions=($(compgen -W "pc rock64 uefi-arm64" -- "$current_word"))
           COMPREPLY=("${suggestions[@]}")
+          return
+        fi
+        ;;
+      -w | --write )
+        # the value of --write: a device, never suggested, as sca never picks it
+        ubuntu_version_id_index=$((ubuntu_version_id_index+1))
+        if [ $COMP_CWORD == $ubuntu_version_id_index ]; then
+          COMPREPLY=()
           return
         fi
         ;;

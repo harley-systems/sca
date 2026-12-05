@@ -51,6 +51,23 @@ sca_usb_stick_options:
                                   supported with it.
                                   any other board fails, listing the supported
                                   ones.
+  -w, --write <device>          - optional, write the image to <device> once
+                                  it is built, and check it by reading it
+                                  back. <device> is the whole disk of a usb
+                                  stick, or of a microSD card or eMMC module
+                                  in a usb reader, for example the one
+                                  lsblk -do NAME,TRAN,RM,SIZE,MODEL -e 7 lists
+                                  with TRAN=usb or RM=1. sca never picks the
+                                  device. it refuses, before building, a
+                                  partition, a disk of the running system
+                                  (/, /boot, /home, swap, ...), a disk neither
+                                  removable nor on usb and a disk with
+                                  something mounted, printing the umount to
+                                  run; and a disk smaller than the image. it
+                                  then shows the disk's model, size, serial
+                                  and contents and writes only once you type
+                                  the disk's name. without --write, sca prints
+                                  the dd command to run instead.
   -n, --no-cache                - optional flag.
                                   default value is false.
                                   switches off all caching. suitable for one

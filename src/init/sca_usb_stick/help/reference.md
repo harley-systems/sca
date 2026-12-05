@@ -60,4 +60,20 @@ sha256 pinned in sca). It is not a board: `make check-appliance` boots it in
 and it is never written to a disk. A pass in QEMU does not verify a ROCK64;
 see CONTRIBUTING.md (Integration tests).
 
+**Writing the image with sca:** `--write <device>` writes the image once it is
+built and reads it back to check it, instead of printing the `dd` command. It
+writes a USB stick, or a microSD card or eMMC module in a USB reader; the image
+is the same for all three. sca never picks the device, and refuses a
+partition, a disk of the running system, a disk neither removable nor on USB,
+a mounted disk (printing the `umount` to run) and a disk smaller than the
+image. It shows the disk's model, size, serial and contents and writes only
+once you type the disk's device name. A ROCK64 boots an eMMC module before
+microSD, see [Boot from an eMMC module](../usb-boot-on-arm.md#8-boot-from-an-emmc-module).
+
+```bash
+# Build the ROCK64 image and write it to an eMMC module in a USB reader
+# (replace sdX with the module's device)
+sca init sca_usb_stick --board rock64 --write /dev/sdX
+```
+
 See [Air-Gapped Operations](../air-gapped-operations.md) for complete workflow documentation.
