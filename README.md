@@ -112,7 +112,12 @@ from it, so either route works, but sca must be in `~/bin`.
 
 `sca install` supports Ubuntu, Debian and (online) Fedora. On other operating systems
 `sca install` isn't supported: install the packages from the
-[Packages](docs/ssh-yubikey-options.md#packages) table yourself. The hardware
+[Packages](docs/ssh-yubikey-options.md#packages) table yourself. sca itself
+needs bash 4.4 or newer and GNU (util-linux) getopt, and stops with a message
+saying so when it finds anything older. macOS is untested: its stock bash 3.2
+and BSD getopt are too old, so run
+`brew install bash gnu-getopt` and put `$(brew --prefix gnu-getopt)/bin`
+first in PATH. The hardware
 tests run on one YubiKey 5 with touch turned off; the guides' "Tested On"
 tables give the models, firmware and OS versions
 ([GPG](docs/gpg-yubikey.md#tested-on), [SSH](docs/ssh-yubikey-options.md#tested-on)).
