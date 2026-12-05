@@ -9,8 +9,8 @@ subkeys to the card, and use it every day for files and Git. It also covers a
 backup YubiKey and what to do when something goes wrong.
 
 SCA automates most steps: installing the tools (1), the card PINs (2,
-`openpgp_init`), creating the keys and moving them to the card (3,
-`openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
+`openpgp_init`, and `openpgp_change_pin` to change one later), creating the
+keys and moving them to the card (3, `openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
 Git signing (5.4) and SSH (5.5), a backup card (6, `openpgp_key to_card
 --from-backup`) and a blocked user PIN (7, `openpgp_unblock_pin`), and the
 sections also show the manual way. The rest of recovery is done by hand. SCA's CA uses the
@@ -22,7 +22,8 @@ keys and PINs. Using one does not change the other.
 > daily use (5: signing, encryption, Git signing with
 > `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`),
 > a backup YubiKey with `openpgp_key to_card --from-backup` and `use_card` (6),
-> and, in recovery (7), `openpgp_unblock_pin`, a lost card with
+> changing a PIN with `openpgp_change_pin` (user PIN, admin PIN and reset
+> code), and, in recovery (7), `openpgp_unblock_pin`, a lost card with
 > `openpgp_key rotate` and `openpgp_reset` have been run on a YubiKey 5 with
 > GnuPG 2.4 on Debian; see [Tested on](#tested-on) at the bottom. The rest of
 > the page was checked against the GnuPG and `ykman` documentation but
@@ -31,6 +32,7 @@ keys and PINs. Using one does not change the other.
 > keytocard`, a backup card and switching stubs by hand), a blocked admin PIN,
 > revoking the master key, touch policies other than `off`, and macOS, Windows
 > and Fedora. [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh),
+> [`openpgp_change_pin.sh`](../tests/hw/openpgp_change_pin.sh),
 > [`openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) and
 > [`openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) run these on a test key
 > through the fixture broker (see CONTRIBUTING.md).
@@ -140,6 +142,24 @@ ykman openpgp access set-retries 5 5 5     # asks for the admin PIN
 ```
 
 ### PINs
+
+To change a PIN you know later on, without touching the others or the retry
+counters:
+
+```bash
+sca security_key openpgp_change_pin                # the user PIN, with the current one
+sca security_key openpgp_change_pin --admin        # the admin PIN, with the current one
+sca security_key openpgp_change_pin --reset-code   # set or change the reset code, with the admin PIN
+```
+
+It asks for the current PIN and the new one twice, or reads them from
+`--current-pin-file` and `--new-pin-file`, and never puts them on a command line
+or in the log. With one try left or none on the PIN it needs, it stops before
+trying it and names `openpgp_unblock_pin` (user PIN) or `openpgp_reset` (admin
+PIN). See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_change_pin).
+
+By hand:
 
 ```bash
 gpg --card-edit
@@ -885,6 +905,7 @@ Other things to keep in mind:
 | Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Backup YubiKey with `sca security_key openpgp_key to_card --from-backup` and `use_card` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Change a PIN with `sca security_key openpgp_change_pin` (user, admin, reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_change_pin.sh`](../tests/hw/openpgp_change_pin.sh) |
 | Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
 | Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
@@ -900,8 +921,8 @@ yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
 ```
 
 It prints the key model, firmware, OS and tool versions to fill in here. The
-other rows are `tests/hw/openpgp_unblock_pin.sh` and
-`tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
+other rows are `tests/hw/openpgp_change_pin.sh`,
+`tests/hw/openpgp_unblock_pin.sh` and `tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
 (see CONTRIBUTING.md).
 
 The software-key rows are the unit tests `tests/test_security_key_openpgp_*.sh`,

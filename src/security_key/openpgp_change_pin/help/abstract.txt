@@ -1,0 +1,17 @@
+The security key openpgp_change_pin command changes a PIN of the YubiKey's
+OpenPGP applet when you know the current one. It needs no sca configuration,
+and leaves the PIV PIN and PUK alone (sca security_key change_pin changes
+those).
+
+By default it changes the user PIN, with the current user PIN. With --admin it
+changes the admin PIN, with the current admin PIN. With --reset-code it sets or
+changes the reset code, with the admin PIN. The new value is typed twice.
+
+It reads the PIN retry counters first, and stops before any PIN is tried when
+the PIN it needs has one try left or none: it names sca security_key
+openpgp_unblock_pin for the user PIN, and sca security_key openpgp_reset, which
+resets the OpenPGP applet and deletes its keys, for the admin PIN. It does not
+change the retry counters, and prints them at the end.
+
+No PIN is ever put on a command line, in the log or in a file: gpg gets them on
+its stdin. sca does not store the PINs.
