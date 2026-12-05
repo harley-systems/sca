@@ -7,6 +7,9 @@ sca test
 # Run only online tests (faster, no QEMU)
 sca test --skip-air-gapped-tests
 
+# Give the air-gapped VM 40 minutes instead of the default 20
+sca test --timeout 2400
+
 # Run tests for the (only supported) Ubuntu version
 sca test 26.04-resolute
 ```
@@ -27,9 +30,9 @@ When one is missing, `sca test` stops before the online checks and names
 
 The air-gapped tests:
 1. Rebuild the test USB image with `sca init sca_usb_stick --test-image`
-2. Boot it in QEMU with no network
+2. Boot it in QEMU with no network and no window (`-display none`), its serial console saved to `~/.sca/test/air-gapped-serial.log`, and stop it after `--timeout` seconds (else `test_timeout`, else 1200; 0 means no limit)
 3. Run the same checks inside the VM
 4. Collect `results.txt` via a virtual disk, print it, and remove the disk image
 
-Exits with 0 when every check passed, and 1 when any check failed or the VM left
-no results.
+Exits with 0 when every check passed, and 1 when any check failed, the VM left
+no results, did not power off within the time limit, or QEMU failed.

@@ -36,6 +36,7 @@ The security key command is one of the following:
   info      - show the status of every PIV slot on the security key
   init      - first time initialization of security_key
   oath      - add TOTP accounts to a key and its backup; list them, show codes, delete
+  openpgp_change_pin - change the OpenPGP user PIN, admin PIN or reset code
   openpgp_git - set up Git commit and tag signing with the OpenPGP signature key
   openpgp_init - replace the factory default PINs of the OpenPGP applet
   openpgp_key - create, back up and move OpenPGP keys to the YubiKey; touch policies
@@ -68,7 +69,7 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
 - `fido2_reset`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `ykman fido reset` works only with one YubiKey connected, so it stops when another is attached.
-- `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
+- `openpgp_change_pin` and `openpgp_unblock_pin`: pick the key and make gpg act on it as `openpgp_init` does.
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
 - `openpgp_key touch`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call.
@@ -97,6 +98,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 - [info](#sca-security_key-info) - show the status of every PIV slot on the security key
 - [init](#sca-security_key-init) - first time initialization of security_key
 - [oath](#sca-security_key-oath) - add TOTP accounts to a key and its backup; list them, show codes, delete
+- [openpgp_change_pin](#sca-security_key-openpgp_change_pin) - change the OpenPGP user PIN, admin PIN or reset code
 - [openpgp_git](#sca-security_key-openpgp_git) - set up Git commit and tag signing with the OpenPGP signature key
 - [openpgp_init](#sca-security_key-openpgp_init) - replace the factory default PINs of the OpenPGP applet
 - [openpgp_key](#sca-security_key-openpgp_key) - create, back up and move OpenPGP keys to the YubiKey; touch policies
@@ -1144,6 +1146,83 @@ sca security_key oath delete --device 12345678 GitHub:alice
 ```
 
 See [TOTP codes](../yubikey.md#totp-codes).
+
+---
+
+## sca security_key openpgp_change_pin
+
+```text
+The security key openpgp_change_pin command help
+
+The security key openpgp_change_pin command changes a PIN of the YubiKey's
+OpenPGP applet when you know the current one. It needs no sca configuration,
+and leaves the PIV PIN and PUK alone (sca security_key change_pin changes
+those).
+
+By default it changes the user PIN, with the current user PIN. With --admin it
+changes the admin PIN, with the current admin PIN. With --reset-code it sets or
+changes the reset code, with the admin PIN. The new value is typed twice.
+
+It reads the PIN retry counters first, and stops before any PIN is tried when
+the PIN it needs has one try left or none: it names sca security_key
+openpgp_unblock_pin for the user PIN, and sca security_key openpgp_reset, which
+resets the OpenPGP applet and deletes its keys, for the admin PIN. It does not
+change the retry counters, and prints them at the end.
+
+No PIN is ever put on a command line, in the log or in a file: gpg gets them on
+its stdin. sca does not store the PINs.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] openpgp_change_pin [<openpgp_change_pin_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+openpgp_change_pin_options:
+
+  -h, --help          - print this help
+  --device SERIAL     - use the YubiKey with this serial. needed when more
+                        than one is attached
+  --admin             - change the admin PIN (8 to 127 characters) instead of
+                        the user PIN
+  --reset-code        - set or change the reset code (8 to 127 characters)
+                        instead of the user PIN. it needs the admin PIN
+
+  for unattended use, each PIN can be read from a file instead of the
+  terminal (one line; a trailing newline is dropped). /dev/fd/N and <(...)
+  work. PINs are never taken as option values:
+
+  --current-pin-file FILE - the current user PIN; with --admin the current
+                            admin PIN; with --reset-code the admin PIN
+  --new-pin-file FILE     - the new user PIN (6 to 127 characters), admin PIN
+                            or reset code
+```
+
+**What it does:**
+- Picks the YubiKey as `openpgp_init` does: `ykman list --serials` (`--device SERIAL` when more than one is attached), and gpg's current OpenPGP card must have that serial, or be switched to it; otherwise it refuses, so another key is never touched
+- Asks for the current PIN and the new value (twice), or reads them from `--current-pin-file` and `--new-pin-file`, and checks them before touching the card: the user PIN 6 to 127 characters, the admin PIN and reset code 8 to 127, each a single line; the new value must differ from the current PIN (in `--reset-code` mode, from the admin PIN), and a new user PIN `123456` or admin PIN `12345678` is refused
+- Reads the PIN retry counters. With one try left or none on the PIN it needs, it stops before trying it: for the user PIN it names `sca security_key openpgp_unblock_pin --device <serial>`, for the admin PIN `sca security_key openpgp_reset --device <serial>`, which deletes the OpenPGP keys
+- Changes the PIN with `gpg --change-pin` (menu 1 for the user PIN, 3 for the admin PIN, 4 for the reset code) under `--pinentry-mode loopback`, the PINs on its stdin. On a wrong current PIN it reports the tries left
+- Never changes the retry counters, and prints them read back from the card
+
+**Example:**
+```bash
+sca security_key openpgp_change_pin                # the user PIN
+sca security_key openpgp_change_pin --admin        # the admin PIN
+sca security_key openpgp_change_pin --reset-code   # the reset code, with the admin PIN
+```
+
+Unattended, with the PINs in files:
+```bash
+sca security_key openpgp_change_pin --device 12345678 \
+  --current-pin-file current.pin --new-pin-file new.pin
+```
+
+See [GPG with a YubiKey](../gpg-yubikey.md#pins) for the manual steps.
 
 ---
 

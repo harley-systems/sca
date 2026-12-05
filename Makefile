@@ -154,7 +154,7 @@ request: build/request/request.sh
 #------------------------------------------------------------------------------
 # SECURITY_KEY command and subcommands
 #------------------------------------------------------------------------------
-SECURITY_KEY_SUBCMDS := change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init oath openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for
+SECURITY_KEY_SUBCMDS := change_pin fido2_credentials fido2_git fido2_init fido2_reset fido2_ssh get_crt id info init oath openpgp_change_pin openpgp_git openpgp_init openpgp_key openpgp_reset openpgp_ssh openpgp_unblock_pin otp_chalresp piv_ssh reset unblock_pin upload verify wait_for
 
 $(eval $(call build_help,security_key,))
 $(foreach s,$(SECURITY_KEY_SUBCMDS),$(eval $(call build_help,security_key,$(s))))
@@ -335,7 +335,8 @@ completion: build/completion/completion.sh
 #------------------------------------------------------------------------------
 # COMMON utilities
 #------------------------------------------------------------------------------
-build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh src/common/sca_commit.sh
+build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh src/common/sca_commit.sh \
+		src/common/yubikey_policy.sh
 	@mkdir -p build/common
 	cat $^ > $@
 
@@ -348,6 +349,15 @@ common: build/common/common.sh
 # host. substituted for @@@UBUNTU VERSION ID@@@ in the code, help and completion.
 UBUNTU_VERSION_ID := 26.04-resolute
 
+# the date of the source sca is built from, in seconds since the epoch: a
+# correct clock cannot be earlier. substituted for @@@SOURCE EPOCH@@@ in the
+# code only, never the help, so the generated docs do not change with it.
+# 0 outside a git checkout, where the source date is unknown: asserting no
+# floor is safer than asserting a wrong one. the build time would also be a
+# true floor, but not a reproducible one, and two builds of one tree must give
+# the same sca (tests/test_sca_commit.sh) because a cached sca image is keyed
+# on its sha256.
+SCA_SOURCE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 # the commit sca is built from and its commit date, substituted for
 # @@@SCA COMMIT@@@ and @@@SCA COMMIT DATE@@@. the commit date, not the time of
 # the build, so building one commit twice gives the same sca (and the same
@@ -371,6 +381,7 @@ sca: src/sca.sh src/run.sh build/help/help.txt $(COMMANDS)
 		build/completion/completion.sh build/common/common.sh src/run.sh | \
 		sed -e 's/@@@UBUNTU VERSION ID@@@/$(UBUNTU_VERSION_ID)/g' \
 			-e 's/@@@APPLIANCE PLATFORMS@@@/$(APPLIANCE_PLATFORMS)/g' \
+			-e 's/@@@SOURCE EPOCH@@@/$(SCA_SOURCE_EPOCH)/g' \
 			-e 's/@@@SCA COMMIT@@@/$(SCA_COMMIT)/g' \
 			-e 's/@@@SCA COMMIT DATE@@@/$(SCA_COMMIT_DATE)/g' >> build/sca.sh
 	chmod 755 build/sca.sh
@@ -395,7 +406,7 @@ check-hw:
 	./tests/hw/run-all.sh
 
 # Integration tests, not part of 'check': they need the network and, for
-# 'integration', privileged docker and ~15 GB. See CONTRIBUTING.md (Tests).
+# 'integration', privileged docker and ~20 GB. See CONTRIBUTING.md (Tests).
 # check-ubuntu-key: the live ubuntu SHA256SUMS is still signed by the pinned key.
 check-ubuntu-key: sca
 	UBUNTU_VERSION_ID=$(UBUNTU_VERSION_ID) bash tests/integration/ubuntu_signing_key.sh

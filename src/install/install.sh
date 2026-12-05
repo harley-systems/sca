@@ -154,7 +154,7 @@ install_package_list() {
     yubikey_manager ) echo yubikey-manager ;;
     openpgp ) echo gnupg scdaemon pcscd ;;
     fido2 ) echo openssh-client libfido2-1 ;;
-    iso_image_tools ) echo squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror ;;
+    iso_image_tools ) echo squashfs-tools xorriso qemu-system-x86 qemu-utils apt-mirror device-tree-compiler ;;
   esac
 }
 ################################################################################

@@ -4,7 +4,7 @@ _sca_test_complete() {
 
   while [[ ${COMP_WORDS[$option_index]} == -* ]]; do
     if [ $COMP_CWORD == $option_index ]; then
-      suggestions=($(compgen -W "-has --help --air-gapped --skip-air-gapped-tests" -- "$current_word"))
+      suggestions=($(compgen -W "-hast --help --air-gapped --skip-air-gapped-tests --timeout" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
