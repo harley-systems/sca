@@ -275,7 +275,7 @@ assert_eq "" "$(card reset_code)" "a reset code is set without asking"
 # --- a second run without --roll is refused and changes nothing
 : > "$D/argv.log"
 output="$(sca security_key openpgp_init "${pin_args[@]}" 2>&1)" && fail "second run without --roll exits 0"
-[[ "$output" == *"not the factory default"*"nothing was changed"*"--roll"* ]] || \
+[[ "$output" == *"not the factory default"*"nothing was changed"*"--roll"*"sca security_key openpgp_reset --device $serial"* ]] || \
   fail "second run message: $output"
 assert_eq "$user_pin" "$(card user_pin)" "user PIN after the refused run"
 assert_eq "$admin_pin" "$(card admin_pin)" "admin PIN after the refused run"
@@ -336,7 +336,7 @@ assert_untouched "--user-pin VALUE"
 reset_state
 echo "3 0 1" > "$D/$serial/retries"
 output="$(sca security_key openpgp_init "${pin_args[@]}" 2>&1)" && fail "admin counter 1 exits 0"
-[[ "$output" == *"retry counter is 1"*"nothing was changed"* ]] || fail "admin counter 1 message: $output"
+[[ "$output" == *"retry counter is 1"*"nothing was changed"*"sca security_key openpgp_reset --device $serial"* ]] || fail "admin counter 1 message: $output"
 grep -q '^ykman --device' "$D/argv.log" && fail "admin counter 1 still runs set-retries"
 assert_untouched "admin counter 1"
 assert_eq "3 0 1" "$(card retries)" "admin counter 1: counters"

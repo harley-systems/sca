@@ -118,7 +118,7 @@ security_key_wait_for() {
         error "security_key_wait_for: more than one security key is attached "\
 "(serials: $(printf '%s\n' "$current_security_key_ids" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')) "\
 "and none is configured for '$entity'. choose one with --device SERIAL, or set "\
-"${entity}_security_key_id." 1
+"it with 'sca config set $entity security_key_id SERIAL'." 1
       fi
       last_seen_ids=$(printf '%s\n' "$current_security_key_ids" | \
         awk 'NF && $1 != "-" { printf "%s%s", sep, $1; sep=", " }')
@@ -161,10 +161,14 @@ security_key_wait_for() {
         break
       else
         if [ ${#non_matched_keys[@]} -ne 0 ]; then
-          (>&2 echo "detected insertion of a security key with a serial number "\
-"different than the one configured for the '$entity'. please, check "\
-"the configured security key id for the '$entity' or if the security "\
-"key inseted is the intended one.")
+          local new_serials=$(printf '%s\n' "${non_matched_keys[@]}" | \
+            awk 'NF { printf "%s%s", sep, $1; sep=", " }')
+          local awaited_from="configured for '$entity'"
+          [ -n "$device" ] && awaited_from="asked for with --device"
+          (>&2 echo "detected insertion of a security key with serial "\
+"$new_serials, not the one $awaited_from ($entity_security_key_id). if it is "\
+"the intended key, use it from now on with 'sca config set $entity "\
+"security_key_id SERIAL', or for one run with --device SERIAL.")
           previous_security_key_ids+=("${non_matched_keys[@]}")
         fi
         if [ ${#unreadable_keys[@]} -ne 0 ] && [ $first_time = true ]; then
@@ -182,12 +186,16 @@ security_key_wait_for() {
     first_time=false
     if [ "$timeout" -gt 0 ] && [ $((SECONDS - start)) -ge "$timeout" ]; then
       local awaited_serial="${entity_security_key_id:-none configured}"
+      local config_hint=''
+      [ -z "$device" ] && [ -n "$entity_security_key_id" ] && \
+        [ -n "$last_seen_ids" ] && config_hint="use an attached key from now on "\
+"with 'sca config set $entity security_key_id SERIAL', "
       local attached="${last_seen_ids:-none}"
       [ $last_seen_unreadable = true ] && \
         attached="$attached (and a card whose serial could not be read)"
       error "security_key_wait_for: no security key for '$entity' (serial "\
 "$awaited_serial) was attached within $timeout s; attached: $attached. attach "\
-"it, choose another with --device SERIAL, wait longer with --timeout SECONDS or "\
+"it, ${config_hint}choose another with --device SERIAL, wait longer with --timeout SECONDS or "\
 "security_key_wait_timeout (0 waits forever), or set "\
 "${entity}_use_security_key=false if $entity should not use a security key." 1
     fi

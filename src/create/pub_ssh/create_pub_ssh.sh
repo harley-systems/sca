@@ -36,7 +36,12 @@ create_pub_ssh() {
 
   local entity_pub_file=$(eval echo \${${entity}_pub_file})
   local entity_pub_ssh_file=$(eval echo \${${entity}_pub_ssh_file})
-  if [ -f $entity_pub_ssh_file ]; then
+  # an empty ssh public key is what an older sca left when ssh-keygen was
+  # missing: it holds nothing worth keeping, so it is treated as missing
+  if [ -f "$entity_pub_ssh_file" ] && ! [ -s "$entity_pub_ssh_file" ]; then
+    rm -f "$entity_pub_ssh_file"
+  fi
+  if [ -f "$entity_pub_ssh_file" ]; then
     if [ $force = false ]; then
       error "create_pub_ssh: the '$entity_pub_ssh_file' already exists. use "\
 "--force to backup existing, and generate new one." 1
@@ -44,7 +49,7 @@ create_pub_ssh() {
       mv "$entity_pub_ssh_file" "$entity_pub_ssh_file.$RANDOM.bak"
     fi
   fi
-  if ! [ -f $entity_pub_file ]; then
+  if ! [ -f "$entity_pub_file" ]; then
     local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
     if [ $entity_use_security_key = false ]; then
       error "create_pub_ssh: the entity public key not found in file-system and "\
@@ -60,17 +65,26 @@ create_pub_ssh() {
     log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh form)"
     return 0
   fi
-  local ssh_keygen_command="ssh-keygen \
-    -i \
-    -mPKCS8 \
-    -f $entity_pub_file \
-    > $entity_pub_ssh_file"
-
-  log_verbose "$ssh_keygen_command"
-  if ! eval "$ssh_keygen_command" && command -v ssh-keygen > /dev/null; then
-    # an older ssh-keygen may not import every key type (ed25519 for one).
-    # don't leave an empty ssh public key behind
-    rm -f "$entity_pub_ssh_file"
+  if ! command -v ssh-keygen > /dev/null; then
+    >&2 echo "warning: no ssh public key for '$entity': ssh-keygen is not installed "\
+"(package openssh-client; 'sca install' installs it)."
+    log_detailed "create_pub_ssh: finish (entity='${entity}', force='${force}', no ssh-keygen)"
+    return 0
+  fi
+  # ssh-keygen writes to a temporary file that is moved into place only when
+  # it worked, so a failed conversion never leaves an empty ssh public key
+  local tmp_pub_ssh_file
+  tmp_pub_ssh_file=$(mktemp "${entity_pub_ssh_file}.XXXXXX") || \
+    error "create_pub_ssh: could not create a temporary file next to '$entity_pub_ssh_file'." 1
+  log_verbose "ssh-keygen -i -mPKCS8 -f $entity_pub_file > $entity_pub_ssh_file"
+  if ssh-keygen -i -mPKCS8 -f "$entity_pub_file" > "$tmp_pub_ssh_file" \
+      && [ -s "$tmp_pub_ssh_file" ]; then
+    # mktemp makes the file private; give it the mode a redirect would have
+    chmod "$(printf '%o' $(( 0666 & ~0$(umask) )))" "$tmp_pub_ssh_file"
+    mv "$tmp_pub_ssh_file" "$entity_pub_ssh_file"
+  else
+    # an older ssh-keygen may not import every key type (ed25519 for one)
+    rm -f "$tmp_pub_ssh_file"
     >&2 echo "warning: no ssh public key for '$entity': this system's ssh-keygen "\
 "can't convert the key in '$entity_pub_file' to ssh form."
   fi

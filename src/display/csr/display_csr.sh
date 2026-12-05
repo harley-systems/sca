@@ -29,6 +29,9 @@ display_csr() {
   local entity=$1
   local entity_id=$2
   local -a old_entity=()
+  # switch to entity_id only to find its files: clear the name fields not
+  # given rather than stop for them (see config_set_positional)
+  local config_set_missing_names=empty
   log_detailed "display_csr: start (entity=${entity}, entity_id=${entity_id})"
 
 
@@ -42,11 +45,11 @@ display_csr() {
   fi
 
   local entity_csr_file=$(eval echo \${${entity}_csr_file})
-  if ! [ -f $entity_csr_file ]; then
+  if ! [ -f "$entity_csr_file" ]; then
     error "display_csr: certificate signature file doesn't exist. check the "\
 "configuration." 1
   fi
-  local openssl_command="openssl req -in $entity_csr_file -text"
+  local openssl_command="openssl req -in $(printf '%q' "$entity_csr_file") -text"
 
   log_verbose "$openssl_command"
   eval $openssl_command

@@ -14,15 +14,17 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
+    change_pin|fido2_credentials|fido2_git|fido2_init|fido2_reset|fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_reset|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|reset|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
-supported values are 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git',
-'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'otp_chalresp', 'piv_ssh', 'unblock_pin',
+supported values are 'change_pin', 'fido2_credentials', 'fido2_git', 'fido2_init',
+'fido2_reset', 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git', 'openpgp_init', 'openpgp_key',
+'openpgp_reset', 'openpgp_ssh',
+'openpgp_unblock_pin', 'otp_chalresp', 'piv_ssh', 'reset', 'unblock_pin',
 'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
@@ -260,20 +262,20 @@ get_yubikey_pin_parameter() {
 # the path of the PIN file, for a pin-source= attribute in a PKCS#11 URI.
 # the PIN itself must never go in the URI: a URI is a command-line argument,
 # so the PIN would be readable in ps for as long as the call runs.
-# gated on the same pin policy as get_yubikey_pin_parameter, so a key that
-# needs no PIN still gets no attribute.
+# not gated on the pin policy, unlike get_yubikey_pin_parameter: the policy
+# decides whether the card checks the PIN, but ykcs11 wants a C_Login before
+# any private key operation either way. with pin policy never (the user, host
+# and service default) and no pin-source, openssl would prompt for a PIN sca
+# has, or fail with no terminal to prompt on.
 get_yubikey_pin_file_parameter() {
   local entity="$1"
   local pin_file=""
-  local entity_yubikey_pin_policy=$(eval echo \$${entity}_yubikey_pin_policy)
-  if [ "$entity_yubikey_pin_policy" = "always" ] || [ "$entity_yubikey_pin_policy" = "once" ]; then
-    local entity_pin_file=$(eval echo \$${entity}_yubikey_pin_file)
-    # -s, not -f: an empty PIN file means "no PIN" by the convention security
-    # key verify already follows. Pointing pin-source at it would make openssl
-    # log in with an empty PIN and fail, where returning nothing leaves openssl
-    # to prompt as it did before pin-source was used here.
-    [ -s "$entity_pin_file" ] && pin_file="$entity_pin_file"
-  fi
+  local entity_pin_file=$(eval echo \$${entity}_yubikey_pin_file)
+  # -s, not -f: an empty PIN file means "no PIN" by the convention security
+  # key verify already follows. Pointing pin-source at it would make openssl
+  # log in with an empty PIN and fail, where returning nothing leaves openssl
+  # to prompt as it did before pin-source was used here.
+  [ -s "$entity_pin_file" ] && pin_file="$entity_pin_file"
   echo "$pin_file"
 }
 ################################################################################
@@ -410,6 +412,20 @@ warn_yubikey_touch_expected() {
     "confirm usage of the $entity key."
 }
 ################################################################################
+# prints which PIV values are still the factory defaults, one per line: pin,
+# puk, management key. ykman piv info warns for each one that is, reading it
+# from the key's metadata (firmware 5.3 and later), which spends no retries;
+# without the metadata it can't tell, and nothing is printed.
+#
+# parameters
+#   piv_info - the output of 'ykman piv info'
+security_key_piv_defaults() {
+  grep -qixF 'WARNING: Using default PIN!' <<< "$1" && echo pin
+  grep -qixF 'WARNING: Using default PUK!' <<< "$1" && echo puk
+  grep -qixF 'WARNING: Using default Management key!' <<< "$1" && echo 'management key'
+  return 0
+}
+################################################################################
 # the readers that hold a card, one per line: "<opensc reader number><TAB><name>"
 #
 # the reader NAME is carried alongside the number, not discarded: it is the only
@@ -505,6 +521,94 @@ security_key_select_device() {
   printf '%s\t%s\n' "$serial" "$reader_name"
 }
 ################################################################################
+# selects the key an 'openssl -engine pkcs11' call signs with for an entity,
+# and prints "<pkcs11 module path><TAB><pkcs11 uri>" for it. the uri has no pin
+# attribute: the caller appends its own pin-source.
+#
+# a pkcs11 uri with an id alone signs with the first token that holds that id,
+# which with two yubikeys attached need not be the entity's: the stored pin then
+# goes to the wrong key and spends its retries. so a yubikey is signed with
+# through ykcs11, which labels each token "YubiKey PIV #<serial>", and the uri
+# names the token of the key chosen:
+#   - with device, the key with that serial (it must be attached);
+#   - else the key security_key_wait_for finds for the entity: the one with
+#     its security_key_id, or the only key attached.
+# both refuse more than one key with nothing chosen, before any pin is used.
+# any other security key type is signed with through opensc, by id alone.
+#
+# parameters
+#   entity - the entity whose key signs
+#   device - the serial asked for with --device, or empty
+security_key_signing_key() {
+  local entity="$1"
+  local device="$2"
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  local entity_pkcs11_id=$(eval echo \${${entity}_pkcs11_id})
+  local device_option=()
+  [ -n "$device" ] && device_option=(--device "$device")
+  log_detailed "security_key_signing_key: entity:'$entity' type:'$entity_security_key_type' device:'$device'"
+  # ykcs11 for a yubikey, opensc otherwise; a missing configured module is
+  # searched for, and named in the error when it is found nowhere
+  local module_setting
+  module_setting=$(signing_pkcs11_module_setting "$entity")
+  resolve_pkcs11_library "$module_setting"
+  local module="${!module_setting}"
+  if [ "$entity_security_key_type" != "yubikey" ]; then
+    security_key_wait_for "${device_option[@]}" "$entity" >/dev/null || exit $?
+    printf '%s\tpkcs11:id=%%%s;type=private\n' "$module" "$entity_pkcs11_id"
+    return 0
+  fi
+  local serial
+  if [ -n "$device" ]; then
+    local selected
+    selected=$(security_key_select_device "$device") || exit $?
+    serial="${selected%%$'\t'*}"
+  else
+    local reader
+    reader=$(security_key_wait_for "$entity") || exit $?
+    serial=$(security_key_id --security-key-type yubikey | \
+      awk -v nr="$reader" '$2 == nr { print $1; exit }')
+  fi
+  local token=''
+  if [[ "$serial" =~ ^[0-9]+$ ]]; then
+    token="token=YubiKey%20PIV%20%23${serial};"
+  else
+    # with no ykman, security_key_id reads the opensc serial, which is not what
+    # ykcs11 labels the token with. with one key attached there is nothing to
+    # choose between, so the token is left out, as it always was.
+    local count=$(security_key_id --security-key-type yubikey | \
+      awk '$2 != "-" && NF' | wc -l)
+    [ "$count" -eq 1 ] || \
+      error "security_key_signing_key: the key '${serial:-$device}' has no "\
+"YubiKey hardware serial to select it by, and more than one key is attached. "\
+"check that ykman is installed." 1
+    log_detailed "security_key_signing_key: no hardware serial for the key "\
+"('$serial'), and it is the only one attached: the token is not named"
+  fi
+  log_detailed "security_key_signing_key: module:'$module' serial:'$serial'"
+  printf '%s\tpkcs11:%sid=%%%s;type=private\n' "$module" "$token" "$entity_pkcs11_id"
+}
+################################################################################
+# returns 0 when the security key with the given serial is attached now, and 1
+# otherwise. the attached keys are listed once: unlike security_key_wait_for,
+# this never prompts for a key or waits for one.
+#
+# parameters
+#   entity - the entity whose security_key_type the keys are listed with
+#   serial - the serial to look for, matched exactly
+security_key_attached() {
+  local entity="$1"
+  local serial="$2"
+  [ -z "$serial" ] && return 1
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  local type_option=()
+  [ -n "$entity_security_key_type" ] && \
+    type_option=(--security-key-type "$entity_security_key_type")
+  local ids=$(security_key_id "${type_option[@]}")
+  log_detailed "security_key_attached: entity:'$entity' serial:'$serial' attached:'$ids'"
+  printf '%s\n' "$ids" | awk -v want="$serial" '$1 == want { found = 1 } END { exit !found }'
+}
+################################################################################
 # exits, naming the first missing one, unless all the given tools are found.
 # shared by the security_key openpgp_* commands.
 #
@@ -557,7 +661,7 @@ security_key_openpgp_select_device() {
   local command="$1"
   local device="$2"
   local attached
-  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  attached=$(ykman list --serials </dev/null 2>/dev/null | awk 'NF { print $1 }')
   local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
   log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
   local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
@@ -576,4 +680,166 @@ security_key_openpgp_select_device() {
     error "$command: no security key with serial '$device' is attached "\
 "(attached: $serials)." 1
   printf '%s\n' "$device"
+}
+################################################################################
+# prints the serial of the yubikey to act on, picked with
+# security_key_openpgp_select_device. one exception: when no key has a serial
+# ('ykman list --serials' lists none), no --device is given and 'ykman list'
+# shows exactly one device, prints nothing, and ykman is run without --device.
+# Security Key series keys, which are FIDO-only, often have no serial.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_ykman_select_device() {
+  local command="$1"
+  local device="$2"
+  if [ -z "$device" ] && [ -z "$(ykman list --serials </dev/null 2>/dev/null | awk 'NF')" ]; then
+    local devices
+    devices=$(ykman list </dev/null 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
+    log_detailed "security_key_ykman_select_device: no serials, devices=$devices"
+    [ "$devices" -eq 1 ] && return 0
+    [ "$devices" -gt 1 ] && \
+      error "$command: $devices YubiKeys without a serial are "\
+"plugged in, and none can be chosen with --device. leave exactly one plugged "\
+"in." 1
+  fi
+  security_key_openpgp_select_device "$command" "$device"
+}
+################################################################################
+# reads a PIN into the variable named, from a file or the terminal.
+# shared by the security_key openpgp_* commands that set PINs, and by
+# change_pin for the PIV PIN.
+#
+# parameters
+#   command  - the command name the messages start with
+#   variable - the name of the variable to set
+#   label    - what the PIN is, for prompts and messages
+#   option   - the option that names its file, for messages
+#   file     - the file to read it from, or empty to ask for it
+#   confirm  - true to have it typed twice
+security_key_openpgp_get_pin() {
+  local command="$1" variable="$2" label="$3" option="$4" file="$5" confirm="$6"
+  local value='' again=''
+  if [ -n "$file" ]; then
+    { [ -r "$file" ] && [ ! -d "$file" ]; } || \
+      error "$command: can't read the $label from '$file' ($option). nothing "\
+"was changed." 1
+    # read, not cat or $(...): no process, and only one newline is stripped
+    IFS= read -r -d '' value < "$file"
+    value=${value%$'\n'}
+  else
+    [ -t 0 ] || \
+      error "$command: the $label is needed, but $option was not given and "\
+"stdin is not a terminal to ask for it. nothing was changed." 1
+    IFS= read -r -s -p "Enter the $label: " value
+    echo >&2
+    if [ "$confirm" = true ]; then
+      IFS= read -r -s -p "Repeat the $label: " again
+      echo >&2
+      [ "$value" = "$again" ] || \
+        error "$command: the two entries of the $label don't match. nothing "\
+"was changed." 1
+    fi
+  fi
+  printf -v "$variable" '%s' "$value"
+}
+################################################################################
+# exits unless a PIN is one line of min to 127 bytes
+#
+# parameters
+#   command - the command name the messages start with
+#   label   - what the PIN is, for the message
+#   value   - the PIN
+#   min     - its minimum length
+security_key_openpgp_check_pin() {
+  local command="$1" label="$2" value="$3" min="$4"
+  [[ "$value" == *$'\n'* ]] && \
+    error "$command: the $label must be a single line. nothing was changed." 1
+  # the card counts bytes
+  local LC_ALL=C
+  if [ ${#value} -lt "$min" ] || [ ${#value} -gt 127 ]; then
+    error "$command: the $label must be $min to 127 characters long. nothing "\
+"was changed." 1
+  fi
+}
+################################################################################
+# reads gpg's current card, and switches to the one with the given serial if it
+# is another one. returns 1 if it is still another one, with that card's serial
+# in security_key_openpgp_current_serial for the caller's message.
+#
+# parameters
+#   command - the command name the messages start with
+#   serial  - the yubikey serial, as ykman lists it
+security_key_openpgp_select_card() {
+  local command="$1"
+  local serial=$((10#$2))
+  security_key_openpgp_read_card "$command"
+  security_key_openpgp_current_serial=$(security_key_openpgp_card_serial)
+  log_detailed "security_key_openpgp_select_card: gpg's card is "\
+"'$security_key_openpgp_current_serial', wanted '$serial'"
+  [ "$security_key_openpgp_current_serial" = "$serial" ] && return 0
+  command -v gpg-connect-agent >/dev/null 2>&1 || return 1
+  # the application ID: D27600012401, the OpenPGP version (the current card's
+  # first), 0006 for Yubico, the serial in BCD and 0000. SWITCHCARD is GnuPG
+  # 2.3 and later, SERIALNO --demand the fallback for 2.2. the AID field is
+  # looked up by name, as a reader name could hold a colon.
+  local current_version
+  current_version=$(printf '%s\n' "$security_key_openpgp_card_status" | \
+    awk -F: '$1 == "Reader" { for (i = 2; i < NF; i++) if ($i == "AID") { print substr($(i + 1), 13, 4); exit } }')
+  local version aid
+  for version in $current_version 0304 0303 0201; do
+    aid=$(printf 'D27600012401%s0006%08d0000' "$version" "$serial")
+    log_detailed "security_key_openpgp_select_card: switching to '$aid'"
+    gpg-connect-agent "SCD SWITCHCARD $aid" "SCD SERIALNO --demand=$aid" /bye >/dev/null 2>&1
+    security_key_openpgp_read_card "$command"
+    security_key_openpgp_current_serial=$(security_key_openpgp_card_serial)
+    [ "$security_key_openpgp_current_serial" = "$serial" ] && return 0
+  done
+  return 1
+}
+################################################################################
+# prints the serial of the card in security_key_openpgp_card_status, without
+# leading zeros, as ykman lists it
+security_key_openpgp_card_serial() {
+  local serial
+  serial=$(printf '%s\n' "$security_key_openpgp_card_status" | awk -F: '$1 == "serial" { print $2; exit }')
+  if [[ "$serial" =~ ^[0-9]{1,8}$ ]]; then
+    echo $((10#$serial))
+  else
+    printf '%s\n' "$serial"
+  fi
+}
+################################################################################
+# prints the PIN retry counters of the card in security_key_openpgp_card_status:
+# "<user PIN> <reset code> <admin PIN>"
+security_key_openpgp_counters() {
+  printf '%s\n' "$security_key_openpgp_card_status" | \
+    awk -F: '$1 == "pinretry" { print $2, $3, $4; exit }'
+}
+################################################################################
+# judges the output of a gpg PIN dialog (--change-pin, or --card-edit with
+# unblock) run with --status-fd 1. returns 0 when gpg reports success, 2 when
+# the card rejected the current PIN, and 1 otherwise, with gpg's messages in
+# security_key_openpgp_gpg_message. success is judged from the status lines,
+# as gpg exits 0 whatever the outcome. logs the status lines, which name no
+# PIN, and nothing else.
+#
+# parameters
+#   command - the command name the log line starts with
+#   rc      - gpg's exit code
+#   output  - gpg's stdout and stderr
+security_key_openpgp_gpg_pin_result() {
+  local command="$1" rc="$2" output="$3"
+  security_key_openpgp_gpg_message=''
+  log_detailed "$command: rc=$rc, status:"\
+"'$(printf '%s\n' "$output" | grep -E '^\[GNUPG:\] (SC_OP_|BAD_PASSPHRASE)' | tr '\n' ' ')'"
+  if [ "$rc" = 0 ] && printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_SUCCESS' && \
+      ! printf '%s\n' "$output" | grep -q '^\[GNUPG:\] SC_OP_FAILURE'; then
+    return 0
+  fi
+  security_key_openpgp_gpg_message=$(printf '%s\n' "$output" | \
+    awk '/^gpg: / { sub(/^gpg: /, ""); printf "%s%s", sep, $0; sep = "; " }')
+  printf '%s\n' "$output" | grep -qE '^\[GNUPG:\] (SC_OP_FAILURE 2|BAD_PASSPHRASE)' && return 2
+  return 1
 }

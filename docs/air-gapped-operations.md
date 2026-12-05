@@ -32,10 +32,10 @@ On your online Ubuntu 26.04 system, install SCA together with the image
 creation tools (add `--yubikey-support` if you will use YubiKeys):
 
 ```bash
-sca install --yubikey-support
+sca install --usb-stick-tools --yubikey-support
 ```
 
-An online `sca install` on an x86_64 host also installs (other architectures skip them, as they cannot build the stick):
+With `--usb-stick-tools`, an online `sca install` on an x86_64 host also installs (other architectures skip them, as they cannot build the stick):
 - `xorriso` - For creating the hybrid BIOS and UEFI ISO image
 - `squashfs-tools` - For reading and packing Ubuntu filesystem layers
 - `apt-mirror` - For offline package repositories
@@ -69,9 +69,9 @@ back to `old-releases.ubuntu.com`) and checked against the published
 
 The built image (`.sca.iso`, or `.sca.img` for rock64) is cached in
 `~/.sca/downloads/` too, with a `.options` file next to it. It is reused only
-when it was built with the same options **and the same installed sca
-(`~/bin/sca`)**, recorded by its sha256. After `make deploy` or an upgrade, the
-old image is refused with "... was not built with the requested options" and
+when it was built with the same options **and by the same sca (the one you
+run `sca init sca_usb_stick` with)**, recorded by its sha256. After sca changes
+(a new `make`, `make deploy` or an upgrade), the old image is refused with "... was not built with the requested options" and
 the `rm -f` command that removes it, so the stick always carries the current
 sca. Each build starts from an empty `~/.sca/live_filesystem/`, so files kept
 by `-s`, a `-t` build or a failed run never reach the image.
@@ -162,7 +162,6 @@ the key:
 | YubiKey PIV tool and PKCS#11 module | `yubico-piv-tool`, `ykcs11` | 2.7.2 |
 | YubiKey Manager (`ykman`) | `yubikey-manager` | 5.8.0 |
 | GnuPG with smart card daemon | `gnupg`, `scdaemon` | 2.4.8 |
-| datefudge | `datefudge` | 1.27 |
 
 The PKCS#11, OpenSC and PC/SC packages are left out with `-x`. The YubiKey and
 GnuPG packages are only bundled with `-y`. All of them come from the Ubuntu
@@ -227,43 +226,128 @@ The live environment automatically:
 
 ### Root CA Operations
 
+#### Check the clock
+
+An offline machine has no network time, and its clock can be wrong or even
+behind (a dead RTC, `fake-hwclock`). Check it before you sign anything, and set
+it to the current UTC time if it is off:
+
+```bash
+date -u
+sudo date -u -s 'YYYY-MM-DD HH:MM:SS'
+```
+
+`sca create crt`, `sca approve`, `sca create crl` and `sca revoke` refuse to
+sign when the clock is earlier than the signing CA's newest certificate or
+CRL, so a wrong clock never silently backdates what they sign. A clock that is
+behind but still after those is not caught: check it anyway.
+
 #### Create Root CA
 
 ```bash
-# Configure CA parameters
-sca config set ca mycompany
-sca config set domain .mycompany.com
+# Your organization: a short name (used in file names, and with the domain
+# suffix for the CA's DNS domain) and the name shown in certificates
+sca config set ca mycompany "My Company"
+# Domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 
-# Generate root CA key (stays on air-gapped system)
+# The root CA key goes on its own YubiKey, not the sub-CA's: keep it offline.
+# init sets a random PIN, PUK and management key, saved to
+# ~/.sca/keys/<ca>/private/ (back them up offline), and records this key's
+# serial as ca security_key_id, if none is set yet
+sca security_key init ca
+
+# Create the root CA key. create key also puts it on the YubiKey (slot 82), and
+# leaves a copy in ~/.sca/keys/<ca>/private/<ca>-ca-key.pem: back it up to your
+# offline storage (here a USB stick mounted at /mnt/secret) first, then delete
+# it (rm on macOS, which has no shred)
 sca create key ca
+cp -r ~/.sca/keys /mnt/secret/
+shred -u ~/.sca/keys/<ca>/private/<ca>-ca-key.pem
 
-# Create self-signed root certificate
+# Create the self-signed root certificate. create crt also puts it on the
+# YubiKey: check it
+sca create csr ca
 sca create crt ca
+sca security_key verify ca
 ```
+
+For a root CA kept in a file on an offline machine instead, run
+`sca config set ca use_security_key false` before `sca create key ca`, and skip
+`security_key init ca`, the `shred` and `security_key verify ca`. The key file
+then *is* the root key: keep it on the offline storage. Either way,
+`sca approve subca` below signs with the root CA, so its YubiKey (or its key
+file) must be at hand then.
 
 #### Sign Sub-CA Certificate
 
-When a sub-CA CSR is brought in (via second USB):
+A sub-CA's request comes in, and its certificate goes out, on a transfer USB
+stick (here mounted at `/mnt/transfer`), as `.tgz` archives in
+`~/.sca/transfer/`. The root and the sub-CA host must use the same `ca` name
+and organisation (`sca config set ca <ca> "<organisation>"`): the name is part
+of the archive paths, and the root signs only requests from its own
+organisation. The root needs no `config set subca`: `sca approve subca <subca>`
+picks the sub-CA for that one command, and the certificate's subject comes from
+the request.
+
+On the sub-CA host, with its YubiKey initialised (`sca security_key init subca`):
 
 ```bash
-# Mount the transfer USB
-sudo mount /dev/sdb1 /mnt
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
 
-# Import the CSR
-sca import csr subca /mnt/subca-csr.tar.gz
+# create key puts the key on the YubiKey; back up the key file it leaves and
+# delete it, as in procedures.md (Add New Administrator)
+sca create key subca
+sca create csr subca
 
-# Review and approve
-sca display csr subca
-sca approve subca
+# writes ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz
+sca export csr subca
+sudo mkdir -p /mnt/transfer
+sudo mount /dev/sdb1 /mnt/transfer
+sudo cp ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz /mnt/transfer/
+sudo umount /mnt/transfer
+```
 
-# Create signed certificate
-sca create crt subca
+On the air-gapped root:
 
-# Export for transfer back
-sca export crt subca
-cp ~/.sca/transfer/* /mnt/
+```bash
+sudo mkdir -p /mnt/transfer
+sudo mount /dev/sdb1 /mnt/transfer
 
-sudo umount /mnt
+# import unpacks every .tgz in ~/.sca/transfer/ into ~/.sca/keys/, and moves
+# the archives to ~/.sca/transfer/imported/
+mkdir -p ~/.sca/transfer
+cp /mnt/transfer/*.tgz ~/.sca/transfer/
+sca import
+
+# review the request, then sign it. approve prints a note that the
+# certificate was not uploaded: that's expected, the sub-CA's YubiKey isn't
+# here. it writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz, with the
+# sub-CA certificate and the root CA certificate
+sca display csr subca <subca>
+sca approve subca <subca>
+
+# copy that archive only: ~/.sca/transfer/ also holds a <ca>/ folder and
+# imported/
+sudo cp ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz /mnt/transfer/
+sudo umount /mnt/transfer
+```
+
+Back on the sub-CA host, with its YubiKey attached:
+
+```bash
+sudo mount /dev/sdb1 /mnt/transfer
+cp /mnt/transfer/<ca>-<subca>-subca-crt.pem.tgz ~/.sca/transfer/
+sudo umount /mnt/transfer
+
+# puts ~/.sca/keys/<ca>/<ca>-ca-crt.pem and
+# ~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem in place, and moves the
+# archives (the request's too) to ~/.sca/transfer/imported/
+sca import
+
+# put the certificate on the YubiKey, next to the key, and check them
+sca security_key upload subca crt
+sca security_key verify subca
 ```
 
 ### Data Transfer
@@ -283,6 +367,7 @@ On the live USB, sca files are located at:
 | Path | Contents |
 |------|----------|
 | `/opt/sca/bin/sca` | The sca executable |
+| `/opt/sca/build-info` | What the image embeds: `sca_commit`, `sca_commit_date`, `sca_sha256`, `image_built` (shown by `sca appliance info`) |
 | `/opt/sca/packages/` | Pre-downloaded .deb packages |
 | `/opt/sca/apt-mirror/` | Mirrored apt repositories (if included) |
 | `/etc/ssl/sca/` | Default sca configuration, copied from the build machine's `~/.sca/config/` (`*.config`, `*.conventions`, `*.ini`; no backups) |

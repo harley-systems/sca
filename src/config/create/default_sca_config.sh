@@ -28,7 +28,10 @@ export ca_security_key_type_default=yubikey
 #   from ykman info, grep Serial (stable, does not change with cert uploads).
 # For other smart cards: use the hex digits of the card serial from
 #   opensc-tool (CHUID format, e.g. 4C-35-1D-D2-5B-DE).
-export ca_security_key_id_default="5414483"
+# Left empty, the only security key attached is used. sca security_key init
+#   <entity> records the serial of the key it initialised when none is set.
+#   To choose a key yourself: sca config set <entity> security_key_id <serial>
+export ca_security_key_id_default=""
 # yubico-piv-tool help explains the slots enumeration
 # -s, --slot=ENUM          What key slot to operate on  (possible
 #                            values="9a", "9c", "9d", "9e", "82",
@@ -86,7 +89,7 @@ export subca_use_security_key_default=true
 #
 export subca_security_key_type_default=yubikey
 #
-export subca_security_key_id_default="5414483"
+export subca_security_key_id_default=""
 # 9c is for Digital Signature (PIN always checked)
 export subca_pkcs11_id_default="02"
 #export subca_pkcs11_id_default="pkcs11:model=PKCS%2315%20emulated;manufacturer=piv_II;serial=f6907938c58b8aeb;token=PIV%20Card%20Holder%20pin%20%28PIV_II%29;id=%01;object=PIV%20AUTH%20pubkey;type=public"
@@ -111,7 +114,7 @@ export service_use_k8s_secret_default=true
 #
 export service_security_key_type_default=
 #
-export service_security_key_id_default="5414483"
+export service_security_key_id_default=""
 #
 export service_pkcs11_id_default="05"
 #
@@ -132,7 +135,7 @@ export host_use_security_key_default=false
 #
 export host_security_key_type_default=yubikey
 #
-export host_security_key_id_default="5414483"
+export host_security_key_id_default=""
 #
 export host_pkcs11_id_default="06"
 #
@@ -161,7 +164,7 @@ export user_use_security_key_default=false
 #
 export user_security_key_type_default=yubikey
 #
-export user_security_key_id_default="5414483"
+export user_security_key_id_default=""
 # 9a is for PIV Authentication (ykcs11 ID: 01)
 export user_pkcs11_id_default="01"
 #

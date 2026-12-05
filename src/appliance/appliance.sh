@@ -68,8 +68,8 @@ appliance_profile_get() {
     }'
 }
 ################################################################################
-# a /proc or /sys path. SCA_APPLIANCE_ROOT is a test hook: the tests point it at
-# a fake tree. it is empty in normal use.
+# a path on the appliance, e.g. under /proc, /sys or /opt/sca. SCA_APPLIANCE_ROOT
+# is a test hook: the tests point it at a fake tree. it is empty in normal use.
 appliance_path() {
   printf '%s%s' "${SCA_APPLIANCE_ROOT}" "$1"
 }

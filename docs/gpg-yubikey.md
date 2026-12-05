@@ -11,25 +11,29 @@ backup YubiKey and what to do when something goes wrong.
 SCA automates most steps: installing the tools (1), the card PINs (2,
 `openpgp_init`), creating the keys and moving them to the card (3,
 `openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
-Git signing (5.4) and SSH (5.5), and the sections also show the manual way.
-Backup cards and recovery (6, 7) are done by hand. SCA's CA uses the
+Git signing (5.4) and SSH (5.5), a backup card (6, `openpgp_key to_card
+--from-backup`) and a blocked user PIN (7, `openpgp_unblock_pin`), and the
+sections also show the manual way. The rest of recovery is done by hand. SCA's CA uses the
 **PIV** applet; OpenPGP is a separate applet on the same YubiKey, with its own
 keys and PINs. Using one does not change the other.
 
 > **Testing status.** Card setup (section 2), option B with
-> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4)
-> and daily use (5: signing, encryption, Git signing with
-> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`)
-> have been run on a YubiKey 5 with GnuPG 2.4 on Debian; see
-> [Tested on](#tested-on) at the bottom. The rest of the page was checked
-> against the GnuPG and `ykman` documentation but **not yet run on hardware**:
-> the `gpg --card-edit` menus (`passwd`, `key-attr`, `generate`, i.e.
-> option A), a by-hand `--edit-key keytocard`, touch policies other than
-> `off`, the backup YubiKey (6), recovery (7), and macOS, Windows and Fedora.
-> [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) runs sections 2, 3 (option B,
-> with `sca security_key openpgp_key`), 4 (touch policy `off` only) and 5
-> (including SSH in 5.5) on a test key through the fixture broker (see
-> CONTRIBUTING.md).
+> `sca security_key openpgp_key` (3), setting the touch policies to `off` (4),
+> daily use (5: signing, encryption, Git signing with
+> `sca security_key openpgp_git` and SSH with `sca security_key openpgp_ssh`),
+> a backup YubiKey with `openpgp_key to_card --from-backup` and `use_card` (6),
+> and, in recovery (7), `openpgp_unblock_pin`, a lost card with
+> `openpgp_key rotate` and `openpgp_reset` have been run on a YubiKey 5 with
+> GnuPG 2.4 on Debian; see [Tested on](#tested-on) at the bottom. The rest of
+> the page was checked against the GnuPG and `ykman` documentation but
+> **not yet run on hardware**: the `gpg --card-edit` menus (`passwd`,
+> `key-attr`, `generate`, i.e. option A), the by-hand steps (`--edit-key
+> keytocard`, a backup card and switching stubs by hand), a blocked admin PIN,
+> revoking the master key, touch policies other than `off`, and macOS, Windows
+> and Fedora. [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh),
+> [`openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) and
+> [`openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) run these on a test key
+> through the fixture broker (see CONTRIBUTING.md).
 
 **Contents**
 
@@ -46,9 +50,9 @@ keys and PINs. Using one does not change the other.
 
 | Ubuntu/Debian | Fedora | macOS (Homebrew) |
 |---------------|--------|------------------|
-| `sudo apt install gnupg scdaemon yubikey-manager` | `sudo dnf install gnupg2 pcsc-lite yubikey-manager` | `brew install gnupg pinentry-mac ykman` |
+| `sudo apt install gnupg scdaemon yubikey-manager` | `sudo dnf install gnupg2 gnupg2-scdaemon pcsc-lite yubikey-manager` | `brew install gnupg pinentry-mac ykman` |
 
-On Ubuntu/Debian, `sca install --openpgp` installs these packages. Add
+On Ubuntu/Debian and Fedora, `sca install --openpgp` installs these packages. Add
 `--configure-scdaemon` to have `scdaemon` share the YubiKey with the PIV tools
 through `pcscd` (see [Coexistence with PIV and SCA](#8-coexistence-with-piv-and-sca)):
 
@@ -67,6 +71,11 @@ The `ykman` commands on this page use the **ykman 5.x** syntax
 (`ykman openpgp access ...`, `ykman openpgp keys ...`). Older releases, such as
 the one in Ubuntu 18.04, use different subcommand names; check
 `ykman --version` and `ykman openpgp --help`.
+
+`sca security_key openpgp_*` supports **GnuPG 2.2.8 or later, up to 2.4**
+(`gpg --version`): Debian 12 ships 2.2.40, Ubuntu 22.04 2.2.27 and Debian 13
+2.4.7. `openpgp_key use_card --import` and `--fetch` read the key with
+`gpg --show-keys`, which needs 2.2.8.
 
 Check that GnuPG can see the card:
 
@@ -169,7 +178,7 @@ gpg --card-edit
 gpg --card-edit
 # gpg/card> admin
 # gpg/card> name           # cardholder name
-# gpg/card> url            # where your public key can be downloaded, used by "fetch" (see 5.1)
+# gpg/card> url            # where your public key can be downloaded, used by `use_card --fetch` (see 5.1)
 ```
 
 ## 3. Keys
@@ -278,8 +287,9 @@ code, to an encrypted USB drive (or two) that stays offline. Only `public.asc`
 leaves the offline machine.
 
 Keep a copy of the whole `$GNUPGHOME` too: you will need it to rotate subkeys
-or extend expiry dates. A backup YubiKey can be loaded from the `.asc` files
-alone ([section 6](#6-backup-yubikey)).
+or extend expiry dates (`sca security_key openpgp_key extend`, see
+[Rotate or extend subkeys](#rotate-or-extend-subkeys)). A backup YubiKey can be
+loaded from the `.asc` files alone ([section 6](#6-backup-yubikey)).
 
 #### 3.4 Move the subkeys to the card
 
@@ -396,7 +406,23 @@ during a `git rebase` that re-signs many commits.
 ### 5.1 Set up a new machine
 
 The card holds the private keys, but GnuPG on each machine also needs your
-public key and the stubs that point at the card.
+public key, the stubs that point at the card, and to know that the key is your
+own. With the YubiKey plugged in:
+
+```bash
+sca security_key openpgp_key use_card --import public.asc   # the public.asc that create wrote
+sca security_key openpgp_key use_card --fetch               # or: from the URL set on the card
+```
+
+It imports the public key only if it holds no secret key, exactly one primary
+key, and every key on the card as a subkey of it. Otherwise it stops, and
+your keyring and trust stay as they were. `--fetch` downloads the key into a
+temporary `GNUPGHOME` first, so it gets the same checks. Then it sets the
+key's trust to ultimate (the card proves it is yours), creates the stubs, and
+prints which card and key gpg now uses. It needs no PIN and does not change
+the card.
+
+#### By hand
 
 ```bash
 gpg --import public.asc      # or: gpg --card-edit, then "fetch" if you set "url"
@@ -578,6 +604,25 @@ is *not* on a card is a real secret key.
 `gpg --card-status` shows the remaining tries under "PIN retry counter" (user
 PIN, reset code, admin PIN).
 
+#### With sca
+
+```bash
+sca security_key openpgp_unblock_pin                # with the admin PIN
+sca security_key openpgp_unblock_pin --reset-code   # with the reset code instead
+```
+
+It asks for the admin PIN (or the reset code) and a new user PIN, typed twice,
+and prints the retry counters at the end. If the user PIN isn't blocked, or the
+admin PIN has one try left, it asks before going on (`--yes` skips the
+question). With no admin PIN or reset code tries left, it stops and changes
+nothing: see [Blocked admin PIN](#blocked-admin-pin). The YubiKey puts the user
+PIN retry counter back to 3; set it again as in [Retries](#retries) if you use
+another value. For unattended use, `--admin-pin-file`, `--reset-code-file` and
+`--user-pin-file` read the PINs from files, and `--device SERIAL` picks the key;
+see [the command reference](commands/security_key.md#sca-security_key-openpgp_unblock_pin).
+
+#### By hand
+
 With the **admin PIN**:
 
 ```bash
@@ -599,14 +644,65 @@ gpg --card-edit
 ### Blocked admin PIN
 
 The admin PIN can't be unblocked. [Reset the applet](#reset-the-openpgp-applet)
-and load the subkeys again from your offline backup (as in
-[section 6](#6-backup-yubikey)). With keys generated on the card (option A),
-they are lost.
+with `sca security_key openpgp_reset` and load the subkeys again from your
+offline backup (as in [section 6](#6-backup-yubikey)); the command prints the
+steps. With keys generated on the card (option A), they are lost.
 
 ### Lost or stolen card
 
-The card's PIN protects the keys, but treat them as exposed. On the offline
-machine:
+The card's PIN protects the keys, but treat them as exposed: revoke the
+subkeys that were on it and replace them with new ones.
+
+#### With sca
+
+On the offline machine, with the master key (the `$GNUPGHOME` you kept in
+section 3.3):
+
+```bash
+sca security_key openpgp_key rotate
+```
+
+It lists the subkeys it will revoke and asks first (`--yes` skips the
+question; without a terminal it needs it). Then it revokes every subkey that
+isn't revoked yet, with the reason "key has been compromised", adds a new
+`[S]`, `[E]` and `[A]` subkey (the same algorithm as the old ones unless
+`--algo` says otherwise, expiring in 2 years unless `--expire` does), and
+writes `master-and-subkeys-<time>.asc`, `subkeys-<time>.asc` and
+`public-<time>.asc` to the backup folder (`~/.sca/keys/openpgp/<FPR>/`). The
+old backup files are not changed. It refuses, changing nothing, where only
+stubs or the public key of the master key are. Then:
+
+1. **Copy the new backup files** to your offline backup drives:
+   `master-and-subkeys-<time>.asc` and `subkeys-<time>.asc` are secret.
+2. **Move the new subkeys to a new card** (set its PINs first with
+   `openpgp_init`, as in [section 2](#2-set-up-the-card)):
+
+   ```bash
+   sca security_key openpgp_key to_card --device <new serial>
+   ```
+
+3. **A backup YubiKey** still holds the revoked subkeys. Load the new ones
+   from the backup, replacing them (`to_card --from-backup` picks the newest
+   `subkeys-<time>.asc`):
+
+   ```bash
+   sca security_key openpgp_key to_card --from-backup --device <backup serial> --force
+   ```
+
+4. **Publish the updated public key**: copy `public-<time>.asc` off the
+   offline machine, run `gpg --import public-<time>.asc` on each machine you
+   use, and update the key on your Git host, the keyservers or URL you use,
+   and with the people who encrypt to you.
+
+Old signatures stay valid; files encrypted to the old `[E]` subkey can still
+be decrypted from the backup. If `rotate` fails after it changed the keyring,
+it says what it revoked, added and wrote. Once it has added a subkey, finish
+by hand as below: running it again would revoke the new subkeys too. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+#### By hand
+
+On the offline machine:
 
 1. **Revoke the subkeys** that were on the card:
 
@@ -619,8 +715,9 @@ machine:
    # gpg> save
    ```
 
-2. **Add new subkeys** ([section 3.2](#32-add-the-subkeys)), back them up and
-   move them to a new card ([section 3.4](#34-move-the-subkeys-to-the-card)).
+2. **Add new subkeys** ([section 3.2](#32-add-the-subkeys)), back them up
+   ([section 3.3](#33-back-up)) and move them to a new card
+   ([section 3.4](#34-move-the-subkeys-to-the-card)).
 3. **Publish the updated public key** (`gpg --armor --export <FPR>`): to your
    Git host, to keyservers or URL you use, and to the people who encrypt to you.
    Old signatures stay valid; files encrypted to the old `[E]` subkey can still
@@ -629,10 +726,49 @@ machine:
 If you have a backup YubiKey with the same subkeys, it holds keys you have
 just revoked: load the new subkeys onto it as well.
 
-If the **master key** itself is lost or exposed, publish the revocation
-certificate from [section 3.3](#33-back-up) and start again with a new key.
+### Lost or exposed master key
+
+If the **master key** itself is lost or exposed, revoke it with the
+revocation certificate from [section 3.3](#33-back-up), publish the revoked
+key, and start again with a new key ([section 3](#3-keys)).
+Revocation is permanent: once the revoked key is published, the key and all
+its subkeys can't be used again.
+
+#### With sca
+
+On any machine with the key in its keyring (the public key is enough) and the
+backup folder:
+
+```bash
+sca security_key openpgp_key revoke --fingerprint <FPR>
+```
+
+It takes `revoke.asc` from the backup folder (`~/.sca/keys/openpgp/<FPR>/`,
+or `--backup-dir`, or the file `--revocation-file` names) and checks that it
+is a revocation certificate of that key before importing anything. It says
+the revocation is permanent and asks first (`--yes` skips the question;
+without a terminal it needs it). It removes the `:` GnuPG puts in front of
+the certificate in a temporary copy, so the file itself is not changed,
+imports it, and checks that gpg lists the key as revoked. The certificate
+carries the reason "no reason specified". It then writes the revoked public
+key to `revoked-public-<FPR>.asc` in the backup folder (or `--output`), and
+says where to publish it:
+
+1. your Git host: replace the key there;
+2. the keyservers you use, or the URL stored on the card (what
+   `use_card --fetch` reads);
+3. the people who encrypt to you or check your signatures;
+4. every other machine with the key: `gpg --import revoked-public-<FPR>.asc`.
+
+If the key isn't in the keyring, import it first:
+`gpg --import ~/.sca/keys/openpgp/<FPR>/public.asc`. A key that is already
+revoked is left as it is. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+#### By hand
+
 GnuPG puts a `:` in front of the certificate so that it can't be imported by
-accident; remove that character first, then:
+accident; remove that character first (in a copy), then:
 
 ```bash
 gpg --import revoke.asc
@@ -641,27 +777,78 @@ gpg --armor --export <FPR>    # publish this
 
 ### Rotate or extend subkeys
 
-To extend all subkeys by another two years (on the offline machine, with the
-master key):
+To see when the subkeys expire, on any machine with the public key:
 
 ```bash
-gpg --quick-set-expire <FPR> 2y '*'
+sca security_key openpgp_key extend --show
+#   [S] <SUBFPR> expires 2028-12-04 (730 days left)
+```
+
+To extend all subkeys to two years from now, run this on the offline machine,
+with the master key (the `$GNUPGHOME` you kept in section 3.3):
+
+```bash
+sca security_key openpgp_key extend --expire 2y
+```
+
+It extends every subkey that isn't revoked, including ones that have already
+expired, and leaves the master key alone. It writes the updated public key to a
+new `public-<time>.asc` in the backup folder (`~/.sca/keys/openpgp/<FPR>/`);
+`public.asc` is not changed. Copy that file off the offline machine, run
+`gpg --import public-<time>.asc` on each machine you use, and update the key on
+your Git host. The keys on the card don't change, so there is no need to run
+`keytocard` (or `to_card`) again.
+
+`master-and-subkeys.asc` and `subkeys.asc` still hold the old expiry dates: a
+keyring or backup YubiKey loaded from them needs `extend` again.
+
+For a planned rotation, replace the subkeys rather than extend them: on the
+offline machine, `sca security_key openpgp_key rotate --reason superseded`
+revokes them as superseded and adds new ones, then move those to the cards as
+in [Lost or stolen card](#lost-or-stolen-card).
+
+By hand, name the subkeys: `'*'` only changes subkeys that haven't expired
+yet.
+
+```bash
+gpg --list-keys --with-subkey-fingerprints <FPR>   # the subkey fingerprints
+gpg --quick-set-expire <FPR> 2y <SUBFPR> <SUBFPR> <SUBFPR>
 gpg --armor --export <FPR> > public.asc     # publish the updated key
 ```
 
-The keys on the card don't change, so there is no need to run `keytocard`
-again. Import the new `public.asc` on each machine you use.
-
 ### Reset the OpenPGP applet
 
-The last resort, when the admin PIN is blocked or the card is in an unknown
-state:
+The last resort, when the admin PIN is blocked or forgotten, or the card is in
+an unknown state:
+
+```bash
+sca security_key openpgp_reset [--device SERIAL]
+```
+
+It shows the key's serial, `ykman openpgp info` and the fingerprints of the
+keys on the card, and asks for the serial to be typed (without a terminal it
+needs `--yes`). Then it resets the applet and prints the next steps:
+
+```bash
+sca security_key openpgp_init --device SERIAL       # new PINs
+sca security_key openpgp_key to_card --from-backup --fingerprint <FPR> --device SERIAL
+sca security_key openpgp_key use_card --device SERIAL
+sca security_key openpgp_key touch --device SERIAL sig on   # only if it was set
+```
+
+`to_card` is offered when a backup of the card's keys is found under
+`~/.sca/keys/openpgp/<FPR>/`; otherwise keys generated on the card are lost,
+and a backup kept elsewhere is loaded with `--backup-dir DIR`. It needs no sca
+configuration; see
+[the command reference](commands/security_key.md#sca-security_key-openpgp_reset).
+
+By hand:
 
 ```bash
 ykman openpgp reset
 ```
 
-This deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
+Either way, this deletes **all** OpenPGP keys on the card and puts the PINs, reset code,
 retries and touch policies back to their defaults. It is the only way to clear
 a `fixed` or `cached-fixed` touch policy. It does
 **not** touch the PIV applet, so your SCA keys and certificates stay. Do not
@@ -683,7 +870,8 @@ Other things to keep in mind:
 
 - The OpenPGP PINs and the PIV PIN are separate. Blocking one does not block
   the other.
-- `ykman openpgp reset` and `ykman piv reset` each reset only their own applet.
+- `ykman openpgp reset` (`sca security_key openpgp_reset`) and `ykman piv reset`
+  (`sca security_key reset`) each reset only their own applet.
 - Touch policies are set separately: `sca security_key openpgp_key touch`
   (or `ykman openpgp keys set-touch`) for OpenPGP, the slot's policy for PIV (see
   [YubiKey Setup](yubikey.md)).
@@ -696,17 +884,32 @@ Other things to keep in mind:
 | Offline master key + `keytocard`, with `sca security_key openpgp_key` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Touch policies (`off` only) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | File sign/encrypt, Git signing with `sca security_key openpgp_git`, SSH with `sca security_key openpgp_ssh` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
-| Backup YubiKey, stub switching | _to be filled in_ | | | |
-| Recovery (unblock, revoke, reset) | _to be filled in_ | | | |
+| Backup YubiKey with `sca security_key openpgp_key to_card --from-backup` and `use_card` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
+| Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
+| Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
+| `sca security_key openpgp_key` `create`, `extend`, `rotate` (a wrong passphrase changes nothing) and `revoke`, and the stubbed card steps of every `openpgp_*` command: software keys, no YubiKey | none | Debian 12 (bookworm) | GnuPG 2.2.40 | `tests/test_security_key_openpgp_*.sh` |
+| The same: software keys, no YubiKey | none | Ubuntu 22.04 (jammy) | GnuPG 2.2.27 | `tests/test_security_key_openpgp_*.sh` |
 
 Nobody runs touch policies other than `off` on hardware: the test key is never
-touched. To rerun the first four rows on a test key:
+touched. No test runs the by-hand steps (`--edit-key keytocard` per card,
+switching stubs by hand), or a blocked admin PIN. To rerun the rows that name `openpgp.sh` on a test key:
 
 ```bash
 yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
 ```
 
-It prints the key model, firmware and tool versions to fill in here.
+It prints the key model, firmware, OS and tool versions to fill in here. The
+other rows are `tests/hw/openpgp_unblock_pin.sh` and
+`tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
+(see CONTRIBUTING.md).
+
+The software-key rows are the unit tests `tests/test_security_key_openpgp_*.sh`,
+whose real-gpg parts skip without gpg. `make check-gnupg` runs them under GnuPG 2.2 and 2.4
+(`debian:bookworm` and `debian:trixie` containers; needs docker and the
+network) and prints the GnuPG version with each result. To run one release
+only: `make check-gnupg GNUPG_IMAGES=debian:bookworm`. See CONTRIBUTING.md
+(Tests).
 
 ## References
 

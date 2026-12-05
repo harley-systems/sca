@@ -323,8 +323,8 @@ use a test YubiKey anyway: a session gets one Unix socket, and through it can ru
 the key. It never shows a test any other USB device, so the YubiKey you keep plugged into the same machine
 stays out of reach.
 
-The broker does not need the touch fixture. While the fixture is out of service, the test key (serial
-38263298) is plugged straight into the laptop. When a fixture is attached, the broker also passes on
+The broker does not need the touch fixture. The test key (serial 38263298) is plugged straight into the
+laptop. When a fixture is attached, the broker also passes on
 touches and power commands (see [Client](#client)); without one they are refused, and nothing else changes.
 
 - The config maps a slot name (`4` or `5`, the fixture's names) to a test key's serial. The broker finds
@@ -519,10 +519,9 @@ full 40-character SHA on a branch of the configured repository. A test path is r
 
 ### What still needs a person
 
-- Anything that needs a touch, while the fixture is out of service. For FIDO2 that means
-  `sca security_key fido2_ssh create`, a FIDO2 reset, and signing with a key that needs user presence.
-- The one-time FIDO2 credential that `tests/hw/fido2_ssh_restore_sign.sh` needs (one touch; see
-  [CONTRIBUTING.md](../../CONTRIBUTING.md#the-fido2-ssh-credential-one-time-one-touch)).
+Nothing that needs a touch is on this list: sca's tests never configure it, and a SKIP for it is the right
+result (see [Touch is never tested](../../CONTRIBUTING.md#touch-is-never-tested)).
+
 - Rerunning `broker/install.sh` after `broker/Dockerfile` changes.
 - Plugging test keys in or out, and adding a key's serial to the config.
 - NFC, and any key that isn't a configured test key, including your own.
