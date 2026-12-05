@@ -276,7 +276,14 @@ log() {
       ;;
   esac
   # the log can still hold a path, a subject or a serial, so it is created
-  # 0600 rather than at the caller's umask -- which is what left it 0644.
-  [ -e "${log_file}" ] || ( umask 077; : >> "${log_file}" )
+  # 0600 rather than at the caller's umask -- which is what left it 0644 --
+  # and a missing folder for it 0700. if they can't be created (a read-only
+  # HOME), log to /dev/null for the rest of the run, so no log line and no
+  # '>> ${log_file}' redirect elsewhere prints an error or stops the command
+  # it redirects.
+  if [ ! -e "${log_file}" ]; then
+    ( umask 077; mkdir -p -- "${log_file%/*}" && : >> "${log_file}" ) 2>/dev/null \
+      || log_file=/dev/null
+  fi
   echo "${message}" >> "${log_file}"
 }
