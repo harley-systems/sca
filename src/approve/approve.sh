@@ -110,10 +110,10 @@ approve() {
 
   case "$sign_by_entity" in
     ca)
-      export OPENSSL_CONF=${sca_conf_folder}ca.ini
+      export OPENSSL_CONF="${sca_conf_folder}ca.ini"
       ;;
     subca)
-      export OPENSSL_CONF=${sca_conf_folder}subca.ini
+      export OPENSSL_CONF="${sca_conf_folder}subca.ini"
       ;;
   esac
 
