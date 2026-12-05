@@ -6,12 +6,14 @@ export verbosity_default=none
 ################################################################################
 # CA SETTINGS
 ################################################################################
+# the identity below is a placeholder: sca create csr and sca request refuse
+# to issue a certificate while it is unchanged (src/common/placeholder.sh).
+# set yours with: sca config set ca <name> "<Organisation>"
+export name_default=example
 #
-export name_default=harley
+export caps_name_default="Example Org"
 #
-export caps_name_default="Harley Systems"
-#
-export domain_default=.systems
+export domain_default=.com
 #
 export ca_bits_default=2048
 # key algorithm: rsa, ec-p256, ec-p384, ed25519, ml-dsa-44, ml-dsa-65 or
@@ -70,16 +72,17 @@ export ca_yubikey_touch_policy_default=always
 ################################################################################
 # SUBCA SETTINGS
 ################################################################################
+# placeholders, set with:
+# sca config set subca <subca> <name> <surname> <given_name> <initials>
+export subca_default=example-subca
 #
-export subca_default=aharon
+export subca_name_default=Example
 #
-export subca_name_default=Aharon
+export subca_surname_default=Subca
 #
-export subca_surname_default=Haravon
+export subca_given_name_default=Example
 #
-export subca_given_name_default=Aharon
-#
-export subca_initials_default=A.H.
+export subca_initials_default=X.X.
 #
 export subca_bits_default=2048
 #
@@ -145,16 +148,17 @@ export host_yubikey_touch_policy_default=never
 ################################################################################
 # USER SETTINGS
 ################################################################################
+# placeholders, set with:
+# sca config set user <user> <name> <surname> <given_name> <initials>
+export user_default=example-user
 #
-export user_default=aharon
+export user_name_default=Example
 #
-export user_name_default=Aharon
+export user_surname_default=User
 #
-export user_surname_default=Haravon
+export user_given_name_default=Example
 #
-export user_given_name_default=Aharon
-#
-export user_initials_default=A.H.
+export user_initials_default=X.X.
 #
 export user_bits_default=2048
 #

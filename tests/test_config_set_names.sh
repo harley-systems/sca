@@ -191,7 +191,7 @@ step create csr ca
 step create crt ca
 newco_subject="$(subject "${keys}/newco/newco-ca-crt.pem")"
 assert_eq "New Co" "$(config_field organizationName <<< "${newco_subject}")" "O of newco's certificate"
-[[ "${newco_subject}" == *"Test Inc"* || "${newco_subject}" == *"Harley"* ]] \
+[[ "${newco_subject}" == *"Test Inc"* || "${newco_subject}" == *"Example Org"* ]] \
   && fail "another ca's name in newco's certificate: ${newco_subject}"
 # back to test: its caps_name comes from its certificate
 step config set ca test

@@ -69,7 +69,11 @@ yk piv keys generate -m "${mgmt_key}" -a ECCP256 --pin-policy once --touch-polic
   9c "${work}/9c.pem" >/dev/null || fail "generating the 9c key"
 
 sca config create all >/dev/null 2>&1 || fail "config create all"
-pin_file="${HOME}/.sca/keys/harley/aharon/users/aharon/private/harley-aharon-aharon-yubikey-pin.txt"
+# an identity of its own, not the placeholders of a fresh config
+sca config set ca test "Test Inc" >/dev/null 2>&1 || fail "config set ca"
+sca config set subca ops Ops Admin Ops O.A. >/dev/null 2>&1 || fail "config set subca"
+sca config set user alice Alice Smith Alice A.S. >/dev/null 2>&1 || fail "config set user"
+pin_file="${HOME}/.sca/keys/test/ops/users/alice/private/test-ops-alice-yubikey-pin.txt"
 mkdir -p "$(dirname "${pin_file}")"
 (umask 077; printf '%s\n' "${pin}" > "${pin_file}")
 

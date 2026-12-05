@@ -13,6 +13,11 @@ sca init demo "${HOME}/demo" > /dev/null 2>&1 || fail "init demo"
 # point at the demo user, the way init_demo_switch_to does
 export key_folder="${HOME}/demo/user-key/" transfer_folder="${HOME}/demo/user-transfer/"
 export ca_use_security_key=false subca_use_security_key=false user_use_security_key=false
+# and at its identity (init_demo_identity), in place of the fresh config's
+# placeholders
+export name=demo caps_name="SCA Demo" domain=.example
+export subca=demo-subca subca_name=Demo subca_surname=Signer subca_given_name=Demo subca_initials=D.S.
+export user=demo-user user_name=Demo user_surname=Holder user_given_name=Demo user_initials=D.H.
 
 # a fresh working folder, to see whether a command in the password ran
 work="${HOME}/work"

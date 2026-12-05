@@ -103,9 +103,9 @@ trap cleanup EXIT
 echo "== config: software CA, sub-CA and service; the user on the test key"
 step config config create all
 step config config set ca test "Test Inc"
-step config config set subca subca ops
+step config config set subca ops Ops Admin Ops O.A.
 step config config set service service web
-step config config set user user alice
+step config config set user alice Alice Smith Alice A.S.
 for entity in ca subca service; do
   step config config set "${entity}" use_security_key false
 done

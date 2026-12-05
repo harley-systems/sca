@@ -50,7 +50,7 @@ p12_password="ca-flow-test-password"
 step config create all
 # positional, with a space in the organisation: the form that broke on #205
 step config set ca test "Test Inc"
-step config set subca subca ops
+step config set subca ops Ops Admin Ops O.A.
 step config set service service web
 step config set ca use_security_key false
 step config set subca use_security_key false
@@ -121,7 +121,7 @@ grep -q "NIST CURVE: P-384" <<< "${ca_display}" \
 # the service certificate has the configured name
 subject="$(openssl x509 -in "${service_crt}" -noout -subject -nameopt multiline)"
 cn="$(sed -n 's/^ *commonName *= //p' <<< "${subject}")"
-assert_eq "web.test.systems" "${cn}" "service certificate CN"
+assert_eq "web.test.com" "${cn}" "service certificate CN"
 
 # the organisation keeps its space on every certificate
 for crt in "${ca_crt}" "${subca_crt}" "${service_crt}"; do
@@ -199,9 +199,9 @@ step request host db
 step approve host db
 assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
 step config set subca subca other
-assert_eq '"ops" "Aharon" "Haravon" "Aharon" "A.H."' \
+assert_eq '"ops" "Ops" "Admin" "Ops" "O.A."' \
   "$(run_sca config get subca ops)" "config get subca ops"
-step config set subca subca ops
+step config set subca ops Ops Admin Ops O.A.
 step config set ca name other
 assert_eq '"test" "Test Inc"' "$(run_sca config get ca test)" "config get ca test"
 step config set ca name test

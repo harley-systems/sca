@@ -234,8 +234,8 @@ Key-value mode (set specific settings):
 **Examples:**
 ```bash
 # Get config (entity is REQUIRED)
-sca config get ca                # → "harley" "Harley Systems"
-sca config get subca             # → "aharon" "Aharon" "Haravon" "Aharon" "A.H."
+sca config get ca                # → "mycompany" "My Company"
+sca config get subca             # → "admin" "Jane Doe" "Doe" "Jane" "J.D."
 sca config get service           # → "vpn"
 sca config get host              # → "myhost"
 sca config get user              # → "alice" "Alice" ...
@@ -488,10 +488,12 @@ Location: `~/.sca/config/sca.config`
 This is a bash script that exports variables. Key settings:
 
 ```bash
-# Identity
-export name_default=harley              # CA name
-export caps_name_default="Harley Systems"
-export domain_default=.systems
+# Identity: placeholders in a fresh config. create csr and request refuse
+# them until set (sca config set ca <name> "<Organisation>", and the subca and
+# user with sca config set subca|user <id> <name> <surname> <given_name> <initials>)
+export name_default=example              # CA name
+export caps_name_default="Example Org"
+export domain_default=.com
 
 # CA Settings
 export ca_bits_default=2048
@@ -504,7 +506,7 @@ export ca_yubikey_pin_policy_default=always
 export ca_yubikey_touch_policy_default=always
 
 # SubCA Settings
-export subca_default=aharon
+export subca_default=example-subca
 export subca_bits_default=2048
 export subca_algo_default=ec-p384
 export subca_use_security_key_default=true

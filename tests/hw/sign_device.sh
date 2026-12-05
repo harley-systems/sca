@@ -51,8 +51,8 @@ yk piv reset -f >/dev/null || fail "piv reset"
 
 step "config create all" sca config create all
 step "config set ca" sca config set ca test "Test Inc"
-step "config set subca" sca config set subca subca ops
-step "config set user" sca config set user user alice
+step "config set subca" sca config set subca ops Ops Admin Ops O.A.
+step "config set user" sca config set user alice Alice Smith Alice A.S.
 step "ca on disk" sca config set ca use_security_key false
 step "user on disk" sca config set user use_security_key false
 step "subca touch policy never" sca config set subca yubikey_touch_policy never

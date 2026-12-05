@@ -347,7 +347,7 @@ completion: build/completion/completion.sh
 # COMMON utilities
 #------------------------------------------------------------------------------
 build/common/common.sh: src/common/sed.sh src/common/key_algo.sh src/common/ubuntu_version.sh src/common/openssh_version.sh src/common/pkcs11_library.sh src/common/openssl_command.sh src/common/signing_clock.sh src/common/sca_commit.sh \
-		src/common/yubikey_policy.sh
+		src/common/yubikey_policy.sh src/common/placeholder.sh
 	@mkdir -p build/common
 	cat $^ > $@
 

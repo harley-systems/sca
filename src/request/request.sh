@@ -59,6 +59,8 @@ request() {
     log_detailed "request: temporarily setting configuration for ${entity} to ${@@Q}"
     config_set_temporarily "$entity" "$@"
   fi
+  # before create_key, so a refused request leaves no key behind
+  common_placeholder_check "$entity"
 
   create_key ${entity}
   [[ $entity == ca || $entity == subca ]] && init_openssl_ca_db $entity

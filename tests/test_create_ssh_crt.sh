@@ -21,12 +21,17 @@ fixtures="${tests_dir}/fixtures/ssh_crt"
 assert_succeeds sca config create all
 sca init demo "$HOME/demo" > /dev/null 2>&1
 export key_folder="$HOME/demo/subca-key/"
+# the demo's own identity (init_demo_identity), in place of the placeholders of
+# the fresh config
+export name=demo caps_name="SCA Demo" domain=.example
+export subca=demo-subca subca_name=Demo subca_surname=Signer subca_given_name=Demo subca_initials=D.S.
+export user=demo-user user_name=Demo user_surname=Holder user_given_name=Demo user_initials=D.H.
 export subca_use_security_key=false
 export ca_use_security_key=false
-subca_folder="${key_folder}harley/aharon/"
-subca_pub_ssh="${subca_folder}harley-aharon-subca-pub.ssh"
-user_cert="${subca_folder}users/aharon/harley-aharon-aharon-pub-ssh-cert.pub"
-host_cert="${subca_folder}hosts/black/harley-aharon-black-pub-ssh-cert.pub"
+subca_folder="${key_folder}demo/demo-subca/"
+subca_pub_ssh="${subca_folder}demo-demo-subca-subca-pub.ssh"
+user_cert="${subca_folder}users/demo-user/demo-demo-subca-demo-user-pub-ssh-cert.pub"
+host_cert="${subca_folder}hosts/black/demo-demo-subca-black-pub-ssh-cert.pub"
 
 # the line of ssh-keygen -L output that starts with the given label
 cert_field() {
@@ -43,8 +48,8 @@ ca_fingerprint() {
 # --- user certificate, signed by the subca key file
 assert_succeeds sca create ssh_crt user
 assert_file_exists "$user_cert" "user certificate"
-assert_eq "\"aharon@harley.systems\"" "$(cert_field "$user_cert" "Key ID")" "user key id"
-assert_eq "aharon" "$(cert_principals "$user_cert")" "user principals"
+assert_eq "\"demo-user@demo.example\"" "$(cert_field "$user_cert" "Key ID")" "user key id"
+assert_eq "demo-user" "$(cert_principals "$user_cert")" "user principals"
 case "$(cert_field "$user_cert" Type)" in
   *"user certificate" ) ;;
   * ) fail "user certificate type: $(cert_field "$user_cert" Type)" ;;
@@ -80,10 +85,10 @@ case "$(cert_field "$host_cert" Type)" in
   *"host certificate" ) ;;
   * ) fail "host certificate type: $(cert_field "$host_cert" Type)" ;;
 esac
-assert_eq "black.harley.systems" "$(cert_principals "$host_cert")" "host principal"
+assert_eq "black.demo.example" "$(cert_principals "$host_cert")" "host principal"
 next_steps="$(sca create ssh_crt -f host 2>&1)"
 case "$next_steps" in
-  *"@cert-authority *.harley.systems $(cat "$subca_pub_ssh")"* ) ;;
+  *"@cert-authority *.demo.example $(cat "$subca_pub_ssh")"* ) ;;
   * ) fail "host next steps lack the known_hosts line: $next_steps" ;;
 esac
 
@@ -115,10 +120,10 @@ esac
 # --- the ca can sign too, from its own key folder
 assert_succeeds env key_folder="$HOME/demo/ca-key/" bash "$SCA" create ssh_crt \
   --pub "$HOME/id_ed25519.pub" user ca
-ca_user_cert="$HOME/demo/ca-key/harley/aharon/users/aharon/harley-aharon-aharon-pub-ssh-cert.pub"
+ca_user_cert="$HOME/demo/ca-key/demo/demo-subca/users/demo-user/demo-demo-subca-demo-user-pub-ssh-cert.pub"
 assert_file_exists "$ca_user_cert" "user certificate signed by the ca"
 case "$(cert_field "$ca_user_cert" "Signing CA")" in
-  *"$(ca_fingerprint "$HOME/demo/ca-key/harley/harley-ca-pub.ssh")"* ) ;;
+  *"$(ca_fingerprint "$HOME/demo/ca-key/demo/demo-ca-pub.ssh")"* ) ;;
   * ) fail "certificate is not signed by the ca" ;;
 esac
 
@@ -130,7 +135,7 @@ assert_fails sca create ssh_crt -f --pub "$HOME/no-such-key.pub" user
 assert_fails sca create ssh_crt -f --pub "$HOME/id_ed25519" user
 assert_fails sca create ssh_crt -f --validity not-a-time user
 assert_eq "$before" "$(cat "$user_cert")" "a failed run leaves the certificate in place"
-rm -f "${subca_folder}users/aharon/harley-aharon-aharon-pub.ssh"
+rm -f "${subca_folder}users/demo-user/demo-demo-subca-demo-user-pub.ssh"
 assert_fails sca create ssh_crt -f user
 
 # --- token signer, with SoftHSM standing in for the yubikey's PKCS#11 module
@@ -144,16 +149,16 @@ if [ -z "$softhsm_module" ] || ! command -v softhsm2-util > /dev/null; then
   test_done
 fi
 pin=482916
-pin_file="${subca_folder}private/harley-aharon-subca-yubikey-pin.txt"
+pin_file="${subca_folder}private/demo-demo-subca-subca-yubikey-pin.txt"
 printf '%s' "$pin" > "$pin_file"
 mkdir -p "$HOME/tokens"
 export SOFTHSM2_CONF="$HOME/softhsm2.conf"
 printf 'directories.tokendir = %s\nobjectstore.backend = file\n' "$HOME/tokens" > "$SOFTHSM2_CONF"
 softhsm2-util --module "$softhsm_module" --init-token --free --label subca \
   --pin "$pin" --so-pin 12345678 > /dev/null
-softhsm2-util --module "$softhsm_module" --import "${subca_folder}private/harley-aharon-subca-key.pem" \
+softhsm2-util --module "$softhsm_module" --import "${subca_folder}private/demo-demo-subca-subca-key.pem" \
   --token subca --label subca --id 02 --pin "$pin" > /dev/null
-mv "${subca_folder}private/harley-aharon-subca-key.pem" "$HOME/subca-key.pem"
+mv "${subca_folder}private/demo-demo-subca-subca-key.pem" "$HOME/subca-key.pem"
 
 # one yubikey with the serial the default config expects for the subca
 # shellcheck disable=SC2317 # the stubs are called by sca

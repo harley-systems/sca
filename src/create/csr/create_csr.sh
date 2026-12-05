@@ -46,6 +46,8 @@ create_csr() {
   local entity_key_file=$(eval echo \$${entity}_key_file)
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   local entity_csr_file=$(eval echo \$${entity}_csr_file)
+  # before the existing csr is moved aside, so a refusal changes nothing
+  common_placeholder_check "$entity"
   if [ -f "$entity_csr_file" ]; then
     if [ $force = false ]; then
       error "a certificate signature request already exist in the file system. "\
