@@ -45,8 +45,8 @@ create_pub() {
   local openssl_command="openssl x509 \
     -pubkey \
     -noout \
-    -in ${entity_crt_file} \
-    > ${entity_pub_file} ${redirect_err}"
+    -in $(printf '%q' "$entity_crt_file") \
+    > $(printf '%q' "$entity_pub_file") ${redirect_err}"
 
   if ! [ -f "$entity_crt_file" ]; then
     local entity_use_security_key=$(eval echo \$${entity}_use_security_key)

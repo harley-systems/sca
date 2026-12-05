@@ -29,21 +29,26 @@ export_csr() {
   done
 
   local entity=$1
-  local entity_transfer_files_folder=$(eval echo \${${entity}_transfer_files_folder})
-  local csr_archive=$(eval echo ${transfer_folder}\${${entity}_csr_filename}.tgz)
+  local transfer_files_folder_name="${entity}_transfer_files_folder"
+  local entity_transfer_files_folder="${!transfer_files_folder_name}"
+  local csr_file_name="${entity}_csr_file"
+  local entity_csr_file="${!csr_file_name}"
+  local csr_filename_name="${entity}_csr_filename"
+  local suffix_name="${entity}_files_folder_suffix"
+  # the archive member, relative to the key folder
+  local member="${!suffix_name}${!csr_filename_name}"
+  local csr_archive="${transfer_folder}${!csr_filename_name}.tgz"
   log_detailed "export_csr: start (entity=${entity} transfer_folder ${transfer_folder} entity_transfer_files_folder ${entity_transfer_files_folder} csr_archive=${csr_archive})"
-  #
-  mkdir -p ${entity_transfer_files_folder}
   # copy the generated request to transfer_folder
-  eval cp \${${entity}_csr_file} ${entity_transfer_files_folder}
+  mkdir -p "$entity_transfer_files_folder" || \
+    error "export csr: could not create '$entity_transfer_files_folder'." 1
+  cp "$entity_csr_file" "$entity_transfer_files_folder" || \
+    error "export csr: could not copy '$entity_csr_file' to '$entity_transfer_files_folder'." 1
   # create request archive
-  pushd . > /dev/null
-  cd ${key_folder}
-  local redirect_output='> /dev/null'
-  [[ $verbosity == vv* ]] && redirect_output=">> ${log_file}"
-  local tar_command="tar cvzf ${csr_archive} \${${entity}_files_folder_suffix}\${${entity}_csr_filename} $redirect_output"
-  eval "$tar_command"
-  popd > /dev/null
+  local tar_output=/dev/null
+  [[ $verbosity == vv* ]] && tar_output="$log_file"
+  tar cvzf "$csr_archive" -C "$key_folder" "$member" >> "$tar_output" || \
+    error "export csr: could not create '$csr_archive'." 1
   log_detailed "export_csr: finish (entity=${entity})"
 }
 export_csr_help() {

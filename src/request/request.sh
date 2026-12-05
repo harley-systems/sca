@@ -34,7 +34,7 @@ request() {
   local config_set_command=request
 
   log_detailed "request: start (entity=${entity}, entity_id=${entity_id})"
-  eval OPENSSL_CONF=${sca_conf_folder}${entity}.ini
+  OPENSSL_CONF="${sca_conf_folder}${entity}.ini"
   log_detailed "request: using OPENSSL_CONF $OPENSSL_CONF"
   log_detailed "request: params before shift ${@@Q}"
   shift
