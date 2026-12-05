@@ -24,5 +24,6 @@ openpgp_touch.sh            # resets the OpenPGP applet when it ends
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
 fido2_ssh_restore_sign.sh
 fido2_git.sh                # signs a commit with the restored ssh:sca-hwtest key
+fido2_credentials.sh        # lists the credentials; never deletes one
 fido2_init.sh                # sets, changes and restores the FIDO2 PIN; leaves it at the fixture PIN
 fido2_reset_refused.sh      # never resets: refused without --yes, FIDO2 unchanged

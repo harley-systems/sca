@@ -256,7 +256,8 @@ After the PIV slots, `sca security_key info` shows the rest of the key:
 - **FIDO2:** whether a PIN is set and its tries left, with
   `sca security_key fido2_init` when none is set. The passkeys and `-sk` SSH
   keys are not listed, because that needs the PIN: run
-  `ykman --device SERIAL fido credentials list`.
+  `sca security_key fido2_credentials list --device SERIAL`
+  (see [Managing passkeys and resident keys](#managing-passkeys-and-resident-keys)).
 - **OTP:** whether slots 1 and 2 are programmed, with
   `sca security_key otp_chalresp setup` when slot 2 is empty.
 
@@ -527,12 +528,19 @@ ykman fido info                        # whether a PIN is set, and the tries lef
 - The PIN is 4 to 63 bytes long, on one line. For unattended use, read it from a file with `--new-pin-file` (and `--current-pin-file` with `--change`); it is never taken as an option value, and never appears on a command line, in `~/.sca/log` or in the output. sca does not store it.
 - 8 wrong tries in a row block FIDO2 (after 3 in a row, unplug and replug the key to try again). `fido2_init --change` tries nothing when one try is left.
 
-List the passkeys and resident SSH keys on the key, and delete one (both ask for the FIDO2 PIN):
+### Managing passkeys and resident keys
+
+A YubiKey holds a limited number of passkeys and resident `-sk` SSH keys (25 on firmware before 5.7, 100 from 5.7). To see them, retire an old SSH key, remove a passkey for a site you left, or make room, list them and delete one at a time. Both ask for the FIDO2 PIN:
 
 ```bash
-ykman fido credentials list
-ykman fido credentials delete QUERY    # QUERY: part of the RP ID, user name or credential ID
+sca security_key fido2_credentials list                 # ID, relying party, user name; the room left
+sca security_key fido2_credentials delete 3f2a91c0      # the start of an ID from the list; asks first
 ```
+
+- `list` shows each credential's short ID (the shortest start that no other ID shares, at least 8 hex characters), its relying party (a website, or `ssh:NAME` for an SSH key) and its user name, then how many more fit on the key. For an `ssh:NAME` key it names the `~/.ssh/id_ed25519_sk_rk_NAME` or `id_ecdsa_sk_rk_NAME` file when one exists: the match is by name only.
+- `delete` takes the start of a credential ID that matches exactly one credential, shows it and asks `delete it? [y/N]`. `-f` deletes without asking, and is required without a terminal. Deleting an SSH key makes its `~/.ssh` file and its lines in the servers' `authorized_keys` useless: remove them yourself, sca deletes no file. Deleting a passkey stops it logging in to its website; register the key again there if you need it.
+- Like `fido2_init`, both pick the key with `--device SERIAL` when more than one is attached, need no sca configuration, read the PIN from `--pin-file FILE` for unattended use (never from an option value, a command line or the log), and try nothing when no PIN is set, when it is blocked or when one try is left.
+- They need ykman 5 or newer (`sca install --fido2`): ykman 4 can't show the full credential IDs.
 
 **Reset.** A blocked FIDO2 PIN, or a forgotten one, only comes back with a reset of the FIDO2 application:
 

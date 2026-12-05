@@ -73,7 +73,7 @@ security_key_fido2_init() {
   fi
   log_detailed "$command: acting on the yubikey with serial '$serial'"
 
-  security_key_fido2_init_read_info "${ykman_device[@]}"
+  security_key_fido2_init_read_info $command "${ykman_device[@]}"
   local state=$security_key_fido2_pin_state
   local retries=$security_key_fido2_pin_retries
   local min_length=$security_key_fido2_min_pin_length
@@ -90,7 +90,7 @@ security_key_fido2_init() {
     [ "$state" = not_set ] && \
       error "$command: no FIDO2 PIN is set on $key_name; run without --change "\
 "to set one. nothing was changed." 1
-    security_key_fido2_init_check_tries "$state" "$retries" "$key_name"
+    security_key_fido2_init_check_tries $command "$state" "$retries" "$key_name"
   fi
 
   # every PIN is collected and checked before ykman is given one
@@ -99,10 +99,10 @@ security_key_fido2_init() {
     security_key_openpgp_get_pin $command current_pin "current FIDO2 PIN" \
       --current-pin-file "$current_pin_file" false
     # an impossible one would cost a try
-    security_key_fido2_init_check_pin "current FIDO2 PIN" "$current_pin" 4
+    security_key_fido2_init_check_pin $command "current FIDO2 PIN" "$current_pin" 4
   fi
   security_key_openpgp_get_pin $command new_pin "new FIDO2 PIN" --new-pin-file "$new_pin_file" true
-  security_key_fido2_init_check_pin "new FIDO2 PIN" "$new_pin" "$min_length"
+  security_key_fido2_init_check_pin $command "new FIDO2 PIN" "$new_pin" "$min_length"
   [ $change = true ] && [ "$new_pin" = "$current_pin" ] && \
     error "$command: the new FIDO2 PIN is the same as the current one. choose "\
 "another one. nothing was changed." 1
@@ -120,7 +120,7 @@ security_key_fido2_init() {
   fi
   rc=$?
   if [ $rc != 0 ]; then
-    security_key_fido2_init_fail "$ykman_output" "$key_name" "${ykman_device[@]}"
+    security_key_fido2_init_fail $command "$ykman_output" "$key_name" "${ykman_device[@]}"
   fi
   log_detailed "$command: change-pin succeeded"
 
@@ -142,17 +142,23 @@ security_key_fido2_init() {
 #                                        must be unplugged) or unknown
 #   security_key_fido2_pin_retries     - the tries left, or empty
 #   security_key_fido2_min_pin_length  - the minimum PIN length, 4 if not printed
+#   security_key_fido2_info            - the output of 'ykman fido info'
 # or exits when ykman fails.
 #
 # parameters
+#   command         - the command name the messages start with
 #   ykman option... - --device SERIAL, or nothing
 security_key_fido2_init_read_info() {
+  local command="$1"
+  shift
   local info
   info=$(ykman "$@" fido info 2>&1) || \
-    error "security_key_fido2_init: 'ykman fido info' failed: "\
+    error "$command: 'ykman fido info' failed: "\
 "$(printf '%s\n' "$info" | awk 'NF' | tail -n 1). sca needs access to the "\
 "YubiKey's FIDO (USB HID) interface: check its udev rules and libfido2; on "\
 "Ubuntu/Debian sca install --fido2 installs them. nothing was changed." 1
+  # shellcheck disable=SC2034 # read by security_key fido2_credentials
+  security_key_fido2_info=$info
   security_key_fido2_init_parse_info "$info"
 }
 ################################################################################
@@ -197,26 +203,25 @@ security_key_fido2_init_parse_info() {
 # must not be blocked, and more than one try must be left
 #
 # parameters
+#   command  - the command name the messages start with
 #   state    - security_key_fido2_pin_state
 #   retries  - security_key_fido2_pin_retries
 #   key_name - "the YubiKey SERIAL", for the messages
 security_key_fido2_init_check_tries() {
-  local state="$1" retries="$2" key_name="$3"
+  local command="$1" state="$2" retries="$3" key_name="$4"
   case "$state" in
     blocked )
-      security_key_fido2_init_blocked "$key_name" ;;
+      security_key_fido2_init_blocked "$command" "$key_name" ;;
     power_cycle )
-      error "security_key_fido2_init: the FIDO2 PIN of $key_name is blocked "\
-"until the key is unplugged, after 3 wrong tries in a row. unplug it, plug it "\
-"back in and retry. nothing was changed." 1 ;;
+      security_key_fido2_init_power_cycle "$command" "$key_name" ;;
     set ) ;;
     * )
-      error "security_key_fido2_init: could not read the FIDO2 PIN retry counter "\
+      error "$command: could not read the FIDO2 PIN retry counter "\
 "of $key_name from 'ykman fido info', so no PIN was tried. nothing was "\
 "changed." 1 ;;
   esac
   if [ "$retries" -le 1 ]; then
-    error "security_key_fido2_init: the FIDO2 PIN of $key_name has 1 try left: "\
+    error "$command: the FIDO2 PIN of $key_name has 1 try left: "\
 "one more wrong try would block FIDO2, so no PIN was tried. nothing was "\
 "changed. if you know the PIN, change it with 'ykman fido access change-pin', "\
 "which resets the counter; otherwise only 'sca security_key fido2_reset' "\
@@ -227,33 +232,46 @@ security_key_fido2_init_check_tries() {
 # exits: the FIDO2 PIN is blocked
 #
 # parameters
+#   command  - the command name the message starts with
 #   key_name - "the YubiKey SERIAL", for the message
 security_key_fido2_init_blocked() {
-  error "security_key_fido2_init: the FIDO2 PIN of $1 is blocked (no tries "\
+  error "$1: the FIDO2 PIN of $2 is blocked (no tries "\
 "left). only 'sca security_key fido2_reset' clears it, which deletes every "\
 "passkey and resident SSH key on the key, and must be confirmed with a touch "\
 "within seconds of plugging the key in. nothing was changed." 1
+}
+################################################################################
+# exits: the FIDO2 PIN is blocked until the key is unplugged
+#
+# parameters
+#   command  - the command name the message starts with
+#   key_name - "the YubiKey SERIAL", for the message
+security_key_fido2_init_power_cycle() {
+  error "$1: the FIDO2 PIN of $2 is blocked "\
+"until the key is unplugged, after 3 wrong tries in a row. unplug it, plug it "\
+"back in and retry. nothing was changed." 1
 }
 ################################################################################
 # exits unless a FIDO2 PIN is one line of at least min characters, counted in
 # the user's locale, and at most 63 bytes, which is what the key takes
 #
 # parameters
-#   label - what the PIN is, for the message
-#   value - the PIN
-#   min   - its minimum length, in characters
+#   command - the command name the messages start with
+#   label   - what the PIN is, for the message
+#   value   - the PIN
+#   min     - its minimum length, in characters
 security_key_fido2_init_check_pin() {
-  local label="$1" value="$2" min="$3"
+  local command="$1" label="$2" value="$3" min="$4"
   [[ "$value" == *$'\n'* ]] && \
-    error "security_key_fido2_init: the $label must be a single line. nothing "\
+    error "$command: the $label must be a single line. nothing "\
 "was changed." 1
   [ ${#value} -lt "$min" ] && \
-    error "security_key_fido2_init: the $label must be at least $min characters "\
+    error "$command: the $label must be at least $min characters "\
 "long. nothing was changed." 1
   # the key counts bytes
   local LC_ALL=C
   [ ${#value} -gt 63 ] && \
-    error "security_key_fido2_init: the $label must be at most 63 bytes long "\
+    error "$command: the $label must be at most 63 bytes long "\
 "(63 ASCII characters, fewer with other ones). nothing was changed." 1
   return 0
 }
@@ -261,36 +279,35 @@ security_key_fido2_init_check_pin() {
 # exits with a clear message for a failed 'ykman fido access change-pin'
 #
 # parameters
+#   command         - the command name the messages start with
 #   output          - ykman's stdout and stderr: its prompts and messages, which
 #                     never hold the PINs
 #   key_name        - "the YubiKey SERIAL", for the messages
 #   ykman option... - --device SERIAL, or nothing
 security_key_fido2_init_fail() {
-  local output="$1" key_name="$2"
-  shift 2
+  local command="$1" output="$2" key_name="$3"
+  shift 3
   # the prompts have no newline: drop them, keep ykman's message
   local message
   message=$(printf '%s\n' "$output" | sed -e 's/^\(Enter [^:]*: \)*//' -e 's/^Error: //' | \
     awk 'NF' | tail -n 1)
-  log_detailed "security_key_fido2_init: change-pin failed: '$message'"
+  log_detailed "$command: change-pin failed: '$message'"
   if printf '%s\n' "$output" | grep -qiE 'wrong pin|PIN_INVALID'; then
-    security_key_fido2_init_read_info "$@"
-    error "security_key_fido2_init: the YubiKey rejected the current FIDO2 PIN "\
+    security_key_fido2_init_read_info "$command" "$@"
+    error "$command: the YubiKey rejected the current FIDO2 PIN "\
 "(${security_key_fido2_pin_retries:-unknown} tries left). nothing was changed." 1
   fi
   if printf '%s\n' "$output" | grep -qiE 'currently blocked|re-insert|PIN_AUTH_BLOCKED'; then
-    error "security_key_fido2_init: the FIDO2 PIN of $key_name is blocked "\
-"until the key is unplugged, after 3 wrong tries in a row. unplug it, plug it "\
-"back in and retry. nothing was changed." 1
+    security_key_fido2_init_power_cycle "$command" "$key_name"
   fi
   if printf '%s\n' "$output" | grep -qiE 'PIN is blocked|PIN_BLOCKED'; then
-    security_key_fido2_init_blocked "$key_name"
+    security_key_fido2_init_blocked "$command" "$key_name"
   fi
   if printf '%s\n' "$output" | grep -qiE 'policy|complexity'; then
-    error "security_key_fido2_init: the YubiKey refused the new PIN: choose a "\
+    error "$command: the YubiKey refused the new PIN: choose a "\
 "longer or less simple one. nothing was changed." 1
   fi
-  error "security_key_fido2_init: ykman could not set the FIDO2 PIN: "\
+  error "$command: ykman could not set the FIDO2 PIN: "\
 "${message:-no output}. nothing was changed." 1
 }
 security_key_fido2_init_help() {
