@@ -16,4 +16,31 @@
 - If `<entity>_security_key_id` is empty, records the serial of the key it
   initialised there (the `--device` serial, if given) once init has succeeded
 
+**Backup key (`--backup --device SERIAL`):**
+- Sets the management key, PIN and PUK from the entity's existing files on a
+  second YubiKey, so one set of files serves both keys. Nothing is generated,
+  and no file is written, moved or changed; `security_key_id` stays as it is
+- Stops before the key is touched if `--device` is missing or names the
+  entity's configured `security_key_id`, or if any of the three files is
+  missing, empty or malformed (the error names the file, never its value)
+- Needs `ykman`: it checks that the backup key still has its factory PIN, PUK
+  and management key without spending a retry (firmware 5.3 or later; older
+  keys are refused). If not, reset the key's PIV application with
+  `ykman --device SERIAL piv reset` and run it again. Don't use
+  `sca security_key reset` for this: it moves the entity's files aside
+- If a step fails after an earlier one worked, the error says what is on the
+  backup key now; reset it with `ykman --device SERIAL piv reset` to start over
+- Then put the entity's key and certificate on it and check it signs (restore
+  the key file from the offline backup first if you deleted it, and delete it
+  again afterwards)
+
+**Example:**
+```bash
+sca security_key init subca                              # the sub-CA's own key
+sca security_key init --backup --device 23456789 subca   # its backup key
+sca security_key upload --device 23456789 subca key
+sca security_key upload --device 23456789 subca crt
+sca security_key verify --device 23456789 subca
+```
+
 **Important:** Save the generated credentials! You'll need the PUK if you forget your PIN.

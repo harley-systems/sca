@@ -878,6 +878,14 @@ file-system.
 Rolling (assigning new values to) the access keys is also performed by this
 command when ran with appropriate parameters.
 
+With --backup and --device SERIAL, init sets up a second (backup) key for an
+entity that already has its pin, puk and management key files: it sets the
+values from those files on the key SERIAL, which must still have its factory
+pin, puk and management key (checked with ykman, firmware 5.3 or later). It
+never writes, moves or changes a file, and never changes security_key_id.
+Then upload the entity's key and certificate to it with
+'sca security_key upload --device SERIAL'.
+
 init supports security_key_type 'yubikey' only; for 'pkcs11' tokens set the
 pin, puk and management key with the token's own tools.
 
@@ -899,6 +907,10 @@ init_options:
   -h, --help      - print this help
   -r, --roll-keys - change security key access keys (pin/puk/management key) by
                     setting the new ones randomly generated
+  -b, --backup    - set up a second (backup) key of the entity, named with
+                    --device: set the pin, puk and management key that the
+                    entity's files already hold on it. the key must still have
+                    its factory defaults; no file is written.
   --device SERIAL - use the security key with this serial instead of the one
                     configured for the entity. needed to reach a second
                     (backup) key of the same entity.
@@ -927,6 +939,33 @@ storage device (a security key) to each of the declared default entity types
   record the new values for what changed, and the error says which ones
 - If `<entity>_security_key_id` is empty, records the serial of the key it
   initialised there (the `--device` serial, if given) once init has succeeded
+
+**Backup key (`--backup --device SERIAL`):**
+- Sets the management key, PIN and PUK from the entity's existing files on a
+  second YubiKey, so one set of files serves both keys. Nothing is generated,
+  and no file is written, moved or changed; `security_key_id` stays as it is
+- Stops before the key is touched if `--device` is missing or names the
+  entity's configured `security_key_id`, or if any of the three files is
+  missing, empty or malformed (the error names the file, never its value)
+- Needs `ykman`: it checks that the backup key still has its factory PIN, PUK
+  and management key without spending a retry (firmware 5.3 or later; older
+  keys are refused). If not, reset the key's PIV application with
+  `ykman --device SERIAL piv reset` and run it again. Don't use
+  `sca security_key reset` for this: it moves the entity's files aside
+- If a step fails after an earlier one worked, the error says what is on the
+  backup key now; reset it with `ykman --device SERIAL piv reset` to start over
+- Then put the entity's key and certificate on it and check it signs (restore
+  the key file from the offline backup first if you deleted it, and delete it
+  again afterwards)
+
+**Example:**
+```bash
+sca security_key init subca                              # the sub-CA's own key
+sca security_key init --backup --device 23456789 subca   # its backup key
+sca security_key upload --device 23456789 subca key
+sca security_key upload --device 23456789 subca crt
+sca security_key verify --device 23456789 subca
+```
 
 **Important:** Save the generated credentials! You'll need the PUK if you forget your PIN.
 
@@ -1939,7 +1978,9 @@ The target slot is derived from the entity's `pkcs11_id` setting (e.g. `02` → 
 ```bash
 # Upload a sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-# Upload the sub-CA key, then its certificate, to a second (backup) YubiKey
+# A second (backup) YubiKey: give it the sub-CA's pin, puk and management key
+# first, then upload the key and its certificate
+sca security_key init --backup --device SERIAL subca
 sca security_key upload --device SERIAL subca key
 sca security_key upload --device SERIAL subca crt
 # Re-upload the sub-CA key, replacing the one in the slot

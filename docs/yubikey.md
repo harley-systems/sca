@@ -176,7 +176,9 @@ YubiKey with `--device SERIAL`, or with `--force` to replace what a slot holds:
 ```bash
 # A sub-CA certificate signed on the root CA machine
 sca security_key upload subca crt
-# A second (backup) YubiKey: the key first, then its certificate
+# A second (backup) YubiKey: the sub-CA's pin, puk and management key, then
+# the key, then its certificate (see Backup key for the sub-CA below)
+sca security_key init --backup --device SERIAL subca
 sca security_key upload --device SERIAL subca key
 sca security_key upload --device SERIAL subca crt
 # Replace the key in the sub-CA's slot
@@ -453,6 +455,33 @@ sca security_key wait_for --device 12345678 subca
 # Set the limit with --timeout (or security_key_wait_timeout); 0 waits forever.
 sca security_key wait_for --timeout 30 subca
 ```
+
+### Backup key for the sub-CA (PIV)
+
+A second YubiKey can hold the same sub-CA key, with the same PIN, PUK and
+management key, so one set of files works for both. Start with a backup key
+that still has its factory PIN, PUK and management key, and the sub-CA's own
+key already set up (`sca security_key init subca`). With the backup key
+attached:
+
+```bash
+# Set the sub-CA's PIN, PUK and management key (from its files) on the backup key
+sca security_key init --backup --device SERIAL subca
+# Restore the sub-CA key file from the offline backup if you deleted it, then
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
+# Check that the backup key signs
+sca security_key verify --device SERIAL subca
+# Delete the restored key file again
+```
+
+`init --backup` reads the files and never writes one, and it leaves
+`subca_security_key_id` naming the sub-CA's own key. It refuses a key that
+doesn't have its factory values (or whose firmware, older than 5.3, can't say).
+To start such a key over, reset its PIV application with
+`ykman --device SERIAL piv reset`, which erases every PIV key and certificate
+on it. `sca security_key reset` is not for backup keys: it also moves the
+sub-CA's PIN, PUK and management key files aside.
 
 ### Signing with several keys attached
 
