@@ -5,8 +5,9 @@
 # signs a message, without a touch, that ssh-keygen -Y verify accepts.
 #
 # it needs a credential nothing here can make, because creating one takes a
-# touch: the one-time step in CONTRIBUTING.md ("YubiKey tests through the
-# fixture broker"). it asks the key for it first, with ykman fido credentials
+# touch: the optional step in CONTRIBUTING.md ("Optional: a FIDO2 SSH
+# credential for the FIDO2 tests"). without it the skip is the expected
+# result (CONTRIBUTING.md, "Touch is never tested"). it asks the key for it first, with ykman fido credentials
 # list (the PIN, but no touch), and skips (exit 77) when it is missing, as it
 # does without ssh-keygen in the test image. once the credential is there, any
 # restore failure is a failure. it never creates, deletes or resets FIDO2
@@ -36,7 +37,7 @@ fido_info="$(yk fido info 2>&1)" || fail "ykman fido info: ${fido_info}"
 echo "== ykman fido info"
 echo "${fido_info}"
 ! printf '%s\n' "${fido_info}" | grep -qiE 'PIN.*not set' || \
-  skip "no FIDO2 PIN is set: run the one-time step in CONTRIBUTING.md"
+  skip "no FIDO2 PIN is set (optional setup, see CONTRIBUTING.md#optional-a-fido2-ssh-credential-for-the-fido2-tests)"
 retries() {
   yk fido info 2>/dev/null | sed -n 's/.*PIN.*[^0-9]\([0-9][0-9]*\) attempt.*/\1/p' | head -n 1
 }
@@ -95,7 +96,8 @@ check_retries
 # a whole field, so ssh:sca-hwtest2 is not ssh:sca-hwtest
 printf '%s\n' "${creds}" | awk -v rp="ssh:${application}" \
   '{ for (i = 1; i <= NF; i++) if ($i == rp) found = 1 } END { exit !found }' || \
-  skip "no ssh:${application} credential on the test key: run the one-time step in CONTRIBUTING.md"
+  skip "no ssh:${application} credential on the test key (optional; creating one needs a touch," \
+    "see CONTRIBUTING.md#touch-is-never-tested)"
 
 # --- restore
 echo "== sca security_key fido2_ssh restore"
