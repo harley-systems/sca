@@ -94,7 +94,7 @@ sca() {
   dry_run=false
   # shellcheck source=src/install/install.sh
   . /src/src/install/install.sh
-  install_scdaemon_config true false
+  install_scdaemon_config true false online
 ) >"${work}/out" 2>&1 || { cat "${work}/out" >&2; fail "install: install_scdaemon_config"; }
 for line in disable-ccid pcsc-shared; do
   grep -qx "${line}" "${GNUPGHOME}/scdaemon.conf" || fail "install: scdaemon.conf has no ${line}"

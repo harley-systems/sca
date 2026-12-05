@@ -805,8 +805,9 @@ security_key_openpgp_key_use_card() {
 "the card holds its URL), or by hand (docs/gpg-yubikey.md section 5.1)." 1
   if [ -n "$import_fpr" ]; then
     [ "$primary" = "$import_fpr" ] || error "$command: the card's keys belong to "\
-"$primary in this keyring, not to the imported $import_fpr. the trust was not "\
-"changed. check 'gpg -k' for a key that shares the card's subkeys." 1
+"$primary in this keyring, not to the imported $import_fpr. the key was "\
+"imported, but the trust was not changed. check 'gpg -k' for a key that "\
+"shares the card's subkeys." 1
     # the user's own key, proven by the card: 6 is ultimate
     printf '%s:6:\n' "$primary" | gpg --batch --import-ownertrust || error \
 "$command: gpg could not set the trust of $primary (see its message above)." 1
@@ -1963,8 +1964,8 @@ security_key_openpgp_key_check_import() {
 }
 ################################################################################
 # stops the agent and scdaemon of to_card --from-backup's and use_card
-# --fetch's temporary GNUPGHOME and deletes it. its EXIT trap, so it runs on errors too; does nothing if
-# there is none
+# --fetch's temporary GNUPGHOME and deletes it. its EXIT trap, so it runs on
+# errors too; does nothing if there is none
 security_key_openpgp_key_tmp_home=''
 security_key_openpgp_key_cleanup() {
   local dir=$security_key_openpgp_key_tmp_home
