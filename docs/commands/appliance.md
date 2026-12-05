@@ -99,7 +99,8 @@ skipped:
 
   boot      - the platform profile's own check, e.g. U-Boot booting from SPI;
               n/a on a platform that boots USB natively (boot_prep=none)
-  root      - the root file system is on a USB disk
+  root      - the root file system is on one of the profile's root media: a
+              USB disk, or on a ROCK64 its eMMC module; not a microSD card
   rtc       - rtc0 is the battery-backed clock, and the kernel sets the time
               from it at boot (hctosys=1)
   clock     - the time is not synchronised from the network by NTP
@@ -143,7 +144,7 @@ verify_options:
 ```bash
 $ sca appliance verify
   boot      2026.04                                  ok
-  root      /dev/mmcblk1p1 (no transport), not usb   FAIL
+  root      /dev/mmcblk1p1 (mmc, SD card), not usb mmc-emmc FAIL
   rtc       rtc-ds1307 is rtc0, hctosys=1            ok
   clock     not synchronised by NTP                  ok
   hwclock   3 unit(s) masked or absent               ok
@@ -151,7 +152,7 @@ $ sca appliance verify
 appliance verify: 1 check(s) failed
 ```
 
-The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. When `rtc` fails, its row lists every RTC with its name and `hctosys`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row.
+The example is a ROCK64 whose root is still on a microSD card: `root` fails because the appliance does not boot from a USB stick yet, which is what it should report. A root on the ROCK64's eMMC module, written with `sca init sca_usb_stick --write`, passes as `(mmc, eMMC)`: verify tells the two apart by the kernel's MMC device type, not by the transport. When `rtc` fails, its row lists every RTC with its name and `hctosys`, which shows a PMIC clock holding `rtc0`. `sca appliance info` shows the raw values behind every row.
 
 On a board whose journal does not remember the previous boot, the `power cut` row has nothing to compare and reads `skipped`, which is neither a pass nor a failure:
 

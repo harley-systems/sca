@@ -574,7 +574,7 @@ the platform profile. On a platform that boots USB out of the box
 | Row | Reads | Fails when | The trap |
 |-----|-------|------------|----------|
 | `boot` | ROCK64: `/proc/device-tree/chosen/u-boot,version`; x86: nothing (`n/a`) | the version carries the `_armbian` suffix: U-Boot came from the microSD card, not SPI | A jumper left on pins 23/25, or SPI not written: see [USB Boot on ARM](usb-boot-on-arm.md) |
-| `root` | `findmnt /`, `lsblk -o PKNAME,TRAN` | the root file system is not on a USB disk | The board quietly booted the microSD card or eMMC |
+| `root` | `findmnt /`, `lsblk -o PKNAME,TRAN`, `/sys/block/<disk>/device/type` | the root file system is not on a USB disk or the profile's eMMC (ROCK64 only). A microSD card fails | The board quietly booted the microSD card |
 | `rtc` | `/sys/class/rtc/rtc*/name`, `hctosys` | `rtc0` is not the profile's battery-backed clock (the DS3231, or `rtc_cmos` on x86), or the kernel does not set the time from it. The row lists every RTC | [Module invisible: I2C0 disabled](#module-invisible-no-error-enable-i2c0); [RTC registered but ignored](#rtc-registered-but-ignored-the-overlay): the PMIC holds `rtc0` |
 | `clock` | `timedatectl show` | the clock is synchronised by NTP | NTP quietly correcting a wrong RTC, so the time looks right while the appliance is networked |
 | `hwclock` | `systemctl is-enabled` | a `fake-hwclock` unit is neither masked nor absent | [Clock walks backwards at boot](#clock-walks-backwards-at-boot-remove-fake-hwclock) |
@@ -625,7 +625,8 @@ mini PC yet. `verify` says so in its first line on both profiles.
 
 **Expect `root` to fail on a ROCK64 that still boots its root from microSD.**
 That is the correct answer, "not yet set up as intended", not a bug. An SD
-card shows no transport.
+card reports MMC device type `SD`, and the row reads `(mmc, SD card)`. A root
+on the eMMC module reports type `MMC` and passes as `(mmc, eMMC)`.
 
 ### 5.3 Bootstrap and recovery medium
 

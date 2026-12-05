@@ -60,7 +60,7 @@ appliance_info() {
   appliance_info_rows rtc "${rtcs:-no rtc}"
 
   if appliance_gather_root; then
-    appliance_info_row root "${appliance_root_source} on ${appliance_root_disk}, transport: ${appliance_root_tran:-none}"
+    appliance_info_row root "${appliance_root_source} on ${appliance_root_disk}, transport: ${appliance_root_tran:-none}${appliance_root_mmc_type:+, mmc type: ${appliance_root_mmc_type}}"
   else
     appliance_info_row root "$appliance_root_error"
   fi
