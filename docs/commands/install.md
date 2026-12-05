@@ -86,13 +86,18 @@ them with your own package manager (see the platform tables in
 
 Before installing anything, `sca install` checks that its mode fits the host:
 
-- Online (the default) needs a network. With no default route, or when a TCP
-  connection to `archive.ubuntu.com:80` fails within 3 seconds, it stops with
-  one message suggesting `sca install --air-gapped`, without running `apt-get`.
+- Online (the default) needs a network: it opens one TCP connection, capped at
+  3 seconds, to the proxy in `https_proxy` or `http_proxy` when one is set, or
+  else to the package mirror (`archive.ubuntu.com:80` on Ubuntu,
+  `deb.debian.org:80` on Debian, `mirrors.fedoraproject.org:443` with dnf).
+  With no default route it stops and suggests `sca install --air-gapped`; when
+  the connection fails it stops, names the host and port it tried and suggests
+  checking the firewall and proxy settings. Either way nothing is installed.
+  The proxy's user and password are never shown.
 - `-a` needs a booted SCA image. Without `/opt/sca/bin/sca` and
   `/opt/sca/packages/` it stops and says the host was not booted from one.
-- `-a` on a host that can reach the network prints a warning and goes on: an
-  air-gapped appliance should not reach one.
+- `-a` on a host that can reach the network (by the same check) prints a
+  warning and goes on: an air-gapped appliance should not reach one.
 
 With `-n`, a failing check is printed as `would fail: ...` and the dry run goes
 on.
