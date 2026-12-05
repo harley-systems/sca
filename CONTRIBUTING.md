@@ -501,6 +501,23 @@ with the GnuPG version, and fails if a test fails, skips for lack of gpg or
 gives no result. `make check-gnupg GNUPG_IMAGES=debian:bookworm` runs one image.
 Run it after changing an `openpgp_*` command.
 
+`make check` tests `security_key fido2_login enable sudo` and `disable sudo`
+on copies of the Debian and Fedora `/etc/pam.d/sudo` under a fake root.
+`make check-pam` runs them against a real sudo and pam_u2f, as root edits
+`/etc/pam.d/sudo`: one unprivileged Docker container each for `ubuntu:26.04`,
+`debian:trixie` and `fedora:latest`. In each, it installs sudo and pam_u2f,
+builds sca, gives a user a password and sudo rights, and checks that password
+sudo works before `enable`, after it (no key is attached, so pam_u2f must let
+sudo fall through to the password) and after `disable`; that `enable` adds
+sca's two lines once, before the first auth rule, with a backup; that the
+module it names is where libpam looks; that `disable` restores the file byte
+for byte; and what `status` reports at each step. It needs Docker and the
+network (the images, and the packages every run); no `--privileged`, volumes
+or YubiKey, and nothing needs a touch. It prints `PASS`/`FAIL` per check and
+image, and fails if a check fails or gives no result (a failed `enable` stops
+the checks that depend on it). `make check-pam PAM_IMAGES=debian:trixie` runs
+one image. Run it after changing `fido2_login`.
+
 ## Moving the pinned ROCK64 image
 
 `sca init sca_usb_stick --board rock64` uses only the Armbian image pinned in

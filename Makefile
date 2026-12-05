@@ -1,7 +1,7 @@
 # SCA Makefile - Simplified with macros
 # Uses scripts/build-help.sh to generate help text
 
-.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-gnupg integration docs docs-check
+.PHONY: all clean deploy check check-hw check-ubuntu-key check-armbian-image check-gnupg check-pam integration docs docs-check
 
 all: sca
 
@@ -447,6 +447,12 @@ integration: sca
 GNUPG_IMAGES ?= debian:bookworm debian:trixie
 check-gnupg:
 	GNUPG_IMAGES="$(GNUPG_IMAGES)" ./tests/integration/gnupg.sh
+
+# check-pam: fido2_login enable/disable sudo against a real sudo and pam_u2f,
+# one unprivileged docker container per image (it builds sca there, not here).
+PAM_IMAGES ?= ubuntu:26.04 debian:trixie fedora:latest
+check-pam:
+	PAM_IMAGES="$(PAM_IMAGES)" ./tests/integration/pam.sh
 
 # Live check, not part of 'check': fails when the pinned armbian image of the
 # rock64 is gone from its github release, or its size or sha256 digest there
