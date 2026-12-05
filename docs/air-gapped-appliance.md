@@ -273,6 +273,13 @@ needed.**
 warning exists. A LIR2032 is the wrong choice here for the same reason the
 CR2032 is safe: a 3.00 V node can never charge a 3.6 V cell.
 
+![The underside of a DS3231 ZS-042 module, showing its empty CR2032 coin cell holder](photos/rock64-ds3231-cell.jpg)
+
+*The underside of the same module, where the cell goes. The holder is empty
+here, which is the condition the 3.00 V above was measured in. The four unused
+pads along the top edge are the module's second SCL/SDA/VCC/GND header — the
+spare VCC/GND holes that read 3.32 V.*
+
 #### Module invisible, no error: enable I2C0
 
 Header pins 3 and 5 are **I2C0** (`i2c@ff150000`, GPIO2_D0/GPIO2_D1), not I2C1,
