@@ -10,9 +10,12 @@
 The import command help
 
 Import command is used for importing certificate documents.
-all the files present in the transfer_files_folder with tgz file extension
-are imported. those files are expected to be the products of the sca export
-command.
+every file with a tgz extension in ~/.sca/transfer/ (transfer_folder_default
+in sca.config) is unpacked into ~/.sca/keys/, and then moved to imported/ in
+that folder. those files are expected to be the products of the sca export
+command, or of sca approve, copied over from another machine.
+an archive that fails to extract is left in the transfer folder and import
+exits non-zero; the other archives are still imported.
 ```
 
 **Syntax**

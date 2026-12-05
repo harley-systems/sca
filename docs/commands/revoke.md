@@ -10,6 +10,8 @@
 The revoke command help
 
 Revoke a certificate and regenerate the certificate revocation list (CRL).
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**

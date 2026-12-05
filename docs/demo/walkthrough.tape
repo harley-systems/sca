@@ -83,7 +83,7 @@ Sleep 500ms
 
 Type "# Set user details"
 Enter
-Type "sca config set user demo-user"
+Type `sca config set user demo-user "Demo User" User Demo D.U.`
 Enter
 Sleep 1s
 

@@ -61,6 +61,41 @@ config_get_values() {
   esac
 }
 ################################################################################
+# print the name fields of the current entity's own certificate (or, without
+# one, its csr), NUL-separated, in config_get_values order without the id:
+# caps_name for ca; name surname given_name initials for subca and user.
+# reads the files on disk only, never a security key, and never switches the
+# entity (config_set calls it while switching). prints nothing when the entity
+# has neither file.
+#
+# parameters
+#   entity - 'ca' 'subca' or 'user'
+#
+config_get_own_values() {
+  local entity=$1
+  local crt_file csr_file subject=''
+  crt_file=$(eval echo "\${${entity}_crt_file}")
+  csr_file=$(eval echo "\${${entity}_csr_file}")
+  if [ -f "${crt_file}" ]; then
+    subject=$(openssl x509 -in "${crt_file}" -noout -subject -nameopt multiline,-esc_msb,utf8 2>/dev/null)
+  elif [ -f "${csr_file}" ]; then
+    subject=$(openssl req -in "${csr_file}" -noout -subject -nameopt multiline,-esc_msb,utf8 2>/dev/null)
+  fi
+  [ -z "${subject}" ] && return
+  case "${entity}" in
+    ca)
+      printf '%s\0' "$(config_get_dn_field organizationName <<< "${subject}")"
+      ;;
+    subca|user)
+      printf '%s\0' \
+        "$(config_get_dn_field name <<< "${subject}")" \
+        "$(config_get_dn_field surname <<< "${subject}")" \
+        "$(config_get_dn_field givenName <<< "${subject}")" \
+        "$(config_get_dn_field initials <<< "${subject}")"
+      ;;
+  esac
+}
+################################################################################
 # print the subject of another entity's certificate (or, without one, its
 # csr) one RDN per line, '    longName = value', in a format pinned here
 # rather than left to the local openssl's default. prints nothing when the

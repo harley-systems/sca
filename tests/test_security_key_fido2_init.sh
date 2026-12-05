@@ -149,7 +149,7 @@ assert_eq "$new_pin" "$(cat "$D/stdin.log")" "ykman's stdin when no PIN is set"
 grep -qx "ykman --device $serial fido access change-pin " "$D/argv.log" || \
   fail "change-pin is not run with --device and nothing else: $(cat "$D/argv.log")"
 [[ "$output" == *"the FIDO2 PIN of the YubiKey $serial is set."* ]] || fail "set message: $output"
-[[ "$output" == *"sca does not store the FIDO2 PIN"*"8 wrong tries"*"ykman fido reset"*"deletes every passkey"* ]] || \
+[[ "$output" == *"sca does not store the FIDO2 PIN"*"8 wrong tries"*"'sca security_key fido2_reset'"*"deletes"*"every passkey"* ]] || \
   fail "no reminder after setting the PIN: $output"
 [ ! -e "$config_file" ] || fail "fido2_init creates a sca config"
 
@@ -252,7 +252,7 @@ reset_state
 refused_pin="$current_pin"
 set_pin "$current_pin"
 echo 0 > "$D/retries"
-check_refused "a blocked PIN" "is blocked (no tries left). only 'ykman fido reset'" --change \
+check_refused "a blocked PIN" "is blocked (no tries left). only 'sca security_key fido2_reset'" --change \
   --current-pin-file "$HOME/pins/current" --new-pin-file "$HOME/pins/new"
 output="$(sca security_key fido2_init --change --current-pin-file "$HOME/pins/current" \
   --new-pin-file "$HOME/pins/new" 2>&1)"
@@ -266,6 +266,10 @@ echo 1 > "$D/retries"
 check_refused "one try left" "1 try left" --change \
   --current-pin-file "$HOME/pins/current" --new-pin-file "$HOME/pins/new"
 assert_eq 1 "$(cat "$D/retries")" "retries after refusing with one try left"
+output="$(sca security_key fido2_init --change --current-pin-file "$HOME/pins/current" \
+  --new-pin-file "$HOME/pins/new" 2>&1)"
+[[ "$output" == *"otherwise only 'sca security_key fido2_reset' clears it"* ]] || \
+  fail "one try left: fido2_reset is not named: $output"
 echo 8 > "$D/retries"
 echo 4 > "$D/format"
 : > "$D/power_cycle"

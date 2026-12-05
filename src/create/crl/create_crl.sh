@@ -51,6 +51,9 @@ create_crl() {
   local openssl_command=""
   local entity_pin=""
 
+  # before anything is written, any key waited for or a pin asked
+  check_signing_clock "create crl" "$entity"
+
   # initialize CRL serial if needed
   if [ ! -f "$entity_crl_serial_file" ] || [ ! -s "$entity_crl_serial_file" ]; then
     mkdir -p "$(dirname "$entity_crl_serial_file")"

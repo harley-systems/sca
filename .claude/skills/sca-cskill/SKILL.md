@@ -179,10 +179,12 @@ sca export p12 user              # Export PKCS#12 for browser import
 #### `sca import` - Import certificates
 
 ```bash
-sca import <entity>
+sca import
 ```
 
-Imports certificates from external sources (e.g., after remote CA signing).
+Takes no arguments: unpacks every `*.tgz` in `~/.sca/transfer/` (archives made
+by `sca export` or `sca approve` on another machine) into `~/.sca/keys/`, then
+moves them to `~/.sca/transfer/imported/`.
 
 #### `sca request` - Create signing requests for remote signing
 
@@ -247,7 +249,7 @@ sca config set ca mycompany "My Company Inc"
 sca config set subca admin "Admin" "Smith" "John" "J.S."
 
 # Set specific settings (key-value mode)
-sca config set ca domain .mycompany.com
+sca config set ca domain .com
 sca config set ca pkcs11_id 05
 sca config set subca pkcs11_id 02
 sca config set service use_security_key false
@@ -278,6 +280,7 @@ sca config resolve               # Show all resolved file paths
 | `info` | `sca security_key info` | Display all PIV slots on YubiKey |
 | `id` | `sca security_key id` | Get YubiKey serial number |
 | `init` | `sca security_key init <entity>` | Initialize YubiKey PIV: random PIN/PUK/management key saved to the entity's private folder. Run after `sca config set <entity> <name>` |
+| `change_pin` | `sca security_key change_pin [<entity>]` | Change the PIV PIN to one you choose (entity defaults to `user`) and update the PIN files; `--new-pin-file FILE`, `--no-pin-file` |
 | `upload` | `sca security_key upload <entity> <document>` | Upload a private key or a certificate to a YubiKey slot (document: `crt` or `key`) |
 | `get_crt` | `sca security_key get_crt <entity>` | Retrieve cert from YubiKey |
 | `verify` | `sca security_key verify <entity>` | Test signing with YubiKey key |
@@ -289,8 +292,8 @@ sca security_key info            # Show all PIV slot contents
 sca security_key verify ca       # Test CA key on YubiKey
 sca security_key verify subca    # Test SubCA key
 sca security_key id              # Get YubiKey serial number
-sca security_key upload subca crt  # Upload SubCA certificate to YubiKey
-sca security_key upload subca key  # Upload SubCA private key to YubiKey
+sca security_key upload subca key  # Upload SubCA private key to YubiKey (refused if the slot has one, unless --force)
+sca security_key upload subca crt  # Then its certificate (refused unless it is for the slot's key)
 ```
 
 #### `sca init` - Initialize environments
@@ -389,7 +392,7 @@ sca approve service              # Uses SubCA on YubiKey, prompts for PIN
 
 ```bash
 # 1. Configure the SubCA (before init: init writes this SubCA's credential files)
-sca config set subca newadmin
+sca config set subca newadmin "New Admin" Admin New N.A.
 
 # 2. Initialize YubiKey PIV: random PIN/PUK/management key, saved to
 #    ~/.sca/keys/<ca>/<subca>/private/ (back them up offline)
@@ -403,11 +406,9 @@ sca create csr subca
 # 4. Approve (signs CSR with Root CA, creates crt + pub + ssh, exports)
 sca approve subca                # Requires CA key access
 
-# 5. Upload to YubiKey (certificate and private key are separate calls)
-sca security_key upload subca crt
-sca security_key upload subca key
+# create key has put the key in the YubiKey, and approve its certificate
 
-# 6. Verify
+# 5. Verify
 sca security_key verify subca
 ```
 
@@ -423,7 +424,7 @@ sca init demo
 ### Workflow 4: Create User Certificate for SSH
 
 ```bash
-sca config set user alice
+sca config set user alice "Alice Smith" Smith Alice A.S.
 sca create key user
 sca create csr user
 sca approve user             # Signs CSR, creates crt + pub + pub_ssh, exports bundle
@@ -431,19 +432,27 @@ sca approve user             # Signs CSR, creates crt + pub + pub_ssh, exports b
 
 ### Workflow 5: Air-Gapped Root CA Signing
 
-```bash
-# On the requesting machine:
-sca request subca          # Creates request package
+Both machines need the same `ca` name and organisation. See
+docs/air-gapped-operations.md (Sign Sub-CA Certificate) for the full steps.
 
-# Transfer package to air-gapped CA machine via USB
+```bash
+# On the requesting machine (YubiKey initialised with security_key init subca):
+sca create key subca
+sca create csr subca
+sca export csr subca       # Writes ~/.sca/transfer/<ca>-<subca>-subca-csr.pem.tgz
+
+# Copy that .tgz via USB into the CA machine's ~/.sca/transfer/
 
 # On the air-gapped CA machine:
-sca approve subca      # Signs with offline root CA key
+sca import                 # Unpacks every .tgz in ~/.sca/transfer/
+sca approve subca <subca>  # Writes ~/.sca/transfer/<ca>-<subca>-subca-crt.pem.tgz
 
-# Transfer signed cert back via USB
+# Copy that .tgz via USB back into the requesting machine's ~/.sca/transfer/
 
 # On the requesting machine:
-sca import subca           # Import signed certificate
+sca import                 # Puts the CA and sub-CA certificates in ~/.sca/keys/
+sca security_key upload subca crt
+sca security_key verify subca
 ```
 
 ### Workflow 6: Revoke a Certificate
@@ -489,7 +498,7 @@ export ca_bits_default=2048
 export ca_algo_default=ec-p384
 export ca_use_security_key_default=true
 export ca_security_key_type_default=yubikey
-export ca_security_key_id_default="5414483"
+export ca_security_key_id_default=""         # empty: the only key attached
 export ca_pkcs11_id_default="05"        # YubiKey slot 82
 export ca_yubikey_pin_policy_default=always
 export ca_yubikey_touch_policy_default=always

@@ -19,7 +19,18 @@
     printf 'Nr.  Card  Features  Name\n'
     printf '0    Yes             Yubico YubiKey OTP+FIDO+CCID 00 00\n'
   }
-  ykman() { echo "Serial number: 5414483"; }
+  # piv keys info/export answer from the public key in $HOME/device/pub-SLOT
+  ykman() {
+    if [ "$1 $3 $4" = "--device piv keys" ]; then
+      [ -f "${HOME}/device/pub-$6" ] || { echo "ERROR: No key stored in slot $6." >&2; return 1; }
+      case "$5" in
+        info ) echo "Algorithm:              RSA2048" ;;
+        export ) cat "${HOME}/device/pub-$6" ;;
+      esac
+      return
+    fi
+    echo "Serial number: 5414483"
+  }
   yubico-piv-tool() {
     local action='' slot='' input='' stdin_input=false key
     while [ $# -gt 0 ]; do
@@ -83,12 +94,13 @@ assert_hint() {
 }
 
 # a software CA and sub-CA; the user's CSR from a key file, then the user is
-# moved onto the (stubbed) yubikey, slot 9a
+# moved onto the (stubbed) yubikey, slot 9a, named by its serial
 config="${HOME}/.sca/config/sca.config"
 for args in "config create all" "config set ca test Test" "config set ca use_security_key false" \
   "config set subca use_security_key false" "create key ca" "create csr ca" \
   "create crt ca" "create key subca" "create csr subca" "approve subca" \
-  "create key user" "create csr user" "config set user use_security_key true"; do
+  "create key user" "create csr user" "config set user use_security_key true" \
+  "config set user security_key_id 5414483"; do
   # shellcheck disable=SC2086 # split on purpose
   sca ${args} >/dev/null 2>&1 || fail "setup: sca ${args}"
 done
@@ -107,12 +119,16 @@ user_yubikey_key_file="$(setting user_yubikey_key_file)"
 printf '%s' "${pin}" > "${user_yubikey_pin_file}"
 printf '%s' "${mgm_key}" > "${user_yubikey_key_file}"
 printf '%s' "${mgm_key}" > "${HOME}/device/key"
+# the user's key is in 9a, so its certificate may go there
+openssl pkey -in "$(setting user_key_file)" -pubout > "${HOME}/device/pub-9a" 2>/dev/null || \
+  fail "setup: the user's public key in 9a"
 
 # --- approve uploads the certificate, so it ends with the hint
 run_sca approve user
 assert_eq 0 "${status}" "exit status of approve user"
 [ -s "${HOME}/device/crt-9a" ] || fail "approve user did not upload the certificate to 9a"
 assert_hint "approve user" "${fake_module}"
+[[ "${err}" == *"warning: could not check"* ]] && fail "approve user did not check the slot: ${err}"
 [[ "${err}" == *"security_key upload"* ]] && fail "approve user asks for an upload it did itself: ${err}"
 
 # --- upload crt over an occupied slot fails, and prints no hint

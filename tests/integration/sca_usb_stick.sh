@@ -126,8 +126,8 @@ chown -R "${user}:${user}" "${home}"
 as_sca cp -r "${src}" "${home}/src"
 as_sca make -s -C "${home}/src" sca > /dev/null || exit 1
 # sca install copies sca to ~/bin, writes ~/bin/sca_completion and the config,
-# and installs the iso image tools
-as_sca "${home}/src/build/sca.sh" install > /dev/null || exit 1
+# and, with --usb-stick-tools, the iso image and qemu tools
+as_sca "${home}/src/build/sca.sh" install --usb-stick-tools > /dev/null || exit 1
 sca="${home}/bin/sca"
 
 ################################################################################

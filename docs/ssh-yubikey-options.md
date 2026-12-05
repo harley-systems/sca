@@ -17,12 +17,15 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 > [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh), and the PIV steps with
 > `sca security_key piv_ssh` (`public_key` from slot 9a, `setup --agent` and an
 > `ssh-keygen -Y sign` through `ssh-agent`, touch policy `never`) by
-> [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh); see
+> [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh), and the FIDO2 PIN with
+> `sca security_key fido2_init` by
+> [`tests/hw/fido2_init.sh`](../tests/hw/fido2_init.sh); see
 > [Tested on](#tested-on) at the bottom. The rest of the page was checked
 > against the OpenSSH, GnuPG and `ykman` documentation but **not yet run on
-> hardware**: the FIDO2 method, PIV and OpenPGP with a touch policy that needs
-> a touch, logging in to a server, and OpenSSH certificates with
-> `sca create ssh_crt`.
+> hardware**: creating FIDO2 keys (it needs a touch), restoring and using a
+> resident FIDO2 key (`fido2_ssh restore`, `fido2_git`), PIV and OpenPGP with
+> a touch policy that needs a touch, logging in to a server, and OpenSSH
+> certificates with `sca create ssh_crt`.
 
 ## Choosing a Method
 
@@ -33,7 +36,7 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 | **YubiKey models** | YubiKey 4, 5 (incl. FIPS), NEO. **Not** the Security Key series | YubiKey 4, 5 (incl. FIPS), NEO. **Not** the Security Key series | `ecdsa-sk`: any FIDO U2F/FIDO2 key, including the Security Key series. `ed25519-sk`: firmware 5.2.3+. Resident keys need FIDO2 (YubiKey 5 or Security Key series) |
 | **Key algorithms on the device** | RSA 2048, ECC P-256/P-384 (more on firmware 5.7+) | RSA 2048/4096; ed25519/cv25519 on firmware 5.2.3+ | ECDSA P-256, Ed25519 |
 | **Private key stays on device** | Yes | Yes (if generated on card; `keytocard` moves it and removes the local copy on `save`) | Yes |
-| **Portable to a new machine** | Yes: the public key is read from the card | Yes, but the new machine needs your OpenPGP public key imported and `gpg --card-status` run once; then `sca security_key openpgp_ssh public_key` prints the SSH key | Resident: yes, `sca security_key fido2_ssh restore` (or `ssh-keygen -K`). Non-resident: no, you must copy the key-handle file (`id_*_sk`) |
+| **Portable to a new machine** | Yes: the public key is read from the card | Yes: on the new machine run `sca security_key openpgp_key use_card --import FILE` (or `--fetch`) once, then `sca security_key openpgp_ssh public_key` prints the SSH key | Resident: yes, `sca security_key fido2_ssh restore` (or `ssh-keygen -K`). Non-resident: no, you must copy the key-handle file (`id_*_sk`) |
 | **PIN** | PIV PIN, asked by `ssh-add -s` or `ssh` and cached by the agent | OpenPGP user PIN, asked by `pinentry` and cached by `scdaemon` | FIDO2 PIN only with `-O verify-required` (and when creating or downloading resident keys) |
 | **Touch** | Set by the slot's touch policy when the key is generated (`never`/`always`/`cached`) | Optional: `sca security_key openpgp_key touch aut on` (manual alternative: `ykman openpgp keys set-touch aut on`) | Required on every use by default (`-O no-touch-required` turns it off and the server has to allow it) |
 | **OpenSSH certificates (SSH CA)** | Yes, with `CertificateFile` in `~/.ssh/config` | Yes, with `CertificateFile` in `~/.ssh/config`. gpg-agent holds only the plain key; the certificate can't be loaded into it with `ssh-add` | Yes: `-sk` public keys can be signed with `ssh-keygen -s` |
@@ -57,10 +60,10 @@ A YubiKey can hold an SSH key in three different ways. SCA covers all three
 |------|---------------|--------|------------------|
 | All | `yubikey-manager` | `yubikey-manager` | `brew install ykman` |
 | PIV | `pcscd opensc` (or `ykcs11`) | `pcsc-lite opensc` | `brew install opensc` (or `yubico-piv-tool` for `libykcs11`) |
-| OpenPGP | `gnupg scdaemon` (+ `pcscd` if you use `disable-ccid`) | `gnupg2 pcsc-lite` | `brew install gnupg pinentry-mac` |
+| OpenPGP | `gnupg scdaemon` (+ `pcscd` if you use `disable-ccid`) | `gnupg2 gnupg2-scdaemon pcsc-lite` | `brew install gnupg pinentry-mac` |
 | FIDO2 | `openssh-client` ≥ 8.2 and `libfido2-1` | `openssh-clients libfido2` | `brew install openssh` |
 
-On Ubuntu/Debian, `sca install` installs these: `--yubikey-support` for PIV,
+On Ubuntu/Debian and Fedora, `sca install` installs these: `--yubikey-support` for PIV,
 `--openpgp` for OpenPGP and `--fido2` for FIDO2 (it warns if OpenSSH is older
 than 8.2). Each of them also installs `yubikey-manager`, and they can be
 combined. See [`sca install`](commands/install.md).
@@ -190,8 +193,10 @@ sca security_key openpgp_ssh public_key -o ~/.ssh/id_gpg.pub
 It reads the card's authentication key and prints its SSH public key, or
 writes it to `-o FILE` (an existing file is never overwritten). If there is no
 card, or the card has no authentication key, it says so and what to do next.
-The OpenPGP public key has to be in the local keyring (`gpg --import`, or
-`fetch` in `gpg --card-edit`).
+The OpenPGP public key has to be in the local keyring: on a new machine, run
+`sca security_key openpgp_key use_card --import FILE` (or `--fetch`, if the card
+holds its URL) once first (see
+[GPG with a YubiKey, 5.1](gpg-yubikey.md#51-set-up-a-new-machine)).
 
 **What it does:**
 
@@ -319,7 +324,52 @@ ssh-keygen -K         # writes id_ed25519_sk_rk (+ .pub) to the current director
 ssh-add -K
 ```
 
-`ykman fido credentials list` shows the resident keys stored on the device.
+`sca security_key fido2_credentials list` shows the resident keys stored on the
+device, and `sca security_key fido2_credentials delete` removes one: see
+[Managing passkeys and resident keys](yubikey.md#managing-passkeys-and-resident-keys).
+
+### 4. Git commit signing
+
+Git 2.34 or later can sign commits and tags with an SSH key (`gpg.format ssh`),
+and a FIDO2 key works for it with OpenSSH 8.2 or later:
+
+```bash
+sca security_key fido2_git setup --dry-run   # what it would change
+sca security_key fido2_git setup             # every repository; --local for this one only
+sca security_key fido2_git public_key        # the line to add on GitHub or GitLab
+git commit --allow-empty -m test && git log --show-signature -1
+```
+
+`sca security_key fido2_git setup`:
+
+- uses the key `--key FILE` names, or else the single `~/.ssh/id_*_sk*.pub`,
+  and refuses a key that is not `ed25519-sk` or `ecdsa-sk`;
+- sets `gpg.format`, `user.signingkey`, `commit.gpgsign`, `tag.gpgSign` (not
+  with `--no-tags`) and `gpg.ssh.allowedSignersFile` (`~/.ssh/allowed_signers`,
+  unless one is set already), and adds the key to the allowed signers file with
+  your `user.email` (or `--email EMAIL`), so `git log --show-signature` can
+  check your own signatures;
+- leaves settings that are already right alone, and changes nothing if one has
+  another value: it lists each with the `git config` command that accepts it.
+
+Every signature needs a touch, and the FIDO2 PIN too for a `verify-required`
+key. sca never handles the PIN.
+
+On GitHub (Settings › SSH and GPG keys) choose the key type **Signing Key**; on
+GitLab (Preferences › SSH Keys) the usage type **Signing** (or "Authentication &
+Signing"). A key added only for authentication does not mark commits as
+verified.
+
+**Manual alternative:**
+
+```bash
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519_sk.pub
+git config --global commit.gpgsign true
+git config --global tag.gpgSign true
+git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+echo "$(git config user.email) $(cut -d' ' -f1,2 ~/.ssh/id_ed25519_sk.pub)" >> ~/.ssh/allowed_signers
+```
 
 ## OpenSSH Certificates (`sca create ssh_crt`)
 
@@ -380,7 +430,11 @@ Loading a certificate into the agent with `ssh-add` works with OpenSSH's
 |--------|--------------------------|----|-------------------------|-----------|
 | PIV | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / ykcs11 2.7.1 / ykman 5.6.1 | [`tests/hw/piv_ssh.sh`](../tests/hw/piv_ssh.sh) |
 | OpenPGP | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
-| FIDO2 | _to be filled in_ | | | |
+| FIDO2: set and change the PIN with `sca security_key fido2_init` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | OpenSSH 10.0p2 / ykman 5.6.1 | [`tests/hw/fido2_init.sh`](../tests/hw/fido2_init.sh) |
+| FIDO2: `sca security_key fido2_ssh restore` of a resident key and `ssh-keygen -Y sign`, `sca security_key fido2_git` | _to be filled in_ | | | |
+
+Nobody creates a FIDO2 key on hardware (`fido2_ssh create`): it takes a touch,
+and the test key is never touched.
 
 ## References
 

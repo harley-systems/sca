@@ -70,12 +70,12 @@ create_csr() {
   if [ -f "$entity_key_file" ] && [ "$entity_use_security_key" != true ]; then
     log_detailed "create_csr: entity key file '${entity_key_file}' was found. using it to create the csr."
     openssl_command="openssl req \
-      -config $use_openssl_config_file \
+      -config $(printf '%q' "$use_openssl_config_file") \
       -sha256 \
       -new \
-      -key $entity_key_file \
+      -key $(printf '%q' "$entity_key_file") \
       -nodes \
-      -out $entity_csr_file "
+      -out $(printf '%q' "$entity_csr_file") "
   else
     # the key file is not present in the file system
     log_detailed "create_csr: entity key file '${entity_key_file}' was not found in the file system."
@@ -103,14 +103,14 @@ create_csr() {
       export PKCS11_MODULE_PATH="${signing_key%%$'\t'*}"
       warn_yubikey_touch_expected $entity
       openssl_command="openssl req \
-        -config $use_openssl_config_file \
+        -config $(printf '%q' "$use_openssl_config_file") \
         -sha256 \
         -new \
         -nodes \
         -engine pkcs11 \
         -keyform engine \
         -key \"${pkcs11_keyfile}\" \
-        -out $entity_csr_file"
+        -out $(printf '%q' "$entity_csr_file")"
     else
       # the entity key file doesn't exist and it has not been configured to
       # reside within yubikey

@@ -52,7 +52,9 @@ create_crt_pub_ssh() {
   local device_option=()
   [ -n "$device" ] && device_option=(--device "$device")
   create crt $use_force "${device_option[@]}" ${entity} ${sign_by_entity}
-  local crt=$(display_crt ${entity})
+  # the certificate was just written to disk; the entity's key may not be
+  # attached (it is not uploaded then), so it is not read from there
+  local crt=$(display_crt --from-disk ${entity})
   log_detailed "${crt}"
   log_detailed "create_crt_pub_ssh: finish (entity='${entity}', sign_by_entity='${sign_by_entity}', force='${force}')"
 }

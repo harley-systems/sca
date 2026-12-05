@@ -60,6 +60,8 @@ document_type of interest.
 The create crl command help
 
 Generate a certificate revocation list (CRL) for the specified entity.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**
@@ -111,6 +113,8 @@ sca create crl ca
 The create certificate command help
 
 Create certificate for the provided entity.
+The system clock is checked first: if it is earlier than the signing CA's
+newest certificate or CRL, nothing is signed.
 ```
 
 **Syntax**
@@ -126,10 +130,13 @@ crt_options:
 
   -h, --help              - print this help
   -f, --force             - if there is an existing certificate file, instead of
-                            reporting and failing - backup and generate new a
-                            crt. if the entity is configured to use security key,
-                            and there is an existing certificate in a security
-                            key slot, it will be replaced.
+                            reporting and failing - generate a new crt and back
+                            up the old one. the old one is backed up only once
+                            the new one has been signed, so a failed signing
+                            leaves it untouched. if the entity is configured to
+                            use security key, its key is attached, and there is
+                            an existing certificate in a security key slot, it
+                            will be replaced.
   --device SERIAL         - sign with the security key with this serial: the
                             one holding the sign_by_entity's key. it wins over
                             the sign_by_entity's security_key_id. when more
@@ -149,9 +156,9 @@ allowed values for the sign_by_entity (optional parameter) are:
 
   - ca            - for current certificate authority
   - subca         - for current sub-ordinate certificate authority
-  - user          - for current user
 
-default value for sign_by_entity is subca
+default value for sign_by_entity is ca when the entity is ca or subca, and
+subca otherwise
 ```
 
 **Example:**
@@ -159,6 +166,12 @@ default value for sign_by_entity is subca
 ```bash
 # Sign the service CSR directly (sca approve service already does this, with the export)
 sca create crt service
+```
+
+If the entity's own key is on a security key (`use_security_key true`), the new certificate is uploaded into the entity's slot only when the key with the entity's `security_key_id` is attached; sca checks once and never waits for it. A self-signed certificate goes to the key that signed it (`--device`, if given). Otherwise, as when the sub-CA holder signs a user's request and the user keeps their YubiKey, the certificate is written to the file only, and sca prints a note on stderr:
+
+```
+note: user's security key (serial 12345678) is not attached, so the certificate was not uploaded. on the machine with that key, run: sca security_key upload user crt
 ```
 
 ---
@@ -289,7 +302,9 @@ key_options:
   -f, --force             - overwrite keys on disk and on hardware keys. use
                             with special care as you may loose your keys.
                             the old key is being backup-ed on the disk but not
-                            on the hardware key.
+                            on the hardware key. for a ca or subca, a newcerts
+                            folder with certificates in it is moved aside to
+                            newcerts.<UTC timestamp>.bak, not deleted.
   --format <format>       - private key file format. allowed values are:
                               pkcs1 - traditional RSA format
                                       (-----BEGIN RSA PRIVATE KEY-----),
@@ -381,6 +396,8 @@ allowed values for the entity are:
 The create public key in form for OpenSSH command help
 
 Creation of public key in form for OpenSSH for provided entity derived from it's certificate.
+If ssh-keygen is not installed, or can't convert the key, it prints a warning
+and writes no file (an empty file from an earlier run is replaced).
 ```
 
 **Syntax**

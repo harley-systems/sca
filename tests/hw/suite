@@ -5,18 +5,27 @@
 # (tests/test_hw_run_all.sh) fails otherwise.
 probe.sh                    # reports the key's state and the tool versions; run-all.sh prints it
 ykman_list.sh
+security_key_info.sh        # read-only
 sca_piv_signing.sh          # leaves PIV set up: piv_sign.sh resets it
 piv_sign.sh
 piv_ssh.sh                  # resets PIV when it ends
 piv_client_auth.sh          # resets PIV when it ends
+piv_reset.sh                # resets PIV when it ends
+piv_init_backup.sh          # resets PIV when it ends
+piv_change_pin.sh           # resets PIV when it ends
+piv_unblock_pin_backup.sh   # resets PIV when it ends
 steps_before.sh steps_after.sh
 security_key_secrets.sh
 sign_device.sh
 otp_chalresp.sh
 openpgp.sh                  # resets the OpenPGP applet when it ends
 openpgp_init.sh             # resets the OpenPGP applet when it ends
+openpgp_reset.sh            # resets the OpenPGP applet when it ends
 openpgp_unblock_pin.sh      # resets the OpenPGP applet when it ends
 openpgp_touch.sh            # resets the OpenPGP applet when it ends
 fido2_ssh_preflight.sh      # sets the FIDO2 PIN that the next test needs
 fido2_ssh_restore_sign.sh
+fido2_git.sh                # signs a commit with the restored ssh:sca-hwtest key
+fido2_credentials.sh        # lists the credentials; never deletes one
 fido2_init.sh                # sets, changes and restores the FIDO2 PIN; leaves it at the fixture PIN
+fido2_reset_refused.sh      # never resets: refused without --yes, FIDO2 unchanged

@@ -146,8 +146,8 @@ security_key_openpgp_init() {
 "wrong try would block the OpenPGP applet for good, so no admin PIN was tried. "\
 "nothing was changed. if you know the admin PIN, change the PINs by hand "\
 "('gpg --card-edit', then 'admin' and 'passwd'), which resets the counter; "\
-"otherwise reset the applet (docs/gpg-yubikey.md, Reset the OpenPGP applet), "\
-"which deletes the keys on it." 1
+"otherwise reset the applet with 'sca security_key openpgp_reset --device "\
+"$serial', which deletes the keys on it." 1
   fi
 
   # 1. the retry counters, on the default path only. they come first: on
@@ -171,7 +171,9 @@ security_key_openpgp_init() {
         error "$command: the card's admin PIN is not the factory default "\
 "$default_admin_pin, so its PINs were changed before. nothing was changed. "\
 "this check spent one admin PIN try ($tries_after left; the right admin PIN "\
-"resets the counter). to change the PINs again, rerun with --roll." 1
+"resets the counter). if you know the admin PIN, rerun with --roll to change "\
+"the PINs again; if it is blocked or unknown, reset the applet with 'sca "\
+"security_key openpgp_reset --device $serial', which deletes the keys on it." 1
       fi
       error "$command: ykman could not set the PIN retry counters: "\
 "${ykman_output:-no output}. nothing was changed." 1

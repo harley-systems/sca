@@ -1,0 +1,7 @@
+openpgp_reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the YubiKey with this serial. needed when more than
+                    one is attached

@@ -103,19 +103,19 @@ security_key_openpgp_unblock_pin() {
   [ $use_reset_code = true ] && auth_tries=$reset_tries
 
   # the refusals and questions, before any PIN is sent
-  local reset_section="docs/gpg-yubikey.md, Reset the OpenPGP applet"
+  local reset_command="sca security_key openpgp_reset --device $serial"
   if [ "$auth_tries" -eq 0 ]; then
     if [ $use_reset_code = true ]; then
       error "$command: no reset code is set, or it is blocked (0 tries left). "\
 "use the admin PIN instead (without --reset-code). if the admin PIN is blocked "\
-"too, reset the OpenPGP applet ($reset_section), which deletes the keys on it. "\
-"nothing was changed." 1
+"too, reset the OpenPGP applet with '$reset_command', which deletes the keys "\
+"on it. nothing was changed." 1
     fi
     local hint=''
     [ "$reset_tries" -gt 0 ] && hint="use the reset code instead (--reset-code), or "
     error "$command: the admin PIN is blocked (0 tries left), so it can't "\
-"unblock the user PIN. ${hint}reset the OpenPGP applet ($reset_section), which "\
-"deletes the keys on it. nothing was changed." 1
+"unblock the user PIN. ${hint}reset the OpenPGP applet with '$reset_command', "\
+"which deletes the keys on it. nothing was changed." 1
   fi
   if [ $use_reset_code = false ] && [ "$admin_tries" -eq 1 ]; then
     security_key_openpgp_unblock_pin_confirm $yes "the admin PIN has 1 try left: "\

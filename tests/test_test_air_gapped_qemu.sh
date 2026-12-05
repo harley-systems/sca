@@ -95,6 +95,7 @@ run_sca_test() {
   (
     # shellcheck source=/dev/null
     . "${SCA}"
+    check_air_gapped_test_tools() { :; }
     tests_online() { :; }
     download_ubuntu_sha256sums() { :; }
     get_ubuntu_sha256sums_file() { :; }

@@ -63,6 +63,8 @@ ${timeout_source}: it must be a whole number of seconds (0 means no limit)." 1
 
   mkdir -p "$test_folder"
 
+  # the air-gapped run needs qemu: say so before the online checks run
+  [ "$mode" = online ] && [ "$skip_offline" = false ] && check_air_gapped_test_tools
   if [ "$mode" = offline ]; then
     tests_offline "$test_folder" "$results_file"
   else
@@ -222,6 +224,20 @@ tests_online() {
   log_detailed "tests_online: start (test_folder=${test_folder})"
   tests_common "$test_folder" "$results_file"
   log_detailed "tests_online: finish (test_folder=${test_folder})"
+}
+################################################################################
+# fails unless the tools the air-gapped run needs to make the results disk and
+# boot the test image are on PATH
+check_air_gapped_test_tools() {
+  local tools=(qemu-img qemu-system-x86_64 mkfs.ext4)
+  local missing_tools=()
+  local tool
+  for tool in "${tools[@]}"; do
+    command -v "$tool" > /dev/null || missing_tools+=("$tool")
+  done
+  if [ ${#missing_tools[@]} != 0 ]; then
+    error "sca test: missing tools: ${missing_tools[*]}. run 'sca install --usb-stick-tools' to install them." 1
+  fi
 }
 ################################################################################
 # runs inside the air-gapped guest. the test folder is the test disk, so the

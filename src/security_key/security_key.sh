@@ -14,16 +14,18 @@ security_key() {
   log_detailed "security_key: start (security_key_command=${security_key_command})"
   local rc=0
   case "$security_key_command" in
-    fido2_init|fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|unblock_pin|upload|verify|wait_for )
+    change_pin|fido2_credentials|fido2_git|fido2_init|fido2_reset|fido2_ssh|get_crt|id|info|init|openpgp_git|openpgp_init|openpgp_key|openpgp_reset|openpgp_ssh|openpgp_unblock_pin|otp_chalresp|piv_ssh|reset|unblock_pin|upload|verify|wait_for )
       security_key_"$security_key_command" "$@"
       rc=$?
       ;;
     *)
       read -r -d '' message <<- ____EOM
 invalid value '$security_key_command' for security_key_command (first) argument.
-supported values are 'fido2_init', 'fido2_ssh', 'get_crt', 'id', 'info', 'init',
-'openpgp_git', 'openpgp_init', 'openpgp_key', 'openpgp_ssh', 'openpgp_unblock_pin',
-'otp_chalresp', 'piv_ssh', 'unblock_pin', 'upload', 'verify', and 'wait_for'.
+supported values are 'change_pin', 'fido2_credentials', 'fido2_git', 'fido2_init',
+'fido2_reset', 'fido2_ssh', 'get_crt', 'id', 'info', 'init', 'openpgp_git', 'openpgp_init', 'openpgp_key',
+'openpgp_reset', 'openpgp_ssh',
+'openpgp_unblock_pin', 'otp_chalresp', 'piv_ssh', 'reset', 'unblock_pin',
+'upload', 'verify', and 'wait_for'.
 use sca security_key -h for help.
 ____EOM
       error "$message" 1
@@ -573,6 +575,26 @@ security_key_signing_key() {
   printf '%s\tpkcs11:%sid=%%%s;type=private\n' "$module" "$token" "$entity_pkcs11_id"
 }
 ################################################################################
+# returns 0 when the security key with the given serial is attached now, and 1
+# otherwise. the attached keys are listed once: unlike security_key_wait_for,
+# this never prompts for a key or waits for one.
+#
+# parameters
+#   entity - the entity whose security_key_type the keys are listed with
+#   serial - the serial to look for, matched exactly
+security_key_attached() {
+  local entity="$1"
+  local serial="$2"
+  [ -z "$serial" ] && return 1
+  local entity_security_key_type=$(eval echo \$${entity}_security_key_type)
+  local type_option=()
+  [ -n "$entity_security_key_type" ] && \
+    type_option=(--security-key-type "$entity_security_key_type")
+  local ids=$(security_key_id "${type_option[@]}")
+  log_detailed "security_key_attached: entity:'$entity' serial:'$serial' attached:'$ids'"
+  printf '%s\n' "$ids" | awk -v want="$serial" '$1 == want { found = 1 } END { exit !found }'
+}
+################################################################################
 # exits, naming the first missing one, unless all the given tools are found.
 # shared by the security_key openpgp_* commands.
 #
@@ -625,7 +647,7 @@ security_key_openpgp_select_device() {
   local command="$1"
   local device="$2"
   local attached
-  attached=$(ykman list --serials 2>/dev/null | awk 'NF { print $1 }')
+  attached=$(ykman list --serials </dev/null 2>/dev/null | awk 'NF { print $1 }')
   local serials=$(printf '%s\n' "$attached" | awk 'NF { printf "%s%s", sep, $1; sep=", " }')
   log_detailed "security_key_openpgp_select_device: device:'$device' attached:'$serials'"
   local count=$(printf '%s\n' "$attached" | awk 'NF' | wc -l)
@@ -646,8 +668,34 @@ security_key_openpgp_select_device() {
   printf '%s\n' "$device"
 }
 ################################################################################
+# prints the serial of the yubikey to act on, picked with
+# security_key_openpgp_select_device. one exception: when no key has a serial
+# ('ykman list --serials' lists none), no --device is given and 'ykman list'
+# shows exactly one device, prints nothing, and ykman is run without --device.
+# Security Key series keys, which are FIDO-only, often have no serial.
+#
+# parameters
+#   command - the command name the messages start with
+#   device  - the serial asked for with --device, or empty
+security_key_ykman_select_device() {
+  local command="$1"
+  local device="$2"
+  if [ -z "$device" ] && [ -z "$(ykman list --serials </dev/null 2>/dev/null | awk 'NF')" ]; then
+    local devices
+    devices=$(ykman list </dev/null 2>/dev/null | awk 'NF' | wc -l | tr -d ' ')
+    log_detailed "security_key_ykman_select_device: no serials, devices=$devices"
+    [ "$devices" -eq 1 ] && return 0
+    [ "$devices" -gt 1 ] && \
+      error "$command: $devices YubiKeys without a serial are "\
+"plugged in, and none can be chosen with --device. leave exactly one plugged "\
+"in." 1
+  fi
+  security_key_openpgp_select_device "$command" "$device"
+}
+################################################################################
 # reads a PIN into the variable named, from a file or the terminal.
-# shared by the security_key openpgp_* commands that set PINs.
+# shared by the security_key openpgp_* commands that set PINs, and by
+# change_pin for the PIV PIN.
 #
 # parameters
 #   command  - the command name the messages start with

@@ -81,11 +81,11 @@ sca config create all
 ### 2.2 Configure Your Organization
 
 ```bash
-# Set your CA/organization name
-sca config set ca mycompany
+# Set your CA/organization: a short name, and the name shown in certificates
+sca config set ca mycompany "My Company"
 
-# Set domain suffix (used in certificate subjects)
-sca config set domain .mycompany.com
+# Set the domain suffix: the CA's domain is name + suffix, here mycompany.com
+sca config set ca domain .com
 ```
 
 ### 2.3 Verify Configuration
@@ -99,20 +99,25 @@ sca config get
 
 ## Part 3: Create Root CA
 
-> **Security Note:** In production, create the root CA on an air-gapped system.
-> For this demo, we'll create it on the local machine.
+> **Security Note:** In production, create the root CA on an air-gapped system,
+> with its key on its own YubiKey (see [README.md › Quick Start](../README.md#1-initialize-your-ca)).
+> For this demo, we'll create it on the local machine with the key in a file:
+> the demo's one YubiKey is for the sub-CA in Part 4.
 
 ### 3.1 Create Root CA Private Key
 
 ```bash
+# Keep the root CA key in a file, not on a YubiKey
+sca config set ca use_security_key false
 sca create key ca
 ```
 
-This creates: `~/.sca/keys/mycompany/mycompany-ca-key.pem`
+This creates: `~/.sca/keys/mycompany/private/mycompany-ca-key.pem`
 
 ### 3.2 Create Root CA Certificate
 
 ```bash
+sca create csr ca
 sca create crt ca
 ```
 
@@ -160,7 +165,7 @@ First select the sub-CA name (see [5.1](#51-configure-sub-ca)), because init wri
 the credentials to that sub-CA's files:
 
 ```bash
-sca config set subca admin
+sca config set subca admin "Admin User" User Admin A.U.
 
 sca security_key init subca
 ```
@@ -185,14 +190,9 @@ The Sub-CA will be stored on the YubiKey. This means:
 ### 5.1 Configure Sub-CA
 
 ```bash
-# Set sub-CA name (typically your name or role)
-sca config set subca admin
-
-# Configure your details for the certificate
-sca config set subca name "Admin"
-sca config set subca surname "User"
-sca config set subca given_name "Admin"
-sca config set subca initials "A.U."
+# Set the sub-CA id (typically your name or role) and your details for the
+# certificate: name, surname, given name and initials
+sca config set subca admin "Admin User" User Admin A.U.
 ```
 
 ### 5.2 Create Sub-CA Private Key
@@ -200,6 +200,9 @@ sca config set subca initials "A.U."
 ```bash
 sca create key subca
 ```
+
+`create key` also uploads the new key to the sub-CA's slot on the YubiKey, and
+prints a note naming the copy it leaves on disk (see [5.8](#58-back-up-then-delete-the-local-private-key)).
 
 ### 5.3 Create Sub-CA Certificate Signing Request
 
@@ -215,7 +218,7 @@ sca approve subca
 ```
 
 `approve` signs the CSR, writes the certificate, public key and SSH public key,
-and exports the bundle.
+uploads the certificate to the YubiKey, and exports the bundle.
 
 ### 5.5 Verify Sub-CA Certificate
 
@@ -229,14 +232,23 @@ You should see:
 - `CA:TRUE` in Basic Constraints
 - Key Usage: Certificate Sign, CRL Sign
 
-### 5.6 Upload Sub-CA to YubiKey
+### 5.6 Sub-CA on the YubiKey
+
+There is nothing to run here: `create key subca` (5.2) uploaded the private key,
+and `approve subca` (5.4) uploaded the certificate. Both are in the sub-CA's
+slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`. If
+`approve` printed that it didn't upload the certificate, run the command it
+names.
+
+To upload by hand to a second (backup) YubiKey, name it with `--device SERIAL`.
+The key goes first, then the certificate:
 
 ```bash
-sca security_key upload subca crt
-sca security_key upload subca key
+sca security_key upload --device SERIAL subca key
+sca security_key upload --device SERIAL subca crt
 ```
 
-Each call uploads one document: `crt` uploads the certificate and `key` uploads the private key. Both go to the sub-CA's slot, which is 9c (Digital Signature) with the default `pkcs11_id` of `02`.
+`upload` refuses to replace a key already in the slot unless given `--force`, and refuses a certificate that isn't for the slot's key.
 
 ### 5.7 Verify YubiKey Contents
 
@@ -248,13 +260,17 @@ sca security_key info
 sca security_key verify subca
 ```
 
-### 5.8 (Optional) Delete Local Private Key
+### 5.8 Back Up, Then Delete the Local Private Key
 
-Once uploaded to YubiKey, you can delete the local copy:
+`create key` left a copy of the sub-CA key on disk. Once 5.7 shows the YubiKey
+works, back it up to your offline storage (here a USB stick mounted at
+`/mnt/secret`) first, then delete it from this machine. A key that is only on
+one YubiKey can't be put on a replacement key.
 
 ```bash
-# Secure delete (optional - only after verifying YubiKey works)
-# shred -u ~/.sca/keys/mycompany/admin/admin-subca-key.pem
+cp -r ~/.sca/keys /mnt/secret/
+# rm on macOS, which has no shred
+shred -u ~/.sca/keys/mycompany/admin/private/mycompany-admin-subca-key.pem
 ```
 
 ---
@@ -266,14 +282,9 @@ Now we'll issue a user certificate, signed by the Sub-CA on the YubiKey.
 ### 6.1 Configure User Details
 
 ```bash
-# Set user identifier
-sca config set user johndoe
-
-# Set user details for certificate
-sca config set user name "John"
-sca config set user surname "Doe"
-sca config set user given_name "John"
-sca config set user initials "J.D."
+# Set the user id and the details for the certificate: name, surname, given
+# name and initials
+sca config set user johndoe "John Doe" Doe John J.D.
 ```
 
 ### 6.2 Create User Private Key
@@ -316,8 +327,8 @@ You should see:
 # The certificate should chain back to the root CA
 openssl verify \
   -CAfile ~/.sca/keys/mycompany/mycompany-ca-crt.pem \
-  -untrusted ~/.sca/keys/mycompany/admin/admin-subca-crt.pem \
-  ~/.sca/keys/mycompany/admin/johndoe/johndoe-user-crt.pem
+  -untrusted ~/.sca/keys/mycompany/admin/mycompany-admin-subca-crt.pem \
+  ~/.sca/keys/mycompany/admin/users/johndoe/mycompany-admin-johndoe-crt.pem
 ```
 
 Expected output: `OK`
@@ -332,11 +343,17 @@ Expected output: `OK`
 sca export crt_pub_ssh user
 ```
 
-This creates a tarball in `~/.sca/transfer/` containing:
-- Certificate (`.crt.pem`)
-- Private key (`.key.pem`)
-- Public key (`.pub.pem`)
-- SSH public key (`.pub_ssh.pub`)
+`approve` already did this once; run it again whenever you need a fresh bundle.
+It writes `~/.sca/transfer/mycompany-admin-johndoe-crt.pem.tgz`, which holds
+the certificate (`-crt.pem`), public key (`-pub.pem`) and SSH public key
+(`-pub.ssh`) of the user, the sub-CA and the root CA:
+
+```bash
+tar tzf ~/.sca/transfer/mycompany-admin-johndoe-crt.pem.tgz
+```
+
+The user's private key is not in the bundle. It stays in
+`~/.sca/keys/mycompany/admin/users/johndoe/private/`.
 
 ### 7.2 Export PKCS#12 Bundle (for browsers/mobile)
 
@@ -370,12 +387,12 @@ You've successfully:
 
 | Item | Location |
 |------|----------|
-| Root CA key | `~/.sca/keys/mycompany/mycompany-ca-key.pem` |
+| Root CA key | `~/.sca/keys/mycompany/private/mycompany-ca-key.pem` |
 | Root CA cert | `~/.sca/keys/mycompany/mycompany-ca-crt.pem` |
-| Sub-CA key | **YubiKey slot 9c** (not on disk after upload) |
-| Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/admin-subca-crt.pem` |
-| User key | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-key.pem` |
-| User cert | `~/.sca/keys/mycompany/admin/johndoe/johndoe-user-crt.pem` |
+| Sub-CA key | **YubiKey slot 9c** (not on disk after 5.8) |
+| Sub-CA cert | YubiKey + `~/.sca/keys/mycompany/admin/mycompany-admin-subca-crt.pem` |
+| User key | `~/.sca/keys/mycompany/admin/users/johndoe/private/mycompany-admin-johndoe-key.pem` |
+| User cert | `~/.sca/keys/mycompany/admin/users/johndoe/mycompany-admin-johndoe-crt.pem` |
 
 ### Security achieved:
 
@@ -438,9 +455,9 @@ sca security_key verify ca  # if CA is on YubiKey
 
 ```bash
 # Configuration
-sca config set ca <name>
-sca config set subca <name>
-sca config set user <name>
+sca config set ca <name> "<caps_name>"
+sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
+sca config set user <user> "<name>" "<surname>" "<given_name>" "<initials>"
 sca config get
 
 # Create certificates
@@ -451,8 +468,7 @@ sca approve <entity>    # also writes the certificate
 # YubiKey operations
 sca security_key info
 sca security_key verify <entity>
-sca security_key upload <entity> crt
-sca security_key upload <entity> key
+sca security_key upload <entity> crt    # a certificate signed on another machine
 
 # Display and export
 sca display crt <entity>
