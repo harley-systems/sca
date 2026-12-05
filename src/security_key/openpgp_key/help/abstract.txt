@@ -67,6 +67,17 @@ newest subkeys-<time>.asc. If it fails after changing the keyring, it says
 what was done. Once it has added a subkey, don't run it again, as that would
 revoke the new subkeys: finish by hand.
 
+revoke revokes the master key itself, when it is lost or exposed, with the
+revocation certificate gpg made with the key (revoke.asc in the backup
+folder), which carries the reason "no reason specified". It checks that the
+file revokes that key before anything is imported, says this is permanent and
+asks first (--yes skips the question), removes the ':' gpg puts in front of
+the certificate in a temporary copy (the file itself is not changed), imports
+it, and checks that gpg lists the key as revoked. It writes the revoked public
+key to revoked-public-<fingerprint>.asc in the backup folder, and says where
+to publish it. It needs no card and no passphrase: the public key in the
+keyring is enough. A key that is already revoked is left as it is.
+
 gpg's pinentry asks for the passphrase and the admin PIN. For unattended runs,
 --passphrase-file and --admin-pin-file give them in files instead; sca sends
 them to gpg through a pipe, never on a command line or to the log. touch asks

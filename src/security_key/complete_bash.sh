@@ -430,7 +430,7 @@ _sca_security_key_openpgp_key_complete() {
   local openpgp_key_index=$1
   local mode_index=$((openpgp_key_index+1))
   if [ $COMP_CWORD == $mode_index ]; then
-    suggestions=($(compgen -W "-h --help create to_card use_card touch extend rotate" -- "$current_word"))
+    suggestions=($(compgen -W "-h --help create to_card use_card touch extend rotate revoke" -- "$current_word"))
     return
   fi
   local mode=${COMP_WORDS[$mode_index]}
@@ -518,6 +518,19 @@ _sca_security_key_openpgp_key_complete() {
         ;;
         * )
           suggestions=($(compgen -W "-h --help --fingerprint --reason --algo --expire --backup-dir --passphrase-file --yes" -- "$current_word"))
+        ;;
+      esac
+    ;;
+    revoke )
+      case "$previous_word" in
+        --fingerprint )
+          suggestions=()
+        ;;
+        --revocation-file|--output )
+          suggestions=($(compgen -f -- "$current_word"))
+        ;;
+        * )
+          suggestions=($(compgen -W "-h --help --fingerprint --backup-dir --revocation-file --output --yes" -- "$current_word"))
         ;;
       esac
     ;;

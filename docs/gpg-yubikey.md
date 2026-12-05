@@ -726,10 +726,49 @@ On the offline machine:
 If you have a backup YubiKey with the same subkeys, it holds keys you have
 just revoked: load the new subkeys onto it as well.
 
-If the **master key** itself is lost or exposed, publish the revocation
-certificate from [section 3.3](#33-back-up) and start again with a new key.
+### Lost or exposed master key
+
+If the **master key** itself is lost or exposed, revoke it with the
+revocation certificate from [section 3.3](#33-back-up), publish the revoked
+key, and start again with a new key ([section 3](#3-keys)).
+Revocation is permanent: once the revoked key is published, the key and all
+its subkeys can't be used again.
+
+#### With sca
+
+On any machine with the key in its keyring (the public key is enough) and the
+backup folder:
+
+```bash
+sca security_key openpgp_key revoke --fingerprint <FPR>
+```
+
+It takes `revoke.asc` from the backup folder (`~/.sca/keys/openpgp/<FPR>/`,
+or `--backup-dir`, or the file `--revocation-file` names) and checks that it
+is a revocation certificate of that key before importing anything. It says
+the revocation is permanent and asks first (`--yes` skips the question;
+without a terminal it needs it). It removes the `:` GnuPG puts in front of
+the certificate in a temporary copy, so the file itself is not changed,
+imports it, and checks that gpg lists the key as revoked. The certificate
+carries the reason "no reason specified". It then writes the revoked public
+key to `revoked-public-<FPR>.asc` in the backup folder (or `--output`), and
+says where to publish it:
+
+1. your Git host: replace the key there;
+2. the keyservers you use, or the URL stored on the card (what
+   `use_card --fetch` reads);
+3. the people who encrypt to you or check your signatures;
+4. every other machine with the key: `gpg --import revoked-public-<FPR>.asc`.
+
+If the key isn't in the keyring, import it first:
+`gpg --import ~/.sca/keys/openpgp/<FPR>/public.asc`. A key that is already
+revoked is left as it is. See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_key).
+
+#### By hand
+
 GnuPG puts a `:` in front of the certificate so that it can't be imported by
-accident; remove that character first, then:
+accident; remove that character first (in a copy), then:
 
 ```bash
 gpg --import revoke.asc
@@ -849,13 +888,12 @@ Other things to keep in mind:
 | Recovery: unblock the user PIN with `sca security_key openpgp_unblock_pin` (admin PIN and reset code) | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) |
 | Recovery: lost card, `sca security_key openpgp_key rotate` (revokes the old subkeys) onto a new card and a backup card | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh) |
 | Reset the OpenPGP applet with `sca security_key openpgp_reset` | YubiKey 5 NFC / 5.7.4 | Debian 13 (trixie) | GnuPG 2.4.7 / ykman 5.6.1 | [`tests/hw/openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) |
-| `sca security_key openpgp_key` `create`, `extend` and `rotate` (a wrong passphrase changes nothing), and the stubbed card steps of every `openpgp_*` command: software keys, no YubiKey | none | Debian 12 (bookworm) | GnuPG 2.2.40 | `tests/test_security_key_openpgp_*.sh` |
+| `sca security_key openpgp_key` `create`, `extend`, `rotate` (a wrong passphrase changes nothing) and `revoke`, and the stubbed card steps of every `openpgp_*` command: software keys, no YubiKey | none | Debian 12 (bookworm) | GnuPG 2.2.40 | `tests/test_security_key_openpgp_*.sh` |
 | The same: software keys, no YubiKey | none | Ubuntu 22.04 (jammy) | GnuPG 2.2.27 | `tests/test_security_key_openpgp_*.sh` |
 
 Nobody runs touch policies other than `off` on hardware: the test key is never
 touched. No test runs the by-hand steps (`--edit-key keytocard` per card,
-switching stubs by hand), a blocked admin PIN, or revoking the master key with
-`revoke.asc`. To rerun the rows that name `openpgp.sh` on a test key:
+switching stubs by hand), or a blocked admin PIN. To rerun the rows that name `openpgp.sh` on a test key:
 
 ```bash
 yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4

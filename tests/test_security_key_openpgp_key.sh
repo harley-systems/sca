@@ -7,7 +7,7 @@
 # and keeps the passphrase and admin PIN out of argv, the environment and the
 # log. neither mode needs the sca configuration.
 #
-# create, extend and rotate run the real gpg, in a temporary GNUPGHOME, and
+# create, extend, rotate and revoke run the real gpg, in a temporary GNUPGHOME, and
 # are skipped when gpg is not installed. to_card runs against gpg, ykman and gpg-connect-agent
 # stubs (exported shell functions, as in test_security_key_openpgp_ssh.sh);
 # the gpg stub plays the --edit-key --command-fd/--status-fd dialogue of
@@ -77,6 +77,10 @@ for args in "--reason lost" "--algo dsa" "--expire soon" "--expire 0" "--yes ext
   output="$(sca security_key openpgp_key rotate $args 2>&1)" && fail "rotate $args exits 0"
   [[ "$output" == *"openpgp_key rotate"* ]] || fail "rotate $args: $output"
 done
+sca security_key openpgp_key revoke -h >/dev/null 2>&1 || fail "revoke -h fails"
+assert_fails sca security_key openpgp_key revoke extra
+assert_fails sca security_key openpgp_key revoke --fingerprint
+assert_fails sca security_key openpgp_key revoke --yes --output
 
 ################################################################################
 # create, with the real gpg
@@ -475,6 +479,137 @@ else
   assert_eq "$before" "$(md5sum "$GNUPGHOME/pubring.kbx"; find "$HOME/.sca/keys" -type f -exec md5sum {} + | sort)" \
     "keyring and backups after rotate with a stub master key"
   assert_no_secrets "extend and rotate refusals"
+  gpgconf --kill gpg-agent 2>/dev/null
+
+  ##############################################################################
+  # revoke, with the real gpg, in its own GNUPGHOME: a key to revoke and
+  # another one, each with its backup
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  for who in doomed spare; do
+    output="$(sca security_key openpgp_key create --name "$who" --email "$who@example.org" \
+      --backup-dir "$HOME/revoke-$who" --passphrase-file "$HOME/secrets/passphrase" 2>&1)" \
+      || fail "create $who for revoke: $output"
+  done
+  doomed_fpr="$(gpg --batch --list-keys --with-colons doomed@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  spare_fpr="$(gpg --batch --list-keys --with-colons spare@example.org 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+  # validity KEY - gpg's validity field of KEY (r: revoked)
+  validity() {
+    gpg --batch --list-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "pub" { print $2; exit }'
+  }
+  # revoke_state - the hash of the keyring and of every file under $HOME/revoke-*
+  revoke_state() {
+    md5sum "$GNUPGHOME/pubring.kbx"
+    find "$HOME"/revoke-* -type f -exec md5sum {} + 2>/dev/null | sort
+  }
+  grep -q '^:-----BEGIN PGP PUBLIC KEY BLOCK-----' "$HOME/revoke-doomed/revoke.asc" \
+    || fail "revoke.asc has no ':' guard"
+  revoke_sum="$(md5sum < "$HOME/revoke-doomed/revoke.asc")"
+  # tmp_count - the folders mktemp -d made under TMPDIR
+  tmp_count() {
+    find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'tmp.*' -type d 2>/dev/null | wc -l
+  }
+  tmp_before="$(tmp_count)"
+
+  # --- two keys and no --fingerprint: refused, naming them
+  output="$(sca security_key openpgp_key revoke --yes 2>&1)" && fail "revoke with two keys exits 0"
+  [[ "$output" == *"$doomed_fpr"*"$spare_fpr"*"--fingerprint"* || "$output" == *"$spare_fpr"*"$doomed_fpr"*"--fingerprint"* ]] \
+    || fail "revoke with two keys: $output"
+
+  # --- no terminal and no --yes: refused, after saying what it would do
+  before="$(revoke_state)"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" 2>&1 </dev/null)" \
+    && fail "revoke without --yes or a terminal exits 0"
+  [[ "$output" == *"$doomed_fpr (doomed <doomed@example.org>) will be revoked"*"can't be undone"*"not a terminal"*"--yes"*"nothing was imported"* ]] \
+    || fail "revoke without --yes or a terminal: $output"
+  [[ "$(validity "$doomed_fpr")" == *r* ]] && fail "revoke without --yes revoked the key"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after revoke without --yes"
+
+  # --- the certificate of another key: refused
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+    --revocation-file "$HOME/revoke-spare/revoke.asc" --yes 2>&1)" && fail "revoke with another key's certificate exits 0"
+  [[ "$output" == *"is the revocation certificate of $spare_fpr, not $doomed_fpr"*"nothing was imported"* ]] \
+    || fail "revoke with another key's certificate: $output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after another key's certificate"
+
+  # --- not a revocation certificate: public.asc, a text file, a missing file
+  printf 'hello\n' > "$HOME/not-a-cert.txt"
+  for file in "$HOME/revoke-doomed/public.asc" "$HOME/not-a-cert.txt"; do
+    output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+      --revocation-file "$file" --yes 2>&1)" && fail "revoke with $file exits 0"
+    [[ "$output" == *"is not a revocation certificate"*"nothing was imported"* ]] || fail "revoke with $file: $output"
+  done
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-nowhere" --yes 2>&1)" \
+    && fail "revoke with no revoke.asc exits 0"
+  [[ "$output" == *"no revocation certificate"*"--backup-dir"*"--revocation-file"*"nothing was imported"* ]] \
+    || fail "revoke with no revoke.asc: $output"
+  [ -e "$HOME/revoke-nowhere" ] && fail "revoke with no revoke.asc created the backup folder"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after refused certificates"
+
+  # --- an existing --output: refused before the import
+  echo keep > "$HOME/taken-output.asc"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" \
+    --output "$HOME/taken-output.asc" --yes 2>&1)" && fail "revoke onto an existing --output exits 0"
+  [[ "$output" == *"already exists and is never overwritten"*"nothing was imported"* ]] \
+    || fail "revoke onto an existing --output: $output"
+  assert_eq keep "$(cat "$HOME/taken-output.asc")" "an existing --output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after an existing --output"
+
+  # --- a key not in the keyring: the import to run
+  output="$(sca security_key openpgp_key revoke --fingerprint 0123456789ABCDEF0123456789ABCDEF01234567 --yes 2>&1)" \
+    && fail "revoke of a key not in the keyring exits 0"
+  [[ "$output" == *"no key"*"gpg --import $HOME/.sca/keys/openpgp/0123456789ABCDEF0123456789ABCDEF01234567/public.asc"* ]] \
+    || fail "revoke of a key not in the keyring: $output"
+
+  # --- revoke: the key listed as revoked, the revoked public key written with
+  # mode 644, the backup's revoke.asc as it was, the other key untouched
+  spare_before="$(validity "$spare_fpr")"
+  output="$(sca -d security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" --yes 2>&1)"
+  assert_eq 0 "$?" "revoke exit code: $output"
+  [[ "$(validity "$doomed_fpr")" == *r* ]] || fail "the key is not revoked after revoke: $(validity "$doomed_fpr")"
+  assert_eq "$spare_before" "$(validity "$spare_fpr")" "another key after revoke"
+  revoked_file="$HOME/revoke-doomed/revoked-public-$doomed_fpr.asc"
+  assert_file_exists "$revoked_file" "revoked public key"
+  assert_eq 644 "$(stat -c %a "$revoked_file" 2>/dev/null)" "mode of the revoked public key"
+  gpg --batch --show-keys --with-colons "$revoked_file" 2>/dev/null | grep -q "^pub:r:" \
+    || fail "the revoked public key file does not hold the revoked key"
+  [ "$(gpg --batch --show-keys --with-colons "$revoked_file" 2>/dev/null | grep -c '^sec\|^ssb')" = 0 ] \
+    || fail "the revoked public key file holds a secret key"
+  assert_eq "$revoke_sum" "$(md5sum < "$HOME/revoke-doomed/revoke.asc")" "revoke.asc after revoke"
+  grep -q '^:-----BEGIN PGP PUBLIC KEY BLOCK-----' "$HOME/revoke-doomed/revoke.asc" \
+    || fail "revoke removed the ':' from revoke.asc"
+  [ "$(find "$HOME/revoke-doomed" -name '.sca-openpgp-key.*' | wc -l)" = 0 ] || fail "revoke leaves temporary files"
+  assert_eq "$tmp_before" "$(tmp_count)" "temporary folders after revoke"
+  [[ "$output" == *"revoked the master key $doomed_fpr"*"$revoked_file"*"Git host"*"key servers"*"URL stored on the"*"gpg --import revoked-public-$doomed_fpr.asc"*"section 3"* ]] \
+    || fail "revoke's next steps: $output"
+  # the log has paths and fingerprints, not the certificate
+  body="$(sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,$p' "$HOME/revoke-doomed/revoke.asc" | sed -n '3p')"
+  [ -n "$body" ] && grep -qF -- "$body" "$HOME/.sca/log" && fail "revoke logs the certificate"
+  assert_no_secrets "revoke"
+
+  # --- a second run: already revoked, nothing imported or written
+  before="$(revoke_state)"
+  output="$(sca security_key openpgp_key revoke --fingerprint "$doomed_fpr" --backup-dir "$HOME/revoke-doomed" 2>&1 </dev/null)"
+  assert_eq 0 "$?" "revoke of a revoked key: $output"
+  [[ "$output" == *"$doomed_fpr is already revoked. nothing was changed."* ]] || fail "revoke of a revoked key: $output"
+  assert_eq "$before" "$(revoke_state)" "keyring and backups after revoking a revoked key"
+
+  # --- a daily machine: only the public key, a certificate stripped by hand,
+  # the default output folder created
+  gpgconf --kill gpg-agent 2>/dev/null
+  revoke_home=$GNUPGHOME
+  GNUPGHOME="$(mktemp -d "${TMPDIR:-/tmp}/sca-gnupg.XXXXXX")" || exit 2
+  test_cleanup+=("$GNUPGHOME")
+  gpg --batch --import "$HOME/revoke-spare/public.asc" 2>/dev/null || fail "importing the spare public key"
+  sed 's/^:-----BEGIN/-----BEGIN/' "$HOME/revoke-spare/revoke.asc" > "$HOME/stripped-revoke.asc"
+  output="$(sca security_key openpgp_key revoke --revocation-file "$HOME/stripped-revoke.asc" --yes 2>&1)"
+  assert_eq 0 "$?" "revoke with only the public key: $output"
+  [[ "$(validity "$spare_fpr")" == *r* ]] || fail "the public-only key is not revoked"
+  assert_eq 700 "$(stat -c %a "$HOME/.sca/keys/openpgp/$spare_fpr" 2>/dev/null)" "mode of the new default folder"
+  assert_eq 644 "$(stat -c %a "$HOME/.sca/keys/openpgp/$spare_fpr/revoked-public-$spare_fpr.asc" 2>/dev/null)" \
+    "mode of the revoked public key in the default folder"
+  gpgconf --kill gpg-agent 2>/dev/null
+  GNUPGHOME=$revoke_home
   gpgconf --kill gpg-agent 2>/dev/null
   GNUPGHOME=$main_home
   unset GNUPGHOME
