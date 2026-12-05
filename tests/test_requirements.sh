@@ -67,13 +67,16 @@ done
 
 # old bash and non-GNU getopt: one message names both
 write_getopt 0
+# an installed sca on PATH, so the sourcing probe below can't mistake it for the function
+printf '#!/bin/sh\nexit 0\n' > "${fakebin}/sca"
+chmod 755 "${fakebin}/sca"
 output="$(PATH="${fakebin}:${PATH}" check_version 3 2 3.2.57 2>&1)" && fail "bash 3.2 with non-GNU getopt accepted"
 assert_eq "sca needs bash 4.4 or newer and GNU getopt (found bash 3.2.57, a non-GNU getopt).
 ${brew_line}" "${output}" "message for bash 3.2 with a non-GNU getopt"
 
 # sourcing from a shell that fails the check stops the sourcing, not the shell
 # shellcheck disable=SC2016 # expanded by the inner bash
-output="$(PATH="${fakebin}:${PATH}" "${bash_bin}" -c '. "$1"; echo "still here $(type -t sca)"' _ "${SCA}" 2>/dev/null)"
+output="$(PATH="${fakebin}:${PATH}" "${bash_bin}" -c '. "$1"; echo "still here $(declare -F sca > /dev/null && echo function)"' _ "${SCA}" 2>/dev/null)"
 assert_eq "still here " "${output}" "sourcing with a non-GNU getopt"
 
 # the normal path: real getopt and this bash print nothing extra
