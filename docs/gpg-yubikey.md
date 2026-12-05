@@ -9,8 +9,8 @@ subkeys to the card, and use it every day for files and Git. It also covers a
 backup YubiKey and what to do when something goes wrong.
 
 SCA automates most steps: installing the tools (1), the card PINs (2,
-`openpgp_init`), creating the keys and moving them to the card (3,
-`openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
+`openpgp_init`, and `openpgp_change_pin` to change one later), creating the
+keys and moving them to the card (3, `openpgp_key create` and `to_card`), touch policies (4, `openpgp_key touch`),
 Git signing (5.4) and SSH (5.5), a backup card (6, `openpgp_key to_card
 --from-backup`) and a blocked user PIN (7, `openpgp_unblock_pin`), and the
 sections also show the manual way. The rest of recovery is done by hand. SCA's CA uses the
@@ -31,6 +31,7 @@ keys and PINs. Using one does not change the other.
 > keytocard`, a backup card and switching stubs by hand), a blocked admin PIN,
 > revoking the master key, touch policies other than `off`, and macOS, Windows
 > and Fedora. [`tests/hw/openpgp.sh`](../tests/hw/openpgp.sh),
+> [`openpgp_change_pin.sh`](../tests/hw/openpgp_change_pin.sh),
 > [`openpgp_unblock_pin.sh`](../tests/hw/openpgp_unblock_pin.sh) and
 > [`openpgp_reset.sh`](../tests/hw/openpgp_reset.sh) run these on a test key
 > through the fixture broker (see CONTRIBUTING.md).
@@ -140,6 +141,24 @@ ykman openpgp access set-retries 5 5 5     # asks for the admin PIN
 ```
 
 ### PINs
+
+To change a PIN you know later on, without touching the others or the retry
+counters:
+
+```bash
+sca security_key openpgp_change_pin                # the user PIN, with the current one
+sca security_key openpgp_change_pin --admin        # the admin PIN, with the current one
+sca security_key openpgp_change_pin --reset-code   # set or change the reset code, with the admin PIN
+```
+
+It asks for the current PIN and the new one twice, or reads them from
+`--current-pin-file` and `--new-pin-file`, and never puts them on a command line
+or in the log. With one try left or none on the PIN it needs, it stops before
+trying it and names `openpgp_unblock_pin` (user PIN) or `openpgp_reset` (admin
+PIN). See
+[the command reference](commands/security_key.md#sca-security_key-openpgp_change_pin).
+
+By hand:
 
 ```bash
 gpg --card-edit
@@ -900,8 +919,8 @@ yubikey-fixture run --timeout 600 tests/hw/openpgp.sh "$(git rev-parse HEAD)" 4
 ```
 
 It prints the key model, firmware, OS and tool versions to fill in here. The
-other rows are `tests/hw/openpgp_unblock_pin.sh` and
-`tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
+other rows are `tests/hw/openpgp_change_pin.sh`,
+`tests/hw/openpgp_unblock_pin.sh` and `tests/hw/openpgp_reset.sh`, run the same way; `make check-hw` runs them all
 (see CONTRIBUTING.md).
 
 The software-key rows are the unit tests `tests/test_security_key_openpgp_*.sh`,

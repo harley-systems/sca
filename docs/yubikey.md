@@ -281,7 +281,8 @@ After the PIV slots, `sca security_key info` shows the rest of the key:
 - **OpenPGP:** the PIN tries left (user, reset code, admin), which slots hold
   a key with its fingerprint and touch policy (ykman 5.6 and later; older
   ykman shows the touch policies only), and what to run next:
-  `sca security_key openpgp_unblock_pin` for a blocked user PIN,
+  `sca security_key openpgp_unblock_pin` for a blocked user PIN (to change
+  one you know, use `sca security_key openpgp_change_pin`),
   `sca security_key openpgp_reset` for a blocked admin PIN, or
   `sca security_key openpgp_init` then `sca security_key openpgp_key` for a
   card with no keys.
