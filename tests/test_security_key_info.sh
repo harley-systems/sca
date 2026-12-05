@@ -347,7 +347,7 @@ reset_state
 fido5 "Blocked" > "$D/fido"
 run_info "fido blocked" --device "$serial"
 has "fido blocked" "PIN: blocked."
-has "fido blocked" "ykman --device $serial fido reset"
+has "fido blocked" "sca security_key fido2_reset --device $serial"
 hasnt "fido blocked" "fido2_init"
 
 # --- FIDO2, ykman 4 wording

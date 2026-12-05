@@ -27,6 +27,7 @@ The security key command is one of the following:
 
   fido2_git - set up Git commit and tag signing with a FIDO2 SSH key
   fido2_init - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+  fido2_reset - reset the FIDO2 application and start over (deletes its passkeys)
   fido2_ssh - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
   get_crt   - retrieving certificate for the given entity from a security key
   id        - retrieving ids of the currently inserted security key
@@ -63,6 +64,7 @@ Every `security_key` subcommand except `fido2_git`, `fido2_ssh`, `openpgp_ssh`, 
 - `id`: lists only the named key, and fails if it is not attached.
 - `openpgp_init`: finds the keys with `ykman list --serials` alone, and refuses, as `info` does, when more than one is attached and no `--device` is given. It then makes gpg act on that key, and refuses if it can not.
 - `fido2_init`: picks the key with `ykman list --serials`, as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. A key with no serial (Security Key series keys are FIDO-only and often have none) is used without `--device` when `ykman list` shows it as the only key plugged in.
+- `fido2_reset`: picks the key as `fido2_init` does, and passes `--device <serial>` to every `ykman` call. `ykman fido reset` works only with one YubiKey connected, so it stops when another is attached.
 - `openpgp_unblock_pin`: picks the key and makes gpg act on it as `openpgp_init` does.
 - `openpgp_reset`: picks the key as `openpgp_init` does, and passes `--device <serial>` to every `ykman` call. gpg only reads the card's fingerprints, before the reset.
 - `openpgp_key to_card`: gpg writes to whichever OpenPGP card it finds, so `--device` is not passed on; `to_card` refuses unless that card has the given serial. Without `--device`, it refuses when more than one key is attached.
@@ -82,6 +84,7 @@ If one attached reader's name is contained in another's, `yubico-piv-tool` canno
 
 - [fido2_git](#sca-security_key-fido2_git) - set up Git commit and tag signing with a FIDO2 SSH key
 - [fido2_init](#sca-security_key-fido2_init) - set or change the FIDO2 PIN (passkeys, FIDO2 SSH keys)
+- [fido2_reset](#sca-security_key-fido2_reset) - reset the FIDO2 application and start over (deletes its passkeys)
 - [fido2_ssh](#sca-security_key-fido2_ssh) - create or restore a FIDO2 SSH key (ed25519-sk / ecdsa-sk)
 - [get_crt](#sca-security_key-get_crt) - retrieving certificate for the given entity from a security key
 - [id](#sca-security_key-id) - retrieving ids of the currently inserted security key
@@ -207,8 +210,8 @@ safe to rerun. --change asks for the current PIN and a new one.
 The new PIN is 4 to 63 bytes long (the key may ask for a longer minimum), on
 one line. Every PIN is checked before the YubiKey sees it, and with --change
 nothing is tried when the PIN is blocked or has only one try left: 8 wrong
-tries block FIDO2, and only 'ykman fido reset' unblocks it, which deletes every
-passkey and resident SSH key on the key.
+tries block FIDO2, and only 'sca security_key fido2_reset' unblocks it, which
+deletes every passkey and resident SSH key on the key.
 
 No PIN is ever put on a command line, in the log or in a file: ykman gets them
 on its stdin. sca does not store the FIDO2 PIN.
@@ -245,7 +248,7 @@ fido2_init_options:
 - Asks for the new PIN twice, or reads it from `--new-pin-file`, and with `--change` the current one once (or `--current-pin-file`). It checks them before the key sees them: one line, at least the key's minimum length (4 by default), at most 63 bytes, and the new PIN not the current one
 - With `--change`, nothing is tried when the PIN is blocked or has one try left, or when the key must be unplugged after 3 wrong tries in a row
 - Runs `ykman fido access change-pin` with the PINs on its stdin, never on its command line. A wrong current PIN is reported with the tries left
-- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `ykman fido reset` unblocks it, which deletes every passkey and resident SSH key on the key
+- sca stores no FIDO2 PIN: 8 wrong tries block FIDO2, and only `sca security_key fido2_reset` unblocks it, which deletes every passkey and resident SSH key on the key
 
 **Example:**
 ```bash
@@ -261,6 +264,78 @@ sca security_key fido2_init --device 12345678 --new-pin-file fido2.pin
 ```
 
 See [YubiKey Setup](../yubikey.md#fido2-and-passkeys) for passkeys, and listing or deleting them.
+
+---
+
+## sca security_key fido2_reset
+
+```text
+The security key fido2_reset command help
+
+The security key fido2_reset command resets the FIDO2 application of a
+YubiKey, the way back when the FIDO2 PIN is blocked or forgotten. It needs no
+sca configuration and no PIN.
+
+It DELETES EVERY PASSKEY and every resident and non-resident FIDO2 SSH key made
+on the YubiKey, and its FIDO2 PIN. Websites and servers that know those keys
+must be set up again. The PIV, OpenPGP and OTP applications are not touched, so
+the sca keys and certificates stay. It is not 'ykman piv reset', which would
+delete those.
+
+Before the reset it shows the key's serial, 'ykman fido info' and the FIDO2 SSH
+key files in ~/.ssh (id_*_sk*), which may stop working: a FIDO2 key can't be
+matched to a serial. Then it asks for the serial to be typed ('reset' for a key
+without a serial). At a terminal it always asks, --yes or not. Without a
+terminal it resets only with --yes, and otherwise stops with nothing changed.
+
+The YubiKey accepts a reset only within a few seconds of being plugged in, and
+with a touch. sca runs 'ykman fido reset', which asks you to unplug the key and
+plug it back in (or put it back on the NFC reader), then to touch it. ykman
+resets FIDO2 only with one YubiKey connected, so with others attached it stops
+before asking.
+
+Then it prints the next steps: 'sca security_key fido2_init' to set a FIDO2
+PIN, 'sca security_key fido2_ssh create' for a new SSH key, 'sca security_key
+fido2_git' if Git signed with a FIDO2 key, and registering the key again on
+websites.
+```
+
+**Syntax**
+
+```text
+sca [<sca_options>] security_key [<security_key_options>] fido2_reset [<fido2_reset_options>]
+
+security_key_options:
+
+  -h, --help                    - display security key command help and exit
+
+fido2_reset_options:
+
+  -h, --help      - print this help
+  -y, --yes       - reset without asking when stdin is not a terminal. at a
+                    terminal the serial is asked for all the same
+  --device SERIAL - reset the YubiKey with this serial. needed when more than
+                    one is attached; the reset itself needs the others
+                    unplugged
+```
+
+**What it does:**
+- Picks the YubiKey as `fido2_init` does: `ykman list --serials`, and `--device SERIAL` when more than one is attached. Every `ykman` call names it with `--device <serial>`. A key without a serial (Security Key series) is used when it is the only one plugged in
+- Stops, with nothing changed, when more than one YubiKey is attached (`ykman list`): `ykman fido reset` refuses then
+- Shows `ykman --device <serial> fido info` and the `~/.ssh/id_*_sk*` private key files, listed as possibly affected because a FIDO2 key can't be matched to a serial. If `fido info` fails, it says so and goes on
+- Asks for the serial to be typed (`reset` for a key without one). At a terminal it always asks; without one it needs `-y`, `--yes`, and otherwise stops with nothing changed
+- Runs `ykman --device <serial> fido reset --force`, showing its output as it comes: ykman asks you to unplug the key and plug it back in, then to touch it within a few seconds. **This deletes every passkey and FIDO2 SSH key on the key, and its FIDO2 PIN.** PIV, OpenPGP and OTP are not touched. No PIN is needed, asked for or logged
+- If ykman fails (the key was not re-plugged in time, or not touched), reports its last line, and nothing else runs
+- Prints the next steps: `fido2_init`, `fido2_ssh create`, `fido2_git`, and registering passkeys again on websites
+
+**Example:**
+```bash
+sca security_key fido2_reset --device 12345678     # type the serial, re-plug the key, touch it
+sca security_key fido2_init --device 12345678      # a new FIDO2 PIN
+sca security_key fido2_ssh create                  # a new FIDO2 SSH key
+```
+
+By hand, with only that key plugged in: `ykman --device 12345678 fido reset`. See [YubiKey Setup](../yubikey.md#fido2-and-passkeys).
 
 ---
 
@@ -571,8 +646,9 @@ gpg is not used.
   deletes the OpenPGP keys. Whether the admin PIN is still the default is not
   shown: ykman doesn't report it.
 - **FIDO2:** with no PIN set, it points to `sca security_key fido2_init`. A
-  blocked PIN is recovered only by `ykman fido reset`, which deletes the
-  passkeys. The credentials are not listed, because that needs the PIN.
+  blocked PIN is recovered only by `sca security_key fido2_reset`, which
+  deletes the passkeys. The credentials are not listed, because that needs the
+  PIN.
 - **OTP:** an empty slot 2 points to `sca security_key otp_chalresp setup`.
 
 An application that is disabled is reported with the
@@ -1229,8 +1305,8 @@ user PIN is typed twice.
 It reads the PIN retry counters first. If the user PIN isn't blocked, or the
 admin PIN has one try left, it asks before going on; without a terminal to ask,
 it stops unless --yes is given. If the admin PIN or reset code has no tries
-left, it stops: see Reset the OpenPGP applet in docs/gpg-yubikey.md. It prints
-the retry counters at the end.
+left, it stops and names sca security_key openpgp_reset, which resets the
+OpenPGP applet and deletes its keys. It prints the retry counters at the end.
 
 No PIN is ever put on a command line, in the log or in a file: gpg gets them on
 its stdin. sca does not store the PINs.
@@ -1266,7 +1342,7 @@ openpgp_unblock_pin_options:
 **What it does:**
 - Picks the YubiKey as `openpgp_init` does: `ykman list --serials` (`--device SERIAL` when more than one is attached), and gpg's current OpenPGP card must have that serial, or be switched to it; otherwise it refuses, so another key is never touched
 - Asks for the admin PIN, or the reset code with `--reset-code`, and the new user PIN (twice), or reads them from the `--*-file` options, and checks them before touching the card: the admin PIN and reset code 8 to 127 characters, the new user PIN 6 to 127 and not `123456`, each a single line
-- Reads the PIN retry counters. With no admin PIN (or reset code) tries left, it stops. If the user PIN isn't blocked, or the admin PIN has one try left, it asks before going on; `--yes` skips the question, and without a terminal it stops unless `--yes` is given
+- Reads the PIN retry counters. With no admin PIN (or reset code) tries left, it stops and names `sca security_key openpgp_reset --device <serial>`, which deletes the OpenPGP keys. If the user PIN isn't blocked, or the admin PIN has one try left, it asks before going on; `--yes` skips the question, and without a terminal it stops unless `--yes` is given
 - Unblocks with `gpg --change-pin` (menu 2, the admin PIN) or `gpg --card-edit` (`unblock`, the reset code) under `--pinentry-mode loopback`, the PINs on its stdin
 - Prints the retry counters read back from the card. The YubiKey puts the user PIN counter back to 3 when it is unblocked; the command says so when that is lower than the others
 
