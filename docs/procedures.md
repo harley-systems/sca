@@ -140,6 +140,11 @@ sca approve service
 `approve` signs the CSR, writes the certificate, public key and SSH public key,
 and exports the bundle.
 
+The certificate is valid for 820 days. Apple devices refuse a TLS server
+certificate valid for more than 825 days, also from a root you added yourself,
+so keep that limit if you change it with `--days` or `crt_validity_days` (see
+[Change Certificate Validity](configuration.md#change-certificate-validity)).
+
 ### 4. Export for Deployment
 
 `approve` already exported the bundle. To export it again:
@@ -669,11 +674,14 @@ modutil -dbdir sql:$HOME/.pki/nssdb -add "YubiKey PIV" \
 
 ## Renew Certificate
 
-Before a certificate expires:
+User, host and service certificates are valid for 820 days (about 2¼ years)
+by default, so plan to renew them. Before a certificate expires:
 
 ```bash
 # Check expiry
 sca display crt service | grep -A2 "Validity"
+# or, for a certificate file
+openssl x509 -in <certificate>-crt.pem -noout -enddate
 
 # Create new CSR with existing key (the old CSR is backed up)
 sca create csr --force service

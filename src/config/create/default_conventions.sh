@@ -142,6 +142,8 @@ export ykcs11_module=${ykcs11_module:-$ykcs11_module_default}
 # validity of the OpenSSH certificates sca create ssh_crt signs, in the form
 # ssh-keygen -V takes (for example +52w)
 export ssh_crt_validity=${ssh_crt_validity:-$ssh_crt_validity_default}
+# days the user, host and service certificates sca signs are valid for
+export crt_validity_days=${crt_validity_days:-$crt_validity_days_default}
 
 #################################################
 # derived settings
