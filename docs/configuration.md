@@ -492,10 +492,9 @@ see a revoked user. `sca config create all` keeps your existing
 `~/.sca/config/openssl_template.ini`, so fix it yourself: under
 `[ user_with_san_ext ]`, change `crlDistributionPoints = @subca_crls` to
 `crlDistributionPoints = @subca_crl_uris`, then run `sca config create all` to
-regenerate the per-entity `*.ini` files. Alternatively,
-`sca config create all --recreate` backs up the template and writes a new one,
-but that also drops your own edits to it. Then sign each user certificate
-again with `sca approve --force user <name>`, and check it:
+regenerate the per-entity `*.ini` files. Don't use `--recreate` for this: it
+also resets `sca.config` and `sca.conventions` to the defaults. Then sign each
+user certificate again with `sca approve --force user <name>`, and check it:
 
 ```bash
 openssl x509 -noout -ext crlDistributionPoints \
