@@ -78,6 +78,8 @@ assert_file_exists "${key}" "ca key written with the log on under the spaced HOM
 # (f) the signing chain under the spaced HOME (#429): ca, sub-ca, service,
 # its p12 and a user request. approve subca runs with the log on (-d)
 p12_password="paths-with-spaces-password"
+# sca refuses to issue for the placeholder sub-ca identity (#436)
+step config set subca ops Ops Admin Ops O.A.
 for entity in subca service user; do
   step config set "${entity}" use_security_key false
   step config set "${entity}" algo rsa
