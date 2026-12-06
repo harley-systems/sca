@@ -11,11 +11,12 @@ Step-by-step guides for common PKI operations using SCA.
 3. [Issue VPN Certificate](#issue-vpn-certificate)
 4. [Issue User Certificate](#issue-user-certificate)
 5. [Browser Client Certificates (mTLS)](#browser-client-certificates-mtls)
-6. [Client Certificate on a YubiKey](#client-certificate-on-a-yubikey)
-7. [Renew Certificate](#renew-certificate)
-8. [Revoke Certificate](#revoke-certificate)
-9. [Add New Administrator](#add-new-administrator)
-10. [Deploy Certificates](#deploy-certificates)
+6. [Service-to-Service Mutual TLS](#service-to-service-mutual-tls)
+7. [Client Certificate on a YubiKey](#client-certificate-on-a-yubikey)
+8. [Renew Certificate](#renew-certificate)
+9. [Revoke Certificate](#revoke-certificate)
+10. [Add New Administrator](#add-new-administrator)
+11. [Deploy Certificates](#deploy-certificates)
 
 ---
 
@@ -245,7 +246,8 @@ name and `<user>` the user name, as set with `sca config set`.
 ### 1. Issue the Client Certificate
 
 `user` certificates are issued with `extendedKeyUsage = clientAuth` already, so
-the normal user flow is enough:
+the normal user flow is enough (`service` certificates can be clients too, see
+[Service-to-Service Mutual TLS](#service-to-service-mutual-tls)):
 
 ```bash
 sca config set user alice "Alice Smith" Smith Alice A.S.
@@ -377,6 +379,115 @@ curl https://dashboards.mycompany.com/                   # 400, no client certif
 ```
 
 Delete `alice.pem` afterwards, because it holds the unencrypted private key.
+
+---
+
+## Service-to-Service Mutual TLS
+
+When one service calls another, both can prove who they are with one
+certificate each. `service` certificates are issued with
+`extendedKeyUsage = serverAuth, clientAuth`, so the same certificate serves
+calls and makes them.
+
+Paths below use the default layout: `<ca>` is the CA name and `<subca>` the
+sub-CA name, as set with `sca config set`.
+
+### 1. Issue a Certificate for Each Service
+
+Here `api` answers calls and `worker` makes them:
+
+```bash
+sca config set service api
+sca create key service
+sca create csr service
+sca approve service
+
+sca config set service worker
+sca create key service
+sca create csr service
+sca approve service
+```
+
+Each service's certificate is
+`~/.sca/keys/<ca>/<subca>/services/<service>/<ca>-<subca>-<service>-crt.pem`
+and its key is in the `private/` folder next to it. Copy each key only to its
+own service, over a secure channel.
+
+### 2. Configure Both Sides
+
+Each side trusts the SCA root CA and sends its own certificate with the sub-CA
+certificate, so the other side can build the chain. Try it with `openssl`:
+
+```bash
+svc=~/.sca/keys/<ca>/<subca>/services
+subca_crt=~/.sca/keys/<ca>/<subca>/<ca>-<subca>-subca-crt.pem
+ca_crt=~/.sca/keys/<ca>/<ca>-ca-crt.pem
+
+# api: require a client certificate (-Verify) issued under the SCA root CA
+openssl s_server -accept 127.0.0.1:8443 -rev \
+    -cert "$svc/api/<ca>-<subca>-api-crt.pem" \
+    -key "$svc/api/private/<ca>-<subca>-api-key.pem" \
+    -cert_chain "$subca_crt" -CAfile "$ca_crt" -Verify 2 -verify_return_error
+
+# worker, in another terminal: present its certificate, check api's
+openssl s_client -connect 127.0.0.1:8443 -quiet -verify_return_error \
+    -cert "$svc/worker/<ca>-<subca>-worker-crt.pem" \
+    -key "$svc/worker/private/<ca>-<subca>-worker-key.pem" \
+    -cert_chain "$subca_crt" -CAfile "$ca_crt"
+```
+
+`s_server` logs `Peer certificate: ... CN = worker...`, and each line `worker`
+sends comes back reversed. Without `-cert`/`-key`, the server refuses the client
+(`peer did not return a certificate`).
+
+With NGINX in front of `api`, the server side is the one in
+[Configure NGINX for mTLS](#4-configure-nginx-for-mtls). When NGINX proxies to
+another service that requires a client certificate, it presents its own with:
+
+```nginx
+proxy_ssl_certificate         /etc/nginx/ssl/worker-crt.pem;
+proxy_ssl_certificate_key     /etc/nginx/ssl/worker-key.pem;
+proxy_ssl_trusted_certificate /etc/nginx/ssl/sca-client-ca-chain.pem;
+proxy_ssl_verify              on;
+```
+
+### 3. Check the Client's Name
+
+A server that trusts the sub-CA for clients accepts **every** `service` and
+`user` certificate the sub-CA issued. A valid certificate says only that the
+client belongs to your CA, not that it may call this service. Allow only the
+names that should call it. In NGINX, for example:
+
+```nginx
+map $ssl_client_s_dn $api_client_allowed {
+    default                              0;
+    "~(^|,)CN=worker\.mycompany\.com(,|$)" 1;
+}
+
+server {
+    # ... ssl_verify_client on, as above ...
+    if ($api_client_allowed = 0) { return 403; }
+}
+```
+
+### Existing Installations
+
+A home set up by an older sca has a template that gives `service` certificates
+`serverAuth` only, and `sca config create` keeps an existing
+`~/.sca/config/openssl_template.ini`. To issue service certificates for both
+uses from such a home:
+
+1. In `~/.sca/config/openssl_template.ini`, in both `[service_ext]` and
+   `[service_with_san_ext]`, change
+   `nsCertType = server` to `nsCertType = server, client` and
+   `extendedKeyUsage = serverAuth` to `extendedKeyUsage = serverAuth, clientAuth`.
+2. Run `sca config create all` (without `--recreate`, which would reset your
+   configuration) to regenerate the files sca signs with from the template.
+3. Re-issue each service that needs it: `sca approve --force service <service>`.
+
+Certificates already issued keep their extensions until they are re-issued.
+After the change, every new service certificate is also a valid client
+certificate, so check client names as in step 3.
 
 ---
 

@@ -316,7 +316,8 @@ The OpenSSL configuration template used for all certificate operations.
 | `[req]` | Certificate request defaults |
 | `[ca_ext]` | Root CA certificate extensions |
 | `[subca_ext]` | Sub-CA certificate extensions |
-| `[server_ext]` | Server/service certificate extensions |
+| `[service_with_san_ext]` | Service certificate extensions |
+| `[host_with_san_ext]` | Host certificate extensions |
 | `[user_ext]` | User certificate extensions |
 
 ### Customization Examples
@@ -335,7 +336,7 @@ default_bits            = 4096
 Add to the appropriate extension section:
 
 ```ini
-[server_ext]
+[service_with_san_ext]
 # ... existing extensions ...
 # Add custom OID
 1.2.3.4.5.6.7.8.9 = ASN1:UTF8String:Custom Value
@@ -418,14 +419,30 @@ keyUsage               = critical, digitalSignature, cRLSign, keyCertSign
 extendedKeyUsage       = serverAuth, clientAuth
 ```
 
-### Server Certificate Extensions
+### Service Certificate Extensions
+
+A service certificate is for both sides of TLS: it serves calls and, for
+[service-to-service mutual TLS](procedures.md#service-to-service-mutual-tls),
+makes them.
 
 ```ini
-[server_ext]
+[service_with_san_ext]
 basicConstraints        = CA:FALSE
+nsCertType             = server, client
+keyUsage               = critical, digitalSignature, keyEncipherment
+extendedKeyUsage       = serverAuth, clientAuth
+```
+
+### Host Certificate Extensions
+
+A host certificate is for the server side of TLS only.
+
+```ini
+[host_with_san_ext]
+basicConstraints        = CA:FALSE
+nsCertType             = server
 keyUsage               = critical, digitalSignature, keyEncipherment
 extendedKeyUsage       = serverAuth
-subjectAltName         = @alt_names
 ```
 
 ### User Certificate Extensions
