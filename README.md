@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/sca-logo-dark.svg">
+    <img src="docs/logo/sca-logo-light.svg" alt="sca" width="360">
+  </picture>
+</p>
+
 # SCA - Simple Certificate Authority
 
 A command-line tool that makes PKI simple. Create and manage certificates with hardware security (YubiKey) support.
