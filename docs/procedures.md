@@ -166,6 +166,11 @@ yourself, over a secure channel.
 
 For StrongSwan IPSec authentication.
 
+strongSwan 6 and later refuse every certificate under a CA made by an older
+sca (`NameConstraint not supported`): see
+[Name Constraints](configuration.md#name-constraints) to issue its CA
+certificates again.
+
 ### Road Warrior Client
 
 ```bash

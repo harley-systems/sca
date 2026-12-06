@@ -416,6 +416,39 @@ If you had changed `[ subca ] default_days` to choose the validity, set
 `crt_validity_days_default` in `sca.config` instead. Existing certificates
 keep their validity until you renew them (`sca approve --force`).
 
+#### Name Constraints
+
+The root and the sub-CA certificates carry name constraints (`[ ca_nc ]` and
+`[ subca_nc ]`): the certificates below them may only hold email addresses
+and DNS names in the CA's domain (`full_domain`) and the local domain
+(`local_domain`), and any IP address. sca doesn't constrain URI names:
+strongSwan 6 and later refuse every certificate under a CA whose name
+constraints hold a URI (`ID_DER_ASN1_GN_URI NameConstraint not supported`),
+whatever names that certificate holds.
+
+**Upgrading from an older sca:** CA certificates made by an older sca have
+four `permitted;URI.*` name constraints, and strongSwan 6 refuses every
+certificate under them. `sca config create` keeps your
+`openssl_template.ini`, so nothing changes on its own. To fix an existing CA:
+
+1. Delete or comment out the `permitted;URI.*` lines in `[ ca_nc ]` and
+   `[ subca_nc ]` of `~/.sca/config/openssl_template.ini`.
+2. Run `sca config create all` (without `--recreate`) to regenerate the
+   per-entity `*.ini` files from it.
+3. On the root CA's offline machine, issue the root certificate again from its
+   existing key: `sca create crt --force ca`.
+4. Issue the sub-CA certificate again: `sca approve --force subca`.
+5. Put the new root and sub-CA certificates into every trust store (strongSwan's
+   `cacerts`, browsers, operating systems). A verifier that still holds the old
+   CA certificates keeps refusing.
+
+The sub-CA certificate has to be issued again too: it names its issuer by the
+root's serial number (`authorityKeyIdentifier = keyid:always, issuer:always`
+in `[ subca_with_san_ext ]`), and the new root certificate gets a new serial,
+so OpenSSL no longer accepts it as the sub-CA's issuer (`unable to get local
+issuer certificate`). User, host and service certificates can stay: they
+don't name their issuer's serial, and the keys don't change.
+
 ## Environment Variables
 
 SCA respects these environment variables:
