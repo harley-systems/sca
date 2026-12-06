@@ -21,6 +21,22 @@ sca create csr service
 sca approve service    # Signs with YubiKey, writes the certificate
 ```
 
+## Videos
+
+*The Air Gap* is a series of nine short episodes on running your own certificate authority with sca. Each one explains an idea, then shows the commands at work. Start with episode 0 for the idea, or with episode 5 for the offline root. The whole series is [one playlist](https://www.youtube.com/playlist?list=PLMjmosqruraI).
+
+| # | Episode | Length |
+|---|---------|--------|
+| 0 | [Why you'd run your own certificate authority](https://youtu.be/7yGifyBKjaI) | 2:24 |
+| 1 | [HTTPS on your homelab, properly](https://youtu.be/p3aZjbCfkI4) | 3:42 |
+| 2 | [Your SSH key should not be a file](https://youtu.be/WEvr0VMUIi4) | 3:15 |
+| 3 | [Signing git commits with hardware](https://youtu.be/clBcljpJOgU) | 3:09 |
+| 4 | [Certificates between your services (mutual TLS)](https://youtu.be/ihILrtXEfKk) | 3:25 |
+| 5 | [The air-gapped root](https://youtu.be/n9Y_7AmR6mw) | 5:27 |
+| 6 | [When it goes wrong: a blocked PIN, a lost key, a stolen key](https://youtu.be/E4HgqT-YiMs) | 3:30 |
+| 7 | [Certificates for your VPN and your WiFi](https://youtu.be/EeGLRl80lpA) | 3:18 |
+| 8 | [Your own PGP identity](https://youtu.be/b4hvLl3H9rI) | 3:24 |
+
 ## Features
 
 - **Simple commands** - `create`, `approve`, `export`, `list`
