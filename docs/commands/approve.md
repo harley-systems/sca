@@ -36,6 +36,12 @@ approve_options:
                     one key is attached and neither names one, the command
                     lists the attached serials and exits before any pin is
                     used.
+  --days N        - optional. the days the certificate is valid for. it wins
+                    over the crt_validity_days setting, whose default is 820
+                    days: apple devices refuse a tls server certificate valid
+                    for more than 825 days. a subca certificate keeps
+                    default_days in the template's [ ca ] section (3650 days)
+                    unless --days is given.
 
 allowed values for the entity are:
 

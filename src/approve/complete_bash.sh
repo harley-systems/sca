@@ -10,7 +10,7 @@ _sca_approve_complete() {
     # in case the cursor is at the current $sca_verb_index word, return
     # sca options as completion suggestions
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h --help -f --force -s --sign-by --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h --help -f --force -s --sign-by --device --days" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
@@ -22,6 +22,15 @@ _sca_approve_complete() {
       if [ $((entity_index+1)) == $COMP_CWORD ]; then
         _sca_security_key_device_complete
         COMPREPLY=("${suggestions[@]}")
+        return
+      fi
+      entity_index=$((entity_index+2))
+      continue
+    fi
+
+    # --days takes a number: nothing to complete, skip over it
+    if [ "${COMP_WORDS[$entity_index]}" == --days ]; then
+      if [ $((entity_index+1)) == $COMP_CWORD ]; then
         return
       fi
       entity_index=$((entity_index+2))

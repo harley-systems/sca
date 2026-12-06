@@ -15,6 +15,9 @@
 #   device
 #     the serial of the security key the sign_by_entity's key is on, in place
 #     of the one configured for it. optional. specified under option --device .
+#   days
+#     the days the certificate is valid for, in place of crt_validity_days.
+#     optional. specified under option --days .
 #
 approve() {
 
@@ -22,8 +25,9 @@ approve() {
   local force=false
   local sign_by_entity
   local device=''
+  local -a days_value=()
   local OPTS
-  OPTS=$(getopt -o hfs: --long help,force,sign-by:,device: -n 'approve' -- "$@") || error "failed parsing options. use sca approve -h for help." 1
+  OPTS=$(getopt -o hfs: --long help,force,sign-by:,device:,days: -n 'approve' -- "$@") || error "failed parsing options. use sca approve -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -41,6 +45,10 @@ approve() {
         ;;
       --device )
         device=$2
+        shift;shift
+        ;;
+      --days )
+        days_value=("$2")
         shift;shift
         ;;
       -- )
@@ -71,6 +79,9 @@ approve() {
       error "invalid value '${sign_by_entity}' for --sign-by. supported values are 'ca' and 'subca'." 1
       ;;
   esac
+  # --days and crt_validity_days, before the config is switched: create crt
+  # checks them too, but exiting from there would leave it switched
+  common_crt_days approve "$entity" "${days_value[@]}" > /dev/null || exit $?
   # before the config is switched: create crt checks again, but exiting from
   # there would leave the config switched to the other entity
   [[ $entity == ca ]] || check_signing_clock "approve" "$sign_by_entity"
@@ -122,7 +133,9 @@ approve() {
   [ $force = true ] && use_force='--force'
   local device_option=()
   [ -n "$device" ] && device_option=(--device "$device")
-  create crt_pub_ssh $use_force "${device_option[@]}" $entity $sign_by_entity
+  local days_option=()
+  [ ${#days_value[@]} -gt 0 ] && days_option=(--days "${days_value[0]}")
+  create crt_pub_ssh $use_force "${device_option[@]}" "${days_option[@]}" $entity $sign_by_entity
   export_ crt_pub_ssh $entity
 
   # now we want to restore the original current entity info

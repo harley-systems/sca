@@ -51,7 +51,7 @@ _sca_create_crt_complete() {
 
   while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h -f --help --force --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h -f --help --force --device --days" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
@@ -60,6 +60,13 @@ _sca_create_crt_complete() {
       if [ $COMP_CWORD == $entity_index ]; then
         _sca_security_key_device_complete
         COMPREPLY=("${suggestions[@]}")
+        return
+      fi
+    fi
+    # --days takes a number: nothing to complete, skip over it
+    if [ "${COMP_WORDS[$entity_index]}" == "--days" ]; then
+      entity_index=$((entity_index+1))
+      if [ $COMP_CWORD == $entity_index ]; then
         return
       fi
     fi
@@ -122,7 +129,7 @@ _sca_create_crt_pub_ssh_complete() {
 
   while [[ ${COMP_WORDS[$entity_index]} == -* ]]; do
     if [ $COMP_CWORD == $entity_index ]; then
-      suggestions=($(compgen -W "-h -f --help --force --device" -- "$current_word"))
+      suggestions=($(compgen -W "-h -f --help --force --device --days" -- "$current_word"))
       COMPREPLY=("${suggestions[@]}")
       return
     fi
@@ -131,6 +138,13 @@ _sca_create_crt_pub_ssh_complete() {
       if [ $COMP_CWORD == $entity_index ]; then
         _sca_security_key_device_complete
         COMPREPLY=("${suggestions[@]}")
+        return
+      fi
+    fi
+    # --days takes a number: nothing to complete, skip over it
+    if [ "${COMP_WORDS[$entity_index]}" == "--days" ]; then
+      entity_index=$((entity_index+1))
+      if [ $COMP_CWORD == $entity_index ]; then
         return
       fi
     fi

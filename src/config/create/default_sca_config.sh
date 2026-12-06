@@ -206,3 +206,11 @@ export ykcs11_module_default=/usr/lib/x86_64-linux-gnu/libykcs11.so
 # validity of the certificates sca create ssh_crt signs, in the form ssh-keygen
 # -V takes: +52w is 52 weeks from now
 export ssh_crt_validity_default=+52w
+################################################
+# x509 certificates
+# days the user, host and service certificates sca signs are valid for.
+# sca create crt and sca approve pass it to openssl, whichever entity signs,
+# and their --days option wins over it. apple devices refuse a tls server
+# certificate valid for more than 825 days. the ca and subca certificates keep
+# default_days under [ ca ] in openssl_template.ini
+export crt_validity_days_default=820

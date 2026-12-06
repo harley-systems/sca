@@ -378,14 +378,42 @@ organizationName_default = My Company Inc
 
 #### Change Certificate Validity
 
-Modify `default_days` in the `[CA_default]` section:
+User, host and service certificates are valid for 820 days by default. Apple
+devices refuse a TLS server certificate valid for more than 825 days, also
+when it comes from a root you added yourself, so keep HTTPS certificates at or
+under 825 days.
 
-```ini
-[CA_default]
-default_days    = 365      # 1 year for end-entity certs
+To change the default, set `crt_validity_days_default` in
+`~/.sca/config/sca.config`:
+
+```bash
+export crt_validity_days_default=398
 ```
 
-For CA certificates, validity is set during creation.
+`crt_validity_days` set in the environment wins over it, and `--days` on `sca
+approve`, `sca create crt` or `sca create crt_pub_ssh` wins over both:
+
+```bash
+sca approve --force --days 90 service
+```
+
+sca passes this value to OpenSSL for every user, host and service
+certificate, whether the sub-CA or the root signs it (`--sign-by ca`).
+`default_days` under `[ subca ]` in `~/.sca/config/openssl_template.ini` does
+not decide it any more.
+
+The root's own certificate and the sub-CA certificate it signs take
+`default_days` under `[ ca ]` in `~/.sca/config/openssl_template.ini` (3650
+days). `crt_validity_days` does not apply to them; `--days` does. After
+editing the template, run `sca config create all` to regenerate the per-entity
+`*.ini` files from it.
+
+**Upgrading from an older sca:** user, host and service certificates used to
+take `default_days` under `[ subca ]` (3650 days). Your `sca.config` and
+`openssl_template.ini` don't need any change: sca now passes 820 days itself.
+If you had changed `[ subca ] default_days` to choose the validity, set
+`crt_validity_days_default` in `sca.config` instead. Existing certificates
+keep their validity until you renew them (`sca approve --force`).
 
 ## Environment Variables
 

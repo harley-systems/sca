@@ -8,3 +8,7 @@ crt_pub_ssh_options:
   --device SERIAL         - sign with the security key with this serial: the
                             one holding the sign_by_entity's key (see sca
                             create crt --help).
+  --days N                - the days the certificate is valid for (see sca
+                            create crt --help). default for a user, host or
+                            service is the crt_validity_days setting, 820
+                            days.

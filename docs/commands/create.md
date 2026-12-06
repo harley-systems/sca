@@ -143,6 +143,13 @@ crt_options:
                             than one key is attached and neither names one,
                             the command lists the attached serials and exits
                             before any pin is used.
+  --days N                - the days the certificate is valid for. for a user,
+                            host or service it wins over the crt_validity_days
+                            setting, whose default is 820 days: apple devices
+                            refuse a tls server certificate valid for more
+                            than 825 days. for a ca or a subca it wins over
+                            default_days in the template's [ ca ] section
+                            (3650 days); without it that value decides.
 
 allowed values for the entity are:
 
@@ -204,6 +211,10 @@ crt_pub_ssh_options:
   --device SERIAL         - sign with the security key with this serial: the
                             one holding the sign_by_entity's key (see sca
                             create crt --help).
+  --days N                - the days the certificate is valid for (see sca
+                            create crt --help). default for a user, host or
+                            service is the crt_validity_days setting, 820
+                            days.
 
 allowed values for the entity are:
 

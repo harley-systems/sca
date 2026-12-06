@@ -14,12 +14,17 @@
 #   --device SERIAL
 #     the security key the sign_by_entity's key is on, in place of the one
 #     configured in its security_key_id
+#   --days N
+#     the days the certificate is valid for. wins over crt_validity_days for
+#     a user, host or service, and over the template's default_days for a ca
+#     or a subca
 #
 create_crt() {
   local force=false
   local device=''
+  local -a days_option=()
   local OPTS
-  OPTS=$(getopt -o hf --long help,force,device: -n 'create crt' -- "$@") || error "failed parsing options. use sca create crt -h for help." 1
+  OPTS=$(getopt -o hf --long help,force,device:,days: -n 'create crt' -- "$@") || error "failed parsing options. use sca create crt -h for help." 1
   eval set -- "$OPTS"
   while true; do
     case "$1" in
@@ -33,6 +38,10 @@ create_crt() {
       ;;
       --device )
         device=$2
+        shift;shift
+      ;;
+      --days )
+        days_option=("$2")
         shift;shift
       ;;
       -- )
@@ -65,8 +74,14 @@ create_crt() {
     ca|subca) ;;
     *) error "invalid value '${sign_by_entity}' for sign_by_entity. supported values are 'ca' and 'subca'." 1 ;;
   esac
+  # before any file, key or pin is touched. empty for a ca or a subca with no
+  # --days: the template's default_days decides
+  local days
+  days=$(common_crt_days "create crt" "$entity" "${days_option[@]}") || exit $?
+  local days_parameter=""
+  [ -n "$days" ] && days_parameter="-days $days"
   log_detailed "create_crt: start (entity='${entity}', "\
-"sign_by_entity='${sign_by_entity}', force='$force', device='$device')"
+"sign_by_entity='${sign_by_entity}', force='$force', device='$device', days='$days')"
   local selfsign=""
   [[ "$entity" == "$sign_by_entity" ]] && selfsign="-selfsign"
   export OPENSSL_CONF="${sca_conf_folder}${sign_by_entity}.ini"
@@ -117,6 +132,7 @@ create_crt() {
       -extensions $entity_extensions \
       -keyfile $(printf '%q' "$sign_by_entity_key_file") \
       -preserveDN \
+      $days_parameter \
       $selfsign "
   else
     # check if the signing entity (sign_by_entity) is configured to be stored in hw device
@@ -148,7 +164,7 @@ create_crt() {
         -engine pkcs11 \
         -keyform engine \
         -keyfile $(printf '%q' "$pkcs11_keyfile") \
-        -preserveDN $selfsign"
+        -preserveDN $days_parameter $selfsign"
     else
       error "create_crt: Unable to find key file $sign_by_entity_key_file for"\
 "$sign_by_entity entity " 1
@@ -181,6 +197,17 @@ create_crt() {
     rm -f "$new_crt_file"
     error "create_crt: could not replace $entity_crt_file with the new certificate" 1
   fi
+  # apple devices refuse a tls server certificate valid for more than 825
+  # days. still valid 825 days from now means valid for more than that
+  case "$entity" in
+    service|host)
+      if openssl x509 -checkend $((825*86400)) -noout -in "$entity_crt_file" >/dev/null 2>&1; then
+        (>&2 echo "note: this certificate is valid for more than 825 days; "\
+"Apple devices refuse TLS server certificates valid that long. use --days or "\
+"crt_validity_days.")
+      fi
+      ;;
+  esac
 
   local entity_use_security_key=$(eval echo \$${entity}_use_security_key)
   if [ $entity_use_security_key = true ]; then
