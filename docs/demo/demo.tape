@@ -29,7 +29,7 @@ Enter
 Sleep 1s
 
 # Show help (abbreviated)
-Type "sca --help | head -25"
+Type "sca --help | head -22"
 Enter
 Sleep 3s
 
