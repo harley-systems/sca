@@ -47,8 +47,12 @@ display_csr() {
 
   local entity_csr_file=$(eval echo \${${entity}_csr_file})
   if ! [ -f "$entity_csr_file" ]; then
-    error "display_csr: certificate signature file doesn't exist. check the "\
-"configuration." 1
+    # create csr works on the current entity only: the hint would make the
+    # request of another one when entity_id named a different entity
+    local create_hint=" create it with: sca create csr ${entity}"
+    [ ${#old_entity[@]} -gt 0 ] && create_hint=""
+    error "display csr: certificate signing request not found: "\
+"${entity_csr_file}.${create_hint}" 1
   fi
   local openssl_command="openssl req -in $(printf '%q' "$entity_csr_file") -text"
 

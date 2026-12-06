@@ -127,20 +127,7 @@ assert_eq "${expected}" "$(members "${service_bundle}")" "members without the se
 # and no pub.ssh exists in the key folder, the transfer folder or the bundle
 no_keygen_bin="$(mktemp -d "${TMPDIR:-/tmp}/sca-no-keygen.XXXXXX")"
 test_cleanup+=("${no_keygen_bin}")
-built=true
-IFS=: read -ra path_dirs <<< "${PATH}"
-for dir in "${path_dirs[@]}"; do
-  [ -d "${dir}" ] || continue
-  for tool in "${dir}"/*; do
-    name="$(basename "${tool}")"
-    [ "${name}" = ssh-keygen ] && continue
-    if [ ! -x "${tool}" ] || [ -d "${tool}" ] || [ -e "${no_keygen_bin}/${name}" ]; then
-      continue
-    fi
-    ln -s "${tool}" "${no_keygen_bin}/${name}" 2> /dev/null || built=false
-  done
-done
-if [ "${built}" = true ] && ! PATH="${no_keygen_bin}" command -v ssh-keygen > /dev/null; then
+if path_without ssh-keygen "${no_keygen_bin}"; then
   PATH="${no_keygen_bin}" run_sca approve -f service
   assert_eq 0 "${status}" "approve without ssh-keygen: exit status (${err})"
   assert_contains_warning="warning: no ssh public key for 'service': ssh-keygen is not installed (package openssh-client; 'sca install' installs it)."
