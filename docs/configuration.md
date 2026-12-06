@@ -482,6 +482,28 @@ keyUsage               = critical, digitalSignature, keyEncipherment
 extendedKeyUsage       = clientAuth, emailProtection
 ```
 
+A user certificate's CRL distribution point is the sub-CA's CRL, the same one
+host and service certificates carry.
+
+**Upgrading from an older sca:** user certificates used to carry the words
+`ca_crl_uris` and `subca_crl_uris` as CRL distribution points instead of an
+address, so a verifier that fetches the CRL named in the certificate could not
+see a revoked user. `sca config create all` keeps your existing
+`~/.sca/config/openssl_template.ini`, so fix it yourself: under
+`[ user_with_san_ext ]`, change `crlDistributionPoints = @subca_crls` to
+`crlDistributionPoints = @subca_crl_uris`, then run `sca config create all` to
+regenerate the per-entity `*.ini` files. Alternatively,
+`sca config create all --recreate` backs up the template and writes a new one,
+but that also drops your own edits to it. Then sign each user certificate
+again with `sca approve --force user <name>`, and check it:
+
+```bash
+openssl x509 -noout -ext crlDistributionPoints \
+  -in ~/.sca/keys/<ca>/<subca>/users/<name>/<ca>-<subca>-<name>-crt.pem
+```
+
+It should show one `URI:http://crl.…/<ca>-<subca>-subca-crl.pem`.
+
 ## Backup and Restore
 
 ### Backup Configuration
