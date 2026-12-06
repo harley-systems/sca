@@ -216,7 +216,10 @@ sudo dd bs=4M if=~/.sca/downloads/ubuntu-26.04.1-desktop-amd64.sca.iso of=/dev/s
 
 > **ROCK64 (ARM).** A ROCK64 boots the SCA image from microSD as it is. To boot
 > it from a USB stick, U-Boot must first be written to the board's SPI flash.
-> See [USB Boot on ARM](usb-boot-on-arm.md).
+> See [USB Boot on ARM](usb-boot-on-arm.md). The image has no first-boot
+> wizard: commission each module once, setting root's password and creating
+> the operator account, as in
+> [First boot and commissioning](air-gapped-appliance.md#48-first-boot-and-commissioning).
 
 ### First-Time Setup
 
