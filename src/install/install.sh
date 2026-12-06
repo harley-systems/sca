@@ -220,12 +220,12 @@ install_check_package_manager() {
 # with a network only warns, as an air-gapped appliance should not reach one.
 # with --dry-run a failing check is printed as "would fail" and the run goes on.
 #
-# both modes probe the same target, picked by install_probe_target: the mirror
-# host of the package manager, or the proxy. online, no default route and a
+# both modes probe the same target, picked by install_probe_target: the proxy,
+# the first apt source or the mirror host of the package manager. online, no default route and a
 # failed connect get different messages, the latter naming the target.
 #
 # SCA_INSTALL_ROOT (empty by default) is a test hook: the tests point it at a
-# fake root holding /proc/net, /etc/os-release and /opt/sca.
+# fake root holding /proc/net, /etc/os-release, /etc/apt, /etc/dnf and /opt/sca.
 install_check_mode() {
   local mode=$1
   local packages_folder=$2
@@ -259,8 +259,9 @@ install_check_mode() {
       failure="sca install: could not connect to ${probe_host}:${probe_port}"\
 "${via_text} within 3 seconds, so packages can't be installed from the "\
 "repositories. check the firewall and the proxy settings (https_proxy, "\
-"http_proxy). on an air-gapped sca image, run 'sca install --air-gapped' "\
-"instead. nothing was installed."
+"http_proxy, apt's Acquire::http::Proxy, dnf.conf's proxy). on an "\
+"air-gapped sca image, run 'sca install --air-gapped' instead. nothing was "\
+"installed."
     fi
   fi
   [ -z "$failure" ] && return
@@ -272,42 +273,81 @@ install_check_mode() {
 }
 ################################################################################
 # prints the host and port the network probe connects to, and how it gets
-# there: "host port via", where via is the proxy variable used, or direct.
+# there: "host port via", where via names the proxy setting used, or direct.
+# the first of these that is set wins:
 #
-# the first of https_proxy, HTTPS_PROXY, http_proxy and HTTP_PROXY that is set
-# wins (no_proxy is not read), and its host and port are probed. its user and
-# password are dropped here, so they are never printed or logged. a proxy with
-# no port gets 443 for https:// and 80 otherwise.
+# 1. the first of https_proxy, HTTPS_PROXY, http_proxy and HTTP_PROXY with a
+#    host. one with an empty host (http://:3128) is skipped.
+# 2. apt's Acquire::http::Proxy (from apt-config) on apt, or the proxy in the
+#    [main] section of /etc/dnf/dnf.conf (never sourced) on dnf. DIRECT and
+#    _none_ mean no proxy.
+# 3. on apt, the host of the first http:// or https:// deb source in
+#    /etc/apt/sources.list, then sources.list.d/*.list and *.sources in sorted
+#    order. that may be a third-party repository sorting before the
+#    distribution's file: it is still a host apt uses.
+# 4. mirrors.fedoraproject.org:443 for dnf, deb.debian.org:80 for apt on debian
+#    and its derivatives that are not ubuntu ones, read from /etc/os-release
+#    (never sourced), and archive.ubuntu.com:80 otherwise.
 #
-# without a proxy: mirrors.fedoraproject.org:443 for dnf, deb.debian.org:80 for
-# apt on debian and its derivatives that are not ubuntu ones, read from
-# /etc/os-release (never sourced), and archive.ubuntu.com:80 otherwise.
+# no_proxy, Acquire::https::Proxy, per-host apt proxies and per-repository dnf
+# proxies in yum.repos.d are not read. user and password are dropped by
+# install_url_host_port, so they are never printed or logged.
 install_probe_target() {
-  local name value host port
+  local name value target
   for name in https_proxy HTTPS_PROXY http_proxy HTTP_PROXY; do
     value="${!name:-}"
     [ -n "$value" ] || continue
-    port=80
-    [[ "$value" == [Hh][Tt][Tt][Pp][Ss]://* ]] && port=443
-    value="${value#*://}"
-    value="${value##*@}"
-    value="${value%%/*}"
-    if [[ "$value" == \[* ]]; then
-      host="${value%%]*}"
-      host="${host#[}"
-      value="${value#*]}"
-    else
-      host="${value%%:*}"
-      value="${value#"$host"}"
+    target="$(install_url_host_port "$value")"
+    if [ -z "$target" ]; then
+      log_detailed "install_probe_target: skipping ${name}: no host"
+      continue
     fi
-    value="${value#:}"
-    [ -n "$value" ] && port="$value"
-    echo "${host} ${port} ${name}"
+    echo "${target} ${name}"
     return
   done
   if [ "$package_manager" = dnf ]; then
+    value="$(awk -F= '
+      /^[[:space:]]*\[/ { main = ($0 ~ /^[[:space:]]*\[main\][[:space:]]*$/); next }
+      main && $1 ~ /^[[:space:]]*proxy[[:space:]]*$/ {
+        sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit
+      }' "${SCA_INSTALL_ROOT}/etc/dnf/dnf.conf" 2> /dev/null)"
+    if [ -n "$value" ] && [ "$value" != _none_ ]; then
+      target="$(install_url_host_port "$value")"
+      [ -n "$target" ] && { echo "${target} /etc/dnf/dnf.conf"; return; }
+      log_detailed "install_probe_target: skipping /etc/dnf/dnf.conf proxy: no host"
+    fi
     echo "mirrors.fedoraproject.org 443 direct"
     return
+  fi
+  if [ "$package_manager" = apt ] && command -v apt-config > /dev/null; then
+    # apt's keys are case-insensitive and dump keeps the case they were written
+    # in (Acquire::http::proxy is common); per-host ::Proxy::<host> don't match
+    value="$(apt-config dump 2> /dev/null | awk '
+      tolower($1) == "acquire::http::proxy" {
+        sub(/^[^[:space:]]+[[:space:]]+/, ""); sub(/;[[:space:]]*$/, "")
+        gsub(/^"|"$/, ""); print; exit
+      }')"
+    if [ -n "$value" ] && [ "$value" != DIRECT ]; then
+      target="$(install_url_host_port "$value")"
+      [ -n "$target" ] && { echo "${target} apt's Acquire::http::Proxy"; return; }
+      log_detailed "install_probe_target: skipping apt's Acquire::http::Proxy: no host"
+    fi
+  fi
+  if [ "$package_manager" = apt ]; then
+    local sources_file
+    for sources_file in "${SCA_INSTALL_ROOT}/etc/apt/sources.list" \
+        "${SCA_INSTALL_ROOT}"/etc/apt/sources.list.d/*.list \
+        "${SCA_INSTALL_ROOT}"/etc/apt/sources.list.d/*.sources; do
+      [ -f "$sources_file" ] || continue
+      while read -r value; do
+        target="$(install_url_host_port "$value")"
+        if [ -n "$target" ]; then
+          log_detailed "install_probe_target: probing the apt source in ${sources_file}"
+          echo "${target} direct"
+          return
+        fi
+      done < <(install_apt_source_uris "$sources_file")
+    done
   fi
   local os_release="${SCA_INSTALL_ROOT}/etc/os-release"
   local os_id os_id_like
@@ -321,6 +361,60 @@ install_probe_target() {
   else
     echo "archive.ubuntu.com 80 direct"
   fi
+}
+################################################################################
+# prints "host port" of a url such as a proxy setting or an apt source, or
+# nothing when its host is empty. the scheme is optional; a url with no port
+# gets 443 for https:// and 80 otherwise. user and password are dropped.
+install_url_host_port() {
+  local value=$1
+  local host port=80
+  [[ "$value" == [Hh][Tt][Tt][Pp][Ss]://* ]] && port=443
+  value="${value#*://}"
+  value="${value##*@}"
+  value="${value%%/*}"
+  if [[ "$value" == \[* ]]; then
+    host="${value%%]*}"
+    host="${host#[}"
+    value="${value#*]}"
+  else
+    host="${value%%:*}"
+    value="${value#"$host"}"
+  fi
+  value="${value#:}"
+  [ -n "$value" ] && port="$value"
+  [ -n "$host" ] && echo "${host} ${port}"
+}
+################################################################################
+# prints the http:// and https:// uris of the enabled deb sources in an apt
+# sources file, in order: one-line "deb [options] uri suite ..." lines in a
+# .list file, and the URIs of deb822 stanzas whose Types include deb and that
+# are not Enabled: no in a .sources file. deb-src, comments, file:, cdrom:,
+# mirror+ and other schemes are left out.
+install_apt_source_uris() {
+  local sources_file=$1
+  if [[ "$sources_file" == *.sources ]]; then
+    awk '
+      function flush(  i, n, u) {
+        if (types ~ /(^|[[:space:]])deb([[:space:]]|$)/ && tolower(enabled) != "no") {
+          n = split(uris, u, /[[:space:]]+/)
+          for (i = 1; i <= n; i++) if (u[i] != "") print u[i]
+        }
+        types = ""; uris = ""; enabled = ""
+      }
+      /^[[:space:]]*#/ { next }
+      /^[[:space:]]*$/ { flush(); next }
+      tolower($1) == "types:" { sub(/^[^:]*:[[:space:]]*/, ""); types = $0; next }
+      tolower($1) == "uris:" { sub(/^[^:]*:[[:space:]]*/, ""); uris = $0; next }
+      tolower($1) == "enabled:" { enabled = $2; next }
+      END { flush() }' "$sources_file" 2> /dev/null
+  else
+    awk '
+      $1 != "deb" { next }
+      { i = 2 }
+      $2 ~ /^\[/ { while (i <= NF && $i !~ /\]$/) i++; i++ }
+      i <= NF { print $i }' "$sources_file" 2> /dev/null
+  fi | grep -iE '^https?://'
 }
 ################################################################################
 # probes host:port. returns 0 when the host can reach it, 1 when there is no

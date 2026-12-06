@@ -113,13 +113,23 @@ them with your own package manager (see the platform tables in
 Before installing anything, `sca install` checks that its mode fits the host:
 
 - Online (the default) needs a network: it opens one TCP connection, capped at
-  3 seconds, to the proxy in `https_proxy` or `http_proxy` when one is set, or
-  else to the package mirror (`archive.ubuntu.com:80` on Ubuntu,
-  `deb.debian.org:80` on Debian, `mirrors.fedoraproject.org:443` with dnf).
-  With no default route it stops and suggests `sca install --air-gapped`; when
-  the connection fails it stops, names the host and port it tried and suggests
-  checking the firewall and proxy settings. Either way nothing is installed.
-  The proxy's user and password are never shown.
+  3 seconds, to the first of these that is set:
+  1. the proxy in `https_proxy`, `HTTPS_PROXY`, `http_proxy` or `HTTP_PROXY`
+     (one with no host, such as `http://:3128`, is skipped);
+  2. apt's `Acquire::http::Proxy` (from `apt-config`), or with dnf the `proxy`
+     in the `[main]` section of `/etc/dnf/dnf.conf`;
+  3. with apt, the host of the first `http://` or `https://` `deb` source in
+     `/etc/apt/sources.list`, then `/etc/apt/sources.list.d/*.list` and
+     `*.sources`, so a local mirror is probed rather than the public archive;
+  4. the package mirror: `archive.ubuntu.com:80` on Ubuntu, `deb.debian.org:80`
+     on Debian, `mirrors.fedoraproject.org:443` with dnf.
+
+  `no_proxy`, `Acquire::https::Proxy` and per-repository dnf proxies are not
+  read. With no default route it stops and suggests `sca install --air-gapped`;
+  when the connection fails it stops, names the host and port it tried (and
+  which proxy setting it came from) and suggests checking the firewall and
+  proxy settings. Either way nothing is installed. The proxy's user and
+  password are never shown.
 - `-a` needs a booted SCA image. Without `/opt/sca/bin/sca` and
   `/opt/sca/packages/` it stops and says the host was not booted from one.
 - `-a` on a host that can reach the network (by the same check) prints a
