@@ -79,6 +79,7 @@ sca() {
         shift
         ;;
       -h | --help )
+        sca_banner
         sca_help
         return
         ;;
@@ -227,6 +228,25 @@ sca_needs_no_config() {
     esac
   done
   return 1
+}
+################################################################################
+# print the sca logo: a hedgehog, with the name beside it
+#
+# printed above the top-level help only (sca -h, sca --help). the drawing is
+# in a quoted heredoc, so its backticks and quotes are printed as they are
+#
+sca_banner() {
+  cat <<'SCA_BANNER'
+
+      .##.  .##.
+  .##.###########.##.
+ .####################.
+ ##########'    `"#####
+ ########'           `##.
+ #######'     O       `-@      sca
+ '######.           `-' /      Simple Certificate Authority
+   UU UU  `-.______.-'
+SCA_BANNER
 }
 sca_help() {
   cat <<'SCA_HELP'
