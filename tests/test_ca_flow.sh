@@ -93,6 +93,9 @@ assert_succeeds openssl verify -CAfile "${ca_crt}" -untrusted "${subca_crt}" \
   "${service_crt}"
 assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
   -untrusted "${subca_crt}" "${service_crt}"
+# and, for service-to-service mutual tls, also for a tls client (#459)
+assert_succeeds openssl verify -purpose sslclient -CAfile "${ca_crt}" \
+  -untrusted "${subca_crt}" "${service_crt}"
 
 # with the defaults of a new config, the root and sub-ca keys are ec p-384 and
 # the service key ec p-256, and display crt shows it
@@ -198,6 +201,26 @@ assert_eq '"api"' "$(run_sca config get service api)" "config get service api"
 step request host db
 step approve host db
 assert_eq '"db"' "$(run_sca config get host db)" "config get host db"
+
+# a service certificate is for both sides of tls; a host certificate stays a
+# tls server only (#459)
+host_crt="${keys}/ops/hosts/db/test-ops-db-crt.pem"
+# ext CRT EXTENSION - the value line of one extension of certificate CRT
+ext() {
+  openssl x509 -in "$1" -noout -ext "$2" | sed -n '2s/^ *//p'
+}
+assert_eq "TLS Web Server Authentication, TLS Web Client Authentication" \
+  "$(ext "${service_crt}" extendedKeyUsage)" "service certificate extended key usage"
+assert_eq "SSL Client, SSL Server" "$(ext "${service_crt}" nsCertType)" \
+  "service certificate netscape cert type"
+assert_eq "TLS Web Server Authentication" "$(ext "${host_crt}" extendedKeyUsage)" \
+  "host certificate extended key usage"
+assert_eq "SSL Server" "$(ext "${host_crt}" nsCertType)" \
+  "host certificate netscape cert type"
+assert_succeeds openssl verify -purpose sslserver -CAfile "${ca_crt}" \
+  -untrusted "${subca_crt}" "${host_crt}"
+assert_fails openssl verify -purpose sslclient -CAfile "${ca_crt}" \
+  -untrusted "${subca_crt}" "${host_crt}"
 step config set subca other Other Other Other O.
 assert_eq '"ops" "Ops" "Admin" "Ops" "O.A."' \
   "$(run_sca config get subca ops)" "config get subca ops"
