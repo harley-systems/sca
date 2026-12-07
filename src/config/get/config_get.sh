@@ -4,7 +4,7 @@
 # parameters
 #   setting_name
 #     name of the configuration parameter to set
-#     allowed values are 'ca' 'subca' 'user' 'host' 'service'
+#     allowed values are 'ca' 'subca' 'user' 'host' 'service' 'domain'
 #
 config_get() {
 
@@ -27,6 +27,7 @@ config_get() {
     esac
   done
 
+  [ $# -eq 0 ] && error "config get: the setting is missing: give one of 'ca' 'subca' 'user' 'host' 'service' 'domain' (see sca config get -h)" 1
   setting_name=$1
   log_detailed "config_get: start (setting_name=${setting_name}, info=$@, config_file=$config_file)"
   case "$setting_name" in
@@ -34,10 +35,14 @@ config_get() {
       shift
       config_get_"$setting_name" "$@"
       ;;
+    domain)
+      shift
+      config_get_domain "$@"
+      ;;
     *)
     read -r -d '' message <<- ____EOM
 invalid value '$setting_name' for setting_name (first) argument.
-supported values are 'ca' 'subca' 'user' 'host' 'service'.
+supported values are 'ca' 'subca' 'user' 'host' 'service' 'domain'.
 ____EOM
     error "$message" 1
     ;;
@@ -316,4 +321,25 @@ config_get_service() {
   fi
 
   log_detailed "config_get_service: finished (service_id=${service_id})"
+}
+################################################################################
+# get the full domain of the current ca, the one that goes into certificates
+#
+# returns string in form:
+#
+#   <name><domain>
+#
+# for example 'example.com'. unlike the entity settings it is printed
+# unquoted: it is a single dns name, so it can be used directly as
+# $(sca config get domain). built from name and domain, as the openssl
+# config builds its own full_domain.
+#
+config_get_domain() {
+  [ $# -gt 0 ] && error "config get domain: takes no entity_id, got '$1'" 1
+
+  log_detailed "config_get_domain: start"
+
+  echo "${name}${domain}"
+
+  log_detailed "config_get_domain: finished"
 }

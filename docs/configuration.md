@@ -572,11 +572,11 @@ Use different configurations for different CAs:
 
 ```bash
 # Use alternate config file
-sca -c ~/work-ca/sca.config config get
+sca -c ~/work-ca/sca.config config get ca
 
 # Or set environment variable
 export SCA_CONFIG_FILE=~/work-ca/sca.config
-sca config get
+sca config get ca
 ```
 
 ## Troubleshooting
@@ -595,7 +595,8 @@ ls -la ~/.sca/config/
 Verify configuration:
 
 ```bash
-sca config get
+sca config get ca
+sca config get domain
 sca config resolve
 ```
 
