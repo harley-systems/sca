@@ -84,7 +84,7 @@ _sca_config_get_complete() {
 
   local entity_id_index=$((entity_index+1))
   if [ -z "${COMP_WORDS[$entity_index]}" ]; then
-    suggestions=($(compgen -W "ca subca host service user" -- "$current_word"))
+    suggestions=($(compgen -W "ca subca host service user domain" -- "$current_word"))
   else
       case "${COMP_WORDS[$entity_index]}" in
         ca|subca|host|service|user)
@@ -97,8 +97,11 @@ _sca_config_get_complete() {
             suggestions=($(compgen -W "$entities" -- "$current_word"))
           fi
           ;;
+        domain)
+          :
+          ;;
         *)
-          suggestions=($(compgen -W "ca subca host service user" -- "$current_word"))
+          suggestions=($(compgen -W "ca subca host service user domain" -- "$current_word"))
           ;;
       esac
   fi

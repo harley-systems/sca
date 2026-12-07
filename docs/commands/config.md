@@ -136,7 +136,7 @@ The configuration get command is used for retrieving the sca configuration.
 **Syntax**
 
 ```text
-sca [<sca_options>] config [<config_options>] get [<get_options>] <entity> <entity_id>
+sca [<sca_options>] config [<config_options>] get [<get_options>] <setting> [<entity_id>]
 
 config_options:
 
@@ -146,15 +146,18 @@ get_options:
 
   -h, --help              - print this help
 
-allowed values for the entity are:
+allowed values for the setting are:
 
   - ca            - for current certificate authority
   - subca         - for current sub-ordinate certificate authority
   - user          - for current user
   - host          - for current host
   - service       - for current service
+  - domain        - the full DNS domain of the current CA (name + domain
+                    suffix), e.g. example.com
 
-entity_id stands for the id of the
+entity_id is the id of another entity of that type; its names are read from
+its certificate (or csr) on disk. Not used with domain.
 
 the reported entity info depend on the entity requested:
 
@@ -164,11 +167,11 @@ for entity ca entity info is as follows:
 
 for entity subca entity info is as follows:
 
-  <subca> <subca_name> <subca first name> <subca last name> <subca given name> <subca initials>
+  <subca> <subca_name> <subca_surname> <subca_given_name> <subca_initials>
 
 for entity user entity info is as follows:
 
-  <user> <user_name> <user_first_name> <user_last_name> <user_given_name> <user_initials>
+  <user> <user_name> <user_surname> <user_given_name> <user_initials>
 
 for entity host entity info is as follows:
 
@@ -177,16 +180,19 @@ for entity host entity info is as follows:
 for entity service entity info is as follows:
 
   <service_name>
+
+for domain the output is the domain alone, unquoted:
+
+  <name><domain>
 ```
 
 **Examples:**
 
 ```bash
-# Get all configuration
-sca config get
-
-# Get specific value
+# Get the current CA's id and display name
 sca config get ca
+
+# Get the CA's full domain (name + domain suffix), e.g. example.com
 sca config get domain
 ```
 

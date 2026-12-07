@@ -91,8 +91,9 @@ sca config set ca domain .com
 ### 2.3 Verify Configuration
 
 ```bash
-# View current configuration
-sca config get
+# View the current CA and its full domain (mycompany.com)
+sca config get ca
+sca config get domain
 ```
 
 ---
@@ -458,7 +459,10 @@ sca security_key verify ca  # if CA is on YubiKey
 sca config set ca <name> "<caps_name>"
 sca config set subca <subca> "<name>" "<surname>" "<given_name>" "<initials>"
 sca config set user <user> "<name>" "<surname>" "<given_name>" "<initials>"
-sca config get
+sca config get ca
+sca config get subca
+sca config get user
+sca config get domain
 
 # Create certificates
 sca create key <entity>

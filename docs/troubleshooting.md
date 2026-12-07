@@ -207,7 +207,8 @@ sca -d config resolve 2>&1 | grep folder
 **Check configuration:**
 
 ```bash
-sca config get
+sca config get ca
+sca config get domain
 ```
 
 ### OpenSSL Config Syntax Error
