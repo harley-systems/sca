@@ -78,6 +78,42 @@ config_set_check_yubikey_policy() {
 }
 
 ################################################################################
+# refuse a ca domain that doesn't start with '.', before anything is exported
+# or saved. the domain is a suffix appended to the ca name (full_domain is
+# name + domain), so 'acme.com' for ca 'acme' would give acmeacme.com. an
+# empty domain is allowed, for a ca whose name is already its domain
+#
+# parameters
+#   key   - the setting name (without the entity prefix)
+#   value - the new value
+#
+config_set_check_domain() {
+  local key="$1"
+  local value="$2"
+  [ "$key" = domain ] || return 0
+  [ -z "$value" ] && return 0
+  [[ $value == .* ]] && return 0
+  if [[ $value == "${name}".* ]]; then
+    error "domain is a suffix appended to the ca name '${name}'; for ${value} use: "\
+"sca config set ca domain ${value#"$name"}" 1
+  fi
+  error "domain is a suffix appended to the ca name '${name}'; to get ${name}.${value} use: "\
+"sca config set ca domain .${value}" 1
+}
+
+################################################################################
+# print the ca domain that issued certificates will use, after a change to the
+# ca name or domain. silent when the ca is only switched for this run
+#
+config_set_ca_print_domain() {
+  [ "${config_set_no_persist:-false}" = true ] && return 0
+  echo "ca domain: ${name}${domain} (name '${name}' + suffix '${domain}')"
+  if [ -n "$domain" ] && [[ $domain != .* ]]; then
+    echo "domain is a suffix appended to the ca name; to change it use: sca config set ca domain .<suffix>"
+  fi
+}
+
+################################################################################
 # set a configuration setting value
 #
 # parameters
@@ -242,12 +278,16 @@ config_set_positional() {
 config_set_ca() {
   # Check if first arg looks like a setting name (contains underscore or known setting)
   local known_settings="name caps_name domain bits algo use_security_key security_key_type security_key_id pkcs11_id yubikey_slot yubikey_pin_policy yubikey_touch_policy"
+  # the ca domain is shown when the ca name or domain changes
+  local print_domain=true
   if [[ " $known_settings " == *" $1 "* ]]; then
     # key-value mode: config set ca <key> <value>
     local key="$1"
     local value="$2"
+    [ "$key" = name ] || [ "$key" = domain ] || print_domain=false
     config_set_check_key_algo ca "$key" "$value"
     config_set_check_yubikey_policy ca "$key" "$value"
+    config_set_check_domain "$key" "$value"
     if [ "$key" = "name" ]; then
       # a new ca never keeps the previous one's caps_name
       config_set_positional ca "$value"
@@ -255,6 +295,11 @@ config_set_ca() {
       # These are global settings without ca_ prefix
       export "$key"="$value"
       config_set_persist "$key" "$value"
+      # config resolve falls back to the default for an empty domain, so the
+      # default this run loaded must match the one just saved
+      if [ "$key" = domain ] && [ "${config_set_no_persist:-false}" != true ]; then
+        export domain_default="$value"
+      fi
     else
       # CA-specific settings with ca_ prefix
       export "ca_$key"="$value"
@@ -266,6 +311,8 @@ config_set_ca() {
     config_set_positional ca "$@"
   fi
   config resolve
+  [ "$print_domain" = true ] && config_set_ca_print_domain
+  return 0
 }
 ################################################################################
 # set a subca configuration settings

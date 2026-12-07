@@ -125,6 +125,15 @@ sca config set ca domain .com
 sca config set subca admin "Jane Doe" Doe Jane J.D.
 ```
 
+`domain` is a suffix appended to the CA name, so it must start with `.` (or be
+empty, for a CA whose name is already its domain). `sca config set ca domain
+mycompany.com` is refused with a hint, since it would make the CA domain
+`mycompanymycompany.com`. Setting the CA name or domain prints the result:
+
+```
+ca domain: mycompany.com (name 'mycompany' + suffix '.com')
+```
+
 Or edit the file directly:
 
 ```bash

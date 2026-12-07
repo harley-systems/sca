@@ -49,7 +49,7 @@ config_command.
 | `service` | Current service name | `gitlab` |
 | `host` | Current host name | `server1` |
 | `user` | Current user name | `john` |
-| `domain` | Domain suffix (CA domain is name + suffix) | `.com` |
+| `domain` | Domain suffix (CA domain is name + suffix); must start with `.`, or be empty | `.com` |
 
 **Additional keys:**
 
@@ -410,6 +410,14 @@ rsa key size, so 'sca config set service algo rsa' and then
 'sca config set service bits 3072' give the service an rsa-3072 key. bits must
 be a whole number from 2048 to 16384. an entity whose use_security_key is true
 can only use rsa, ec-p256 or ec-p384, because a YubiKey (PIV) holds no other key type.
+
+the ca domain is the ca name followed by the domain setting, a suffix: for
+ca acme, 'sca config set ca domain .com' gives acme.com. the domain must be
+empty (for a ca whose name is already its domain) or start with '.', so
+'sca config set ca domain acme.com' is refused with a hint. setting the ca
+name or domain prints the resulting ca domain:
+
+  ca domain: acme.com (name 'acme' + suffix '.com')
 ```
 
 **Examples:**
