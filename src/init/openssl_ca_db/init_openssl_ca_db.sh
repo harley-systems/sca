@@ -29,9 +29,10 @@ init_openssl_ca_db() {
 
   local entity=$1
   log_detailed "init_openssl_ca_db: start (entity=${entity})"
-  eval mkdir -p \${${entity}_new_certs_dir}
-  eval touch \${${entity}_database_file}
-  eval touch \${${entity}_database_file}.attr
+  local new_certs_dir_var="${entity}_new_certs_dir" database_file_var="${entity}_database_file"
+  mkdir -p "${!new_certs_dir_var}"
+  touch "${!database_file_var}"
+  touch "${!database_file_var}.attr"
   log_detailed "init_openssl_ca_db: finish (entity=${entity})"
 }
 init_openssl_ca_db_help() {

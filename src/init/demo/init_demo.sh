@@ -111,7 +111,7 @@ init_demo() {
   # ------------------------
   init_demo_switch_to "ca" "$test_folder_data"
   log_detailed "init_demo: transfering subca requests to ca... subca_transfer_folder ${subca_transfer_folder} transfer_folder ${transfer_folder}"
-  mv ${subca_transfer_folder}*.tgz ${transfer_folder}
+  mv "${subca_transfer_folder}"*.tgz "${transfer_folder}"
   # ----------------------------
   # ca import requests
   # -----------------------------
@@ -132,7 +132,7 @@ init_demo() {
   # ------------------------
   log_detailed "init_demo: transfering subca certificates to subca..."
   init_demo_switch_to "subca" "$test_folder_data"
-  mv ${ca_transfer_folder}*.tgz ${transfer_folder}
+  mv "${ca_transfer_folder}"*.tgz "${transfer_folder}"
   # -------------------------
   # subca import certificates
   # -------------------------
@@ -151,7 +151,7 @@ init_demo() {
   # ------------------------
   log_detailed "init_demo: transfering user requests to subca..."
   init_demo_switch_to "subca" "$test_folder_data"
-  mv ${user_transfer_folder}*.tgz ${transfer_folder}
+  mv "${user_transfer_folder}"*.tgz "${transfer_folder}"
   # ----------------------------
   # subca import requests
   # -----------------------------
@@ -168,7 +168,7 @@ init_demo() {
   # --------------------------
   log_detailed "init_demo: transfering user certificates to user..."
   init_demo_switch_to "user" "$test_folder_data"
-  mv ${subca_transfer_folder}*.tgz ${transfer_folder}
+  mv "${subca_transfer_folder}"*.tgz "${transfer_folder}"
   # --------------------------
   # user import certificate
   # --------------------------
@@ -189,7 +189,7 @@ init_demo() {
   # -------------------------------
   log_detailed "init_demo: transfering user requests to subca..."
   init_demo_switch_to "subca" "$test_folder_data"
-  mv ${user_transfer_folder}*.tgz ${transfer_folder}
+  mv "${user_transfer_folder}"*.tgz "${transfer_folder}"
   # ----------------------------
   # subca import requests
   # -----------------------------
@@ -211,7 +211,7 @@ init_demo() {
   # ------------------------------------------------
   log_detailed "init_demo: transfering host and service certificates to user..."
   init_demo_switch_to "user" "$test_folder_data"
-  mv ${subca_transfer_folder}*.tgz ${transfer_folder}
+  mv "${subca_transfer_folder}"*.tgz "${transfer_folder}"
   # --------------------------
   # user import certificates
   # --------------------------
@@ -269,8 +269,8 @@ init_demo_switch_to () {
       export key_folder=${test_folder_data}${user_kind}-key/
       export transfer_folder=${test_folder_data}${user_kind}-transfer/
       config resolve
-      mkdir -p ${key_folder}
-      mkdir -p ${transfer_folder}
+      mkdir -p "${key_folder}"
+      mkdir -p "${transfer_folder}"
       ;;
     *)
       read -r -d '' message <<- ____EOM
