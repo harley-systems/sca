@@ -142,10 +142,35 @@ Copy that file to each SSH server as `/etc/ssh/trusted-ca.pub`, and edit
 # Trust user certificates signed by our CA
 TrustedUserCAKeys /etc/ssh/trusted-ca.pub
 
+# Accept certificates only: ignore keys added to authorized_keys
+AuthorizedKeysFile none
+
 # Disable password authentication
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 ```
+
+Trusting the CA adds a way in; it does not close the old one. Without
+`AuthorizedKeysFile none`, sshd still accepts any key added to
+`~/.ssh/authorized_keys`, with no CA involved, and that key keeps working after
+the YubiKey is unplugged. With it, only a key whose certificate the CA signed
+can log in, and the CA key is offline or on its own YubiKey.
+
+Short certificate lifetimes limit what a stolen certificate is worth, for
+example `sca create ssh_crt --validity +1d user` (see
+[User Certificates](#user-certificates)). For the user's own key on a YubiKey,
+touch policy `cached` (one touch per 15 seconds) is the middle ground between
+touching for every connection and never touching; see
+[YubiKey PIN and touch policy](configuration.md#yubikey-pin-and-touch-policy).
+
+**Warning:** `AuthorizedKeysFile none` locks out everyone, root included, who
+logs in with a plain key today. Give each of them a certificate first. Check
+the config with `sudo sshd -t`, and check the setting in effect with
+`sudo sshd -T | grep -i authorizedkeysfile`, which should print
+`authorizedkeysfile none`: sshd keeps the first value it reads, so a file in
+`/etc/ssh/sshd_config.d/` that sets `AuthorizedKeysFile` wins over this line.
+Keep your current session open, and test a certificate login from a second
+terminal before you close it.
 
 Restart SSH:
 
