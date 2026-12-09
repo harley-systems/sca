@@ -123,6 +123,10 @@ skipped:
   power cut - the time the kernel read from rtc0 at boot is not earlier than
               the end of the previous boot; skipped while the journal holds no
               previous boot
+  firstboot - the module was commissioned: the image's first-login wizard is
+              not armed and root's password is no longer the expired initial
+              one; n/a on a platform whose image has no such wizard
+              (no first_boot in the profile)
 
 A skipped check is one that applies but could not run this time: it is neither
 a failure nor a pass. The power cut check needs the journal to remember the
@@ -131,8 +135,11 @@ directory alone is not enough) and a /var/log that is not on a zram disk; the
 row names whichever of the two is missing. Run verify again after a power cut.
 
 Every check runs, even after one fails. The exit status is non-zero if any
-check fails, so verify can be used from a script. The power cut check reads the
-kernel log: run verify with sudo, or as a member of the systemd-journal group.
+check fails, so verify can be used from a script. Run verify with sudo: the
+power cut check reads the kernel log (a member of the systemd-journal group
+may do that too), and the firstboot check reads /root and /etc/shadow, which
+only root can. Without sudo, those rows fail and say so. No password or hash
+is ever printed.
 
 Run verify on every new appliance before it is closed up, after setting the
 clock once and rebooting: setup is not finished until every row passes.
@@ -167,6 +174,7 @@ $ sca appliance verify
   clock     not synchronised by NTP                  ok
   hwclock   3 unit(s) masked or absent               ok
   power cut clock kept through power-off             ok
+  firstboot commissioned: no wizard, root password set ok
 appliance verify: 2 check(s) failed
 ```
 
@@ -189,3 +197,13 @@ $ sudo sca appliance verify
 ```
 
 [Persistent journal](../air-gapped-appliance.md#46-persistent-journal) makes the journal keep earlier boots, so that the row really compares two boots.
+
+On a ROCK64 written but not yet commissioned, `firstboot` fails until root's initial password has been changed at the console:
+
+```bash
+$ sudo sca appliance verify
+  ...
+  firstboot root password not set: still the initial one, expired FAIL
+```
+
+[First boot and commissioning](../air-gapped-appliance.md#48-first-boot-and-commissioning) lists the steps.
