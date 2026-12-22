@@ -347,6 +347,16 @@ sca create ssh_crt --pub ~/.ssh/id_ed25519_sk_rk_sca.pub user
 For PIV and OpenPGP keys, and how to choose between them, see
 [SSH with a YubiKey: Choosing a Method](docs/ssh-yubikey-options.md).
 
+## State of the project
+
+<p align="center">
+  <a href="https://harley-systems.github.io/sca/island/">
+    <img src="docs/island/island.webp" width="800" alt="A cartoon island where every hedgehog is one sca command">
+  </a>
+</p>
+
+Every hedgehog is one `sca` command. The more the tests run it, the more spines it has, and a small one is still missing something. [Walk around the island](https://harley-systems.github.io/sca/island/) and press "Show unfinished" to see where help is welcome.
+
 ## Contributing
 
 Contributions welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
