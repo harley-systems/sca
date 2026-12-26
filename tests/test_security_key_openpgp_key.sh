@@ -804,6 +804,7 @@ gpg-connect-agent() {
     "scd serialno" ) echo "S SERIALNO D2760001240103040006123456780000"; echo OK; return ;;
     "learn --force" )
       [ -f "$HOME/device/learn_fails" ] && { echo "ERR 100696144 No such device <SCD>"; return 0; }
+      [ -f "$HOME/device/learn_fails_once" ] && { rm "$HOME/device/learn_fails_once"; echo "ERR 100663297 General error <SCD>"; return 0; }
       touch "$HOME/device/learned"
       echo OK
       return
@@ -1277,9 +1278,25 @@ assert_file_exists "$HOME/device/learned" "use_card does not send learn --force"
 assert_eq "gpg-connect-agent scd serialno /bye" "$(grep -m1 gpg-connect-agent "$HOME/calls")" "use_card switches scdaemon first"
 grep -q -- "--edit-key\|--import\|set-touch\|--pinentry" "$HOME/calls" && fail "use_card changes something: $(cat "$HOME/calls")"
 [ ! -e "$config_file" ] || fail "use_card creates a sca config"
-# without --device and one key attached
+# without --device and one key attached: ykman asks before scdaemon does, as
+# with pcsc-shared the first scdaemon command after ykman fails
 reset_use_card
 sca security_key openpgp_key use_card >/dev/null 2>&1 || fail "use_card without --device"
+grep -q "^ykman list --serials" "$HOME/calls" || fail "use_card without --device does not list the keys"
+awk '/^gpg-connect-agent/ { agent = 1 } /^ykman/ && agent { exit 1 }' "$HOME/calls" \
+  || fail "use_card calls ykman after scdaemon: $(cat "$HOME/calls")"
+assert_eq 1 "$(grep -c "learn --force" "$HOME/calls")" "use_card learns once when it works"
+# learn --force fails once: one retry, after a fresh scd serialno
+reset_use_card
+touch "$HOME/device/learn_fails_once"
+output="$(sca security_key openpgp_key use_card 2>&1)"
+assert_eq 0 "$?" "use_card, learn fails once, exit code: $output"
+assert_file_exists "$HOME/device/learned" "use_card does not retry learn --force"
+assert_eq "scd serialno /bye
+learn --force /bye
+scd serialno /bye
+learn --force /bye" "$(grep "^gpg-connect-agent \(scd\|learn\)" "$HOME/calls" | sed 's/^gpg-connect-agent //' | tail -n 4)" \
+  "use_card retry order"
 # --device mismatch, two keys, an empty card, keys not in the keyring, learn fails
 for case in mismatch two-keys empty no-public learn; do
   reset_use_card
@@ -1295,6 +1312,9 @@ for case in mismatch two-keys empty no-public learn; do
   # shellcheck disable=SC2053
   [[ "$output" == *$expected* ]] || fail "use_card, $case message: $output"
   [ "$case" = learn ] || ! grep -q "learn --force" "$HOME/calls" || fail "use_card learns: $case"
+  [ "$case" = learn ] && assert_eq 2 "$(grep -c "learn --force" "$HOME/calls")" "use_card tries learn --force twice"
+  [ "$case" = learn ] && [[ "$output" == *"already imported"* ]] && fail "use_card without --import says it imported: $output"
+  [ "$case" = two-keys ] && grep -q "^gpg-connect-agent" "$HOME/calls" && fail "use_card asks scdaemon with two keys attached"
 done
 assert_fails sca security_key openpgp_key use_card extra
 sca security_key openpgp_key use_card -h >/dev/null 2>&1 || fail "use_card -h fails"
@@ -1421,6 +1441,13 @@ else
   # again: nothing changes, and the trust stays
   sca security_key openpgp_key use_card --import "$HOME/public.asc" >/dev/null 2>&1 || fail "use_card --import a second time"
   assert_eq "$mine:6:" "$("$real_gpg" --batch --export-ownertrust 2>/dev/null | grep -v '^#')" "trust after a second --import"
+  # learn fails twice after --import: say the import is done, and a re-run is safe
+  reset_import
+  touch "$HOME/device/learn_fails"
+  output="$(sca security_key openpgp_key use_card --import "$HOME/public.asc" 2>&1)" && fail "use_card --import, learn fails, exits 0"
+  [[ "$output" == *"could not learn the card 12345678: ERR"*"public key $mine was already imported"*"ultimate"*"again is safe"* ]] \
+    || fail "use_card --import, learn fails, message: $output"
+  assert_eq 2 "$(grep -c "learn --force" "$HOME/calls")" "use_card --import tries learn --force twice"
   # without --import or --fetch the trust is never set
   reset_import
   "$real_gpg" --batch --import "$HOME/public.asc" 2>/dev/null

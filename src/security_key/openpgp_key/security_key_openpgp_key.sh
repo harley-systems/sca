@@ -706,18 +706,11 @@ security_key_openpgp_key_use_card() {
   log_detailed "security_key_openpgp_key_use_card: started (device='$device', "\
 "import='$import_file', fetch=$fetch)"
 
-  # scdaemon switches to the card that is plugged in now
-  gpg-connect-agent "scd serialno" /bye >/dev/null 2>&1
-  security_key_openpgp_read_card security_key_openpgp_key use_card
-  local card_status=$security_key_openpgp_card_status
-  local card_serial
-  card_serial=$(printf '%s\n' "$card_status" | awk -F: '$1 == "serial" { sub(/^0+/, "", $2); print $2; exit }')
-  log_detailed "security_key_openpgp_key_use_card: card serial='$card_serial'"
-  if [ -n "$device" ]; then
-    [ "$card_serial" = "$(sed 's/^0*//' <<< "$device")" ] || \
-      error "$command: gpg sees the card with serial '$card_serial', not "\
-"$device. unplug the other keys, so only $device is attached, and retry." 1
-  elif command -v ykman >/dev/null 2>&1; then
+  # ykman goes first: it selects another application on the card, and with
+  # pcsc-shared the next scdaemon command after it fails. the scd serialno
+  # below takes that failure, so read_card and learn --force find the card
+  # where scdaemon left it.
+  if [ -z "$device" ] && command -v ykman >/dev/null 2>&1; then
     local serials
     mapfile -t serials < <(ykman list --serials 2>/dev/null | grep .)
     log_detailed "security_key_openpgp_key_use_card: attached serials: ${serials[*]}"
@@ -729,6 +722,19 @@ security_key_openpgp_key_use_card() {
       error "$command: choose the key with --device SERIAL, and unplug the "\
 "others: gpg uses whichever card it finds first." 1
     fi
+  fi
+
+  # scdaemon switches to the card that is plugged in now
+  gpg-connect-agent "scd serialno" /bye >/dev/null 2>&1
+  security_key_openpgp_read_card security_key_openpgp_key use_card
+  local card_status=$security_key_openpgp_card_status
+  local card_serial
+  card_serial=$(printf '%s\n' "$card_status" | awk -F: '$1 == "serial" { sub(/^0+/, "", $2); print $2; exit }')
+  log_detailed "security_key_openpgp_key_use_card: card serial='$card_serial'"
+  if [ -n "$device" ]; then
+    [ "$card_serial" = "$(sed 's/^0*//' <<< "$device")" ] || \
+      error "$command: gpg sees the card with serial '$card_serial', not "\
+"$device. unplug the other keys, so only $device is attached, and retry." 1
   fi
 
   # fpr:<signature>:<encryption>:<authentication>:
@@ -818,14 +824,27 @@ security_key_openpgp_key_use_card() {
     log_detailed "security_key_openpgp_key_use_card: ownertrust of $primary set to ultimate"
   fi
 
-  local output
-  output=$(gpg-connect-agent "learn --force" /bye 2>&1)
-  local rc=$?
-  log_detailed "security_key_openpgp_key_use_card: learn --force rc=$rc"
-  if [ $rc != 0 ] || printf '%s\n' "$output" | grep -q '^ERR'; then
+  # a failed learn is tried once more, after scdaemon asks for the card again
+  local output rc attempt learned=false
+  for attempt in 1 2; do
+    [ $attempt = 2 ] && gpg-connect-agent "scd serialno" /bye >/dev/null 2>&1
+    output=$(gpg-connect-agent "learn --force" /bye 2>&1)
+    rc=$?
+    log_detailed "security_key_openpgp_key_use_card: learn --force (attempt "\
+"$attempt) rc=$rc: $(printf '%s\n' "$output" | grep -m1 '^ERR' || echo OK)"
+    if [ $rc = 0 ] && ! printf '%s\n' "$output" | grep -q '^ERR'; then
+      learned=true
+      break
+    fi
+  done
+  if [ $learned = false ]; then
+    local done_note=''
+    [ -n "$import_fpr" ] && done_note=" the public key $primary was already "\
+"imported and its trust set to ultimate: running the same command again is "\
+"safe, and only learns the card."
     error "$command: gpg-agent could not learn the card $card_serial: "\
 "$(printf '%s\n' "$output" | grep -m1 '^ERR' || echo "exit code $rc"). "\
-"check it with 'gpg --card-status'." 1
+"check it with 'gpg --card-status'.$done_note" 1
   fi
   [ -n "$import_fpr" ] && echo "imported the public key $primary from "\
 "$import_from, and set its trust to ultimate: the card holds its subkeys."

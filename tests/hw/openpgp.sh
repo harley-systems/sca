@@ -327,8 +327,9 @@ gpgconf --kill all >/dev/null 2>&1
 export GNUPGHOME="${HOME}/.gnupg-new"
 mkdir -m 700 "${GNUPGHOME}"
 cp "${HOME}/.gnupg/scdaemon.conf" "${HOME}/.gnupg/gpg-agent.conf" "${GNUPGHOME}/"
-run "new machine" sca security_key openpgp_key use_card --device "${YUBIKEY_FIXTURE_SERIAL}" \
-  --import "${work}/public-new.asc"
+# without --device: ykman sees the one key, and with pcsc-shared its call
+# must not leave scdaemon unable to learn the card (#452)
+run "new machine" sca security_key openpgp_key use_card --import "${work}/public-new.asc"
 grep -q "imported the public key ${fpr} .*ultimate" "${work}/out" \
   || { cat "${work}/out" >&2; fail "new machine: use_card --import does not say it imported and trusted ${fpr}"; }
 gpg --batch --export-ownertrust | grep -qx "${fpr}:6:" || fail "new machine: ${fpr} is not ultimately trusted"
