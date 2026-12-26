@@ -778,7 +778,8 @@ download_armbian_image() {
 #   appliance settings, see add_armbian_appliance_settings
 # - stages the overlay that makes the board's battery-backed rtc rtc0, see
 #   stage_armbian_rtc
-# - copies the staged files into the root file system of the image, and enables
+# - copies the staged files into the root file system of the image, disarms
+#   armbian's first-login wizard, see disarm_armbian_first_login, and enables
 #   the rtc's i2c bus and the overlay in boot/armbianEnv.txt, see
 #   enable_armbian_rtc
 #
@@ -973,13 +974,15 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" > ${apt_folder}source
 #   notBefore dates on the certificates the ca issues
 # - keeps the journal on disk, bounded in size (4.6): armbian keeps it in RAM,
 #   so it is gone at every power cut
+# - masks the wait-online units (4.8): the appliance is offline by design, so
+#   waiting for a network at boot only delays it
 # - keeps the rtc in utc (2.4): the kernel reads the rtc as utc at boot, so the
 #   time is right from the first instant, and it does not move an hour at a
 #   daylight saving change, which an rtc in local time cannot record. the
 #   time zone stays a display setting
 #
-# armbian-ramlog is disabled by copy_into_armbian_image, as it edits a file of
-# the image.
+# armbian-ramlog and the first-login wizard are disabled by
+# copy_into_armbian_image, as that edits files of the image.
 add_armbian_appliance_settings() {
   local live_filesystem_folder=$1
 
@@ -988,7 +991,8 @@ add_armbian_appliance_settings() {
   local journald_folder=${live_filesystem_folder}etc/systemd/journald.conf.d/
   sudo mkdir -p ${systemd_system_folder} ${journald_folder}
   local unit
-  for unit in fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer; do
+  for unit in fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer \
+      systemd-networkd-wait-online.service NetworkManager-wait-online.service; do
     sudo ln -sfn /dev/null ${systemd_system_folder}${unit}
   done
   printf '[Journal]\nStorage=persistent\nSystemMaxUse=64M\nSystemMaxFileSize=8M\n' | \
@@ -998,9 +1002,10 @@ add_armbian_appliance_settings() {
 }
 ################################################################################
 # copies the staged files into the mounted root file system of an armbian
-# image, owned by root, and disables armbian-ramlog, which keeps /var/log in RAM
+# image, owned by root, disables armbian-ramlog, which keeps /var/log in RAM
 # and so would lose the journal at a power cut (docs/air-gapped-appliance.md
-# 4.6). fails, saying why, if the files do not fit.
+# 4.6), and disarms the first-login wizard, see disarm_armbian_first_login.
+# fails, saying why, if the files do not fit or root has no usable password.
 #
 # parameters
 #   live_filesystem_folder  - the staged files
@@ -1026,7 +1031,56 @@ copy_into_armbian_image() {
   if [ -f ${ramlog_file} ]; then
     sudo sed -i 's/^ENABLED=.*/ENABLED=false/' ${ramlog_file} || return 1
   fi
+  disarm_armbian_first_login ${image_mount_folder} || return 1
   log_detailed "copy_into_armbian_image: finish"
+}
+################################################################################
+# makes the first boot of an armbian image the same on every module, with no
+# questions at the console (docs/air-gapped-appliance.md 4.8):
+#
+# - removes /root/.not_logged_in_yet, which runs armbian's first-login wizard
+#   (root password, user, locale, timezone, and a wait for a network), and the
+#   getty drop-ins that log root in on the console and on serial while it is
+#   there. without them, the console asks for a login
+# - expires root's password (/etc/shadow field 3 = 0), so that the first login
+#   with armbian's initial password must set a new one: that is the
+#   commissioning step. the image's hash is kept, never logged, and the build
+#   fails if root has no usable password, as nobody could then log in
+# - sets the timezone to Etc/UTC and the locale to C.UTF-8, which is built into
+#   glibc. on armbian, /etc/default/locale is a link to ../locale.conf
+#
+# files are replaced, not written through, so that a symbolic link in the
+# image can never point a write outside of it. returns 1, saying why, on a
+# failure.
+#
+# parameters
+#   image_mount_folder  - where the root file system is mounted
+disarm_armbian_first_login() {
+  local image_mount_folder=$1
+
+  log_detailed "disarm_armbian_first_login: start (image_mount_folder=${image_mount_folder})"
+  local shadow_file=${image_mount_folder}etc/shadow
+  local root_hash
+  root_hash=$(sudo awk -F: '$1 == "root" { print $2; exit }' ${shadow_file})
+  case "${root_hash}" in
+    '' | '*'* | '!'* )
+      >&2 echo "root has no usable password in ${shadow_file}: with the first-login wizard disarmed, nobody could log in to the appliance."
+      return 1
+      ;;
+  esac
+  sudo sed -i -E 's/^(root:[^:]*:)[^:]*:/\10:/' ${shadow_file} || return 1
+  sudo rm -f ${image_mount_folder}root/.not_logged_in_yet \
+    ${image_mount_folder}etc/systemd/system/getty@.service.d/override.conf \
+    ${image_mount_folder}etc/systemd/system/getty@tty1.service.d/override.conf \
+    ${image_mount_folder}etc/systemd/system/serial-getty@.service.d/override.conf \
+    ${image_mount_folder}etc/systemd/system/serial-getty@ttyGS0.service.d/override.conf \
+    ${image_mount_folder}etc/timezone ${image_mount_folder}etc/locale.conf || return 1
+  sudo ln -sfn /usr/share/zoneinfo/Etc/UTC ${image_mount_folder}etc/localtime || return 1
+  echo "Etc/UTC" | sudo tee ${image_mount_folder}etc/timezone > /dev/null || return 1
+  echo "LANG=C.UTF-8" | sudo tee ${image_mount_folder}etc/locale.conf > /dev/null || return 1
+  sudo mkdir -p ${image_mount_folder}etc/default || return 1
+  sudo ln -sfn ../locale.conf ${image_mount_folder}etc/default/locale || return 1
+  log_detailed "disarm_armbian_first_login: finish"
 }
 ################################################################################
 # prints how the board's profile, src/appliance/platforms/<board>.conf, says

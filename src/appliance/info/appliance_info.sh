@@ -49,7 +49,8 @@ appliance_info() {
     appliance_info_row profile "$platform ($(appliance_profile_get "$platform" name))"
     local key
     for key in verified arch irreversible base_image base_image_check \
-        boot_prep rtc rtc_method i2c_bus root_transports probe_skip_roots; do
+        boot_prep rtc rtc_method i2c_bus root_transports probe_skip_roots \
+        first_boot; do
       appliance_info_row "" "${key}: $(appliance_profile_get "$platform" "$key")"
     done
   else
@@ -88,6 +89,15 @@ floor=${appliance_source_epoch} (sca's source date, $(date -u -d "@${appliance_s
       units="${units}${unit} $(appliance_gather_unit_state "$unit")"$'\n'
     done
     appliance_info_rows units "${units:-none listed}"
+
+    local first_boot=$(appliance_profile_get "$platform" first_boot)
+    if [ -z "$first_boot" ] || [ "$first_boot" = none ]; then
+      appliance_info_row firstboot "n/a - image has no first-login wizard"
+    elif appliance_gather_first_boot; then
+      appliance_info_row firstboot "wizard armed: ${appliance_first_boot_armed}, root password: ${appliance_root_password}, expired: ${appliance_root_password_expired}"
+    else
+      appliance_info_row firstboot "$appliance_first_boot_error"
+    fi
 
     local probe_label=$(appliance_profile_get "$platform" probe_label)
     local skipped_medium

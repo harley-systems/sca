@@ -7,6 +7,7 @@ $ sca appliance verify
   clock     not synchronised by NTP                  ok
   hwclock   3 unit(s) masked or absent               ok
   power cut clock kept through power-off             ok
+  firstboot commissioned: no wizard, root password set ok
 appliance verify: 2 check(s) failed
 ```
 
@@ -29,3 +30,13 @@ $ sudo sca appliance verify
 ```
 
 [Persistent journal](../air-gapped-appliance.md#46-persistent-journal) makes the journal keep earlier boots, so that the row really compares two boots.
+
+On a ROCK64 written but not yet commissioned, `firstboot` fails until root's initial password has been changed at the console:
+
+```bash
+$ sudo sca appliance verify
+  ...
+  firstboot root password not set: still the initial one, expired FAIL
+```
+
+[First boot and commissioning](../air-gapped-appliance.md#48-first-boot-and-commissioning) lists the steps.
